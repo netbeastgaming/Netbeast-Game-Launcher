@@ -9,7 +9,7 @@ if not exist "%CSC%" (
 )
 if not exist bin mkdir bin
 "%CSC%" /nologo /target:winexe /optimize+ /win32icon:src\Netbeast.ico /out:bin\Netbeast.exe ^
-  /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Management.dll src\*.cs
+  /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Management.dll /r:System.Xml.dll /r:System.Xml.Linq.dll src\*.cs
 if errorlevel 1 (
   echo Build failed.
   exit /b 1

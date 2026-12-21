@@ -12,7 +12,7 @@ static class LauncherCloser {
   static readonly string[] skip = { "setup", "crash", "redist", "unins", "prereq", "helper", "report", "anticheat" };
 
   public static void Watch(Game g) {
-    if (Program.Linux || g.Store == "GOG" || g.Store == "Added") return; // Windows only
+    if (Program.Linux || g.Store == "GOG" || g.Store == "Added" || g.Store == "Emulators") return; // Windows only
     var store = g.Store; var dir = g.Folder;
     var t = new Thread(() => Program.Try(() => {
       if (dir == null || !Directory.Exists(dir)) return;

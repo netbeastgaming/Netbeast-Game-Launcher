@@ -7,6 +7,7 @@ using System.Windows.Forms;
 class GameTile : Control {
   public readonly Game Game;
   public event Action<Game> Play;
+  public bool Selected;      // highlighted with a controller
   bool hover;
 
   public GameTile(Game g) {
@@ -51,13 +52,13 @@ class GameTile : Control {
       using (var fmt = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
         g.DrawString(Game.Name, Theme.Font(10, FontStyle.Bold), Brushes.White, new RectangleF(10, Height - 54, Width - 20, 20), fmt);
       // store chip
-      var chipText = Game.Store;
+      var chipText = Game.Store == "Emulators" && !string.IsNullOrEmpty(Game.Platform) ? Game.Platform : Game.Store;
       var size = g.MeasureString(chipText, Theme.Font(7.5f, FontStyle.Bold));
       var chip = new RectangleF(10, Height - 29, size.Width + 10, 18);
       using (var p = Theme.Round(chip, 9)) using (var b = new SolidBrush(Theme.StoreColor(Game.Store))) g.FillPath(b, p);
       g.DrawString(chipText, Theme.Font(7.5f, FontStyle.Bold), Brushes.White, chip.X + 5, chip.Y + 2);
 
-      if (hover) {
+      if (hover || Selected) {
         using (var dim = new SolidBrush(Color.FromArgb(70, 0, 0, 0))) g.FillRectangle(dim, ClientRectangle);
         float cx = Width / 2f, cy = Height / 2f - 22;
         using (var glow = new SolidBrush(Color.FromArgb(90, Theme.Accent))) g.FillEllipse(glow, cx - 38, cy - 38, 76, 76);
@@ -65,7 +66,25 @@ class GameTile : Control {
         g.FillPolygon(Brushes.White, new[] { new PointF(cx - 9, cy - 14), new PointF(cx - 9, cy + 14), new PointF(cx + 15, cy) });
       }
       g.ResetClip();
-      using (var pen = new Pen(hover ? Theme.Accent : Theme.Line, hover ? 3 : 1)) g.DrawPath(pen, shape);
+      using (var pen = new Pen(hover || Selected ? Theme.Accent : Theme.Line, hover || Selected ? 3 : 1)) g.DrawPath(pen, shape);
+    }
+    if (PlayTracker.Current == Game) {
+      var chip = new RectangleF(10, 10, 84, 22);
+      using (var p = Theme.Round(chip, 11)) using (var b = new SolidBrush(Color.FromArgb(235, 40, 170, 100))) g.FillPath(b, p);
+      g.FillEllipse(Brushes.White, chip.X + 9, chip.Y + 8, 6, 6);
+      g.DrawString("PLAYING", Theme.Font(8, FontStyle.Bold), Brushes.White, chip.X + 20, chip.Y + 3);
+    }
+    if (Game.Copies != null) {
+      var chip = new RectangleF(10, PlayTracker.Current == Game ? 38 : 10, 72, 22);
+      using (var p = Theme.Round(chip, 11)) using (var b = new SolidBrush(Color.FromArgb(235, 230, 140, 30))) g.FillPath(b, p);
+      using (var mid = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+        g.DrawString(Game.Copies.Count + " copies", Theme.Font(8, FontStyle.Bold), Brushes.White, chip, mid);
+    }
+    if (Game.Drive != null) {
+      var tag = Storage.Short(Game.Drive);
+      using (var dim = new SolidBrush(Color.FromArgb(170, 180, 195)))
+      using (var right = new StringFormat { Alignment = StringAlignment.Far })
+        g.DrawString("\u25A0 " + tag, Theme.Font(7.5f, FontStyle.Bold), dim, new RectangleF(0, Height - 27, Width - 10, 16), right);
     }
     if (Game.NoLauncher) {
       var badge = new RectangleF(Width - 36, 9, 26, 26);

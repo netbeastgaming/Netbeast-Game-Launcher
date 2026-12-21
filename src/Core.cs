@@ -29,7 +29,8 @@ static class Program {
   static void Main(string[] args) {
     // started by the updater: wait for the old copy to close first
     int oldPid = 0;
-    for (int i = 0; i < args.Length - 1; i++) if (args[i] == "/updated") int.TryParse(args[i + 1], out oldPid);
+    bool updated = args.Contains("/updated");
+    for (int i = 0; i < args.Length - 1; i++) if (args[i] == "/updated" || args[i] == "/restart") int.TryParse(args[i + 1], out oldPid);
     if (oldPid > 0) Try(() => System.Diagnostics.Process.GetProcessById(oldPid).WaitForExit(15000));
 
     bool first;
@@ -46,9 +47,12 @@ static class Program {
 
     bool tray = args.Any(a => a.Equals("/tray", StringComparison.OrdinalIgnoreCase));
     Settings.Load();
-    if (oldPid > 0) Updater.CleanUp();
+    Themes.Apply();
+    if (updated) Updater.CleanUp();
     if (!tray && !Settings.SkipIntro && oldPid == 0) Application.Run(new Intro());
-    Application.Run(new MainForm(tray, wake) { JustUpdated = oldPid > 0 });
+    Application.Run(new MainForm(tray, wake) { JustUpdated = updated });
+    // The window (and its tray icon) is gone; end the process even if a download is still waiting on the network
+    Environment.Exit(0);
   }
 
   public static void Report(Exception x) {
@@ -61,6 +65,14 @@ static class Program {
   }
 
   public static void Try(Action a) { try { a(); } catch { } }
+
+  // Starts a fresh copy (used after changing the theme) and closes this one
+  public static void Restart() {
+    var exe = Updater.ExePath; var args = "/restart " + System.Diagnostics.Process.GetCurrentProcess().Id;
+    if (OnMono) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("mono", "\"" + exe + "\" " + args) { UseShellExecute = false });
+    else System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, args) { UseShellExecute = false });
+    Application.Exit();
+  }
 
   // Opens a web link, folder or launch link with the system's default handler
   public static void Open(string target) {
@@ -83,10 +95,15 @@ static class Settings {
   static readonly string file = Path.Combine(Program.DataDir, "settings.txt");
   public static string City = "";            // "label|lat|lon", or a plain city name
   public static volatile bool AutoClose = true;
-  public static bool SkipIntro;
+  public static bool SkipIntro, IntroMusic = true;
   public static bool CheckUpdates = true;
+  public static bool ShowNews = true, DriveRescan = true, Controller = true;
+  public static string Theme = "Netbeast Purple", Accent = "";
+  public static string Priority = "Normal";        // Normal, AboveNormal or High
+  public static string Monitor = "main", LastBounds = "";
   public static HashSet<string> Hidden = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
   public static List<string> Added = new List<string>();
+  public static List<EmulatorSetup> Emulators = new List<EmulatorSetup>();
 
   public static void Load() {
     try {
@@ -98,9 +115,19 @@ static class Settings {
         if (k == "city") City = v;
         else if (k == "autoClose") AutoClose = v != "0";
         else if (k == "skipIntro") SkipIntro = v == "1";
+        else if (k == "introMusic") IntroMusic = v != "0";
         else if (k == "checkUpdates") CheckUpdates = v != "0";
+        else if (k == "showNews") ShowNews = v != "0";
+        else if (k == "driveRescan") DriveRescan = v != "0";
+        else if (k == "controller") Controller = v != "0";
+        else if (k == "theme") Theme = v;
+        else if (k == "priority") Priority = v;
+        else if (k == "accent") Accent = v;
+        else if (k == "monitor") Monitor = v;
+        else if (k == "lastBounds") LastBounds = v;
         else if (k == "hidden") foreach (var h in v.Split(',')) { if (h.Trim() != "") Hidden.Add(h.Trim()); }
         else if (k == "added" && v.Trim() != "") Added.Add(v.Trim());
+        else if (k == "emu") { var e = EmulatorSetup.Parse(v); if (e != null) Emulators.Add(e); }
       }
     } catch { }
   }
@@ -116,20 +143,21 @@ static class Settings {
 
   public static void Save() {
     try {
-      var lines = new List<string> { "city=" + City, "autoClose=" + (AutoClose ? "1" : "0"), "skipIntro=" + (SkipIntro ? "1" : "0"), "checkUpdates=" + (CheckUpdates ? "1" : "0"), "hidden=" + string.Join(",", Hidden.ToArray()) };
+      var lines = new List<string> { "city=" + City, "autoClose=" + (AutoClose ? "1" : "0"), "skipIntro=" + (SkipIntro ? "1" : "0"), "introMusic=" + (IntroMusic ? "1" : "0"), "checkUpdates=" + (CheckUpdates ? "1" : "0"), "showNews=" + (ShowNews ? "1" : "0"), "driveRescan=" + (DriveRescan ? "1" : "0"), "controller=" + (Controller ? "1" : "0"), "theme=" + Theme, "accent=" + Accent, "priority=" + Priority, "monitor=" + Monitor, "lastBounds=" + LastBounds, "hidden=" + string.Join(",", Hidden.ToArray()) };
       lines.AddRange(Added.Distinct(StringComparer.OrdinalIgnoreCase).Select(a => "added=" + a));
+      lines.AddRange(Emulators.Select(e => "emu=" + e.Save()));
       File.WriteAllLines(file, lines.ToArray());
     } catch { }
   }
 }
 
 static class Theme {
-  public static readonly Color Bg = Color.FromArgb(13, 14, 20);
-  public static readonly Color Panel = Color.FromArgb(22, 24, 33);
-  public static readonly Color PanelHi = Color.FromArgb(34, 37, 51);
-  public static readonly Color Line = Color.FromArgb(44, 47, 63);
-  public static readonly Color Accent = Color.FromArgb(112, 92, 255);
-  public static readonly Color Cyan = Color.FromArgb(0, 214, 255);
+  public static Color Bg = Color.FromArgb(13, 14, 20);
+  public static Color Panel = Color.FromArgb(22, 24, 33);
+  public static Color PanelHi = Color.FromArgb(34, 37, 51);
+  public static Color Line = Color.FromArgb(44, 47, 63);
+  public static Color Accent = Color.FromArgb(112, 92, 255);
+  public static Color Cyan = Color.FromArgb(0, 214, 255);
   public static readonly Color Gold = Color.FromArgb(255, 196, 40);
   public static readonly Color Dim = Color.FromArgb(140, 146, 168);
 
@@ -161,6 +189,7 @@ static class Theme {
       case "Ubisoft": return Color.FromArgb(40, 70, 190);
       case "EA": return Color.FromArgb(200, 45, 60);
       case "Battle.net": return Color.FromArgb(0, 135, 215);
+      case "Emulators": return Color.FromArgb(0, 150, 136);
       default: return Accent;
     }
   }

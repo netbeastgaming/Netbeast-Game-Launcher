@@ -1,0 +1,160 @@
+// Netbeast - scrolling game news headlines (titles and links from public RSS feeds)
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Linq;
+using System.Net;
+using System.Threading;
+using System.Windows.Forms;
+using System.Xml.Linq;
+
+class NewsItem { public string Title, Link, Source; public float Width; }
+
+static class News {
+  static readonly string[][] feeds = {
+    new[] { "PC Gamer", "https://www.pcgamer.com/rss/" },
+    new[] { "GameSpot", "https://www.gamespot.com/feeds/game-news" },
+    new[] { "Polygon", "https://www.polygon.com/rss/index.xml" },
+    new[] { "Rock Paper Shotgun", "https://www.rockpapershotgun.com/feed" } };
+  public static string Sources { get { return "PC Gamer, GameSpot, Polygon and Rock Paper Shotgun"; } }
+
+  public static List<NewsItem> Fetch() {
+    var bySource = new List<List<NewsItem>>();
+    foreach (var f in feeds) Program.Try(() => {
+      string xml;
+      using (var w = Web.Client()) {
+        w.Headers[HttpRequestHeader.UserAgent] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Netbeast/" + Program.Version;
+        xml = w.DownloadString(f[1]);
+      }
+      var doc = XDocument.Parse(xml.TrimStart('\uFEFF', ' ', '\r', '\n', '\t'));
+      var list = new List<NewsItem>();
+      foreach (var it in doc.Descendants().Where(e => e.Name.LocalName == "item" || e.Name.LocalName == "entry").Take(8)) {
+        var title = Child(it, "title"); var link = Child(it, "link");
+        if (string.IsNullOrEmpty(link)) {   // Atom feeds keep the link in an attribute
+          var l = it.Elements().FirstOrDefault(e => e.Name.LocalName == "link" && e.Attribute("href") != null);
+          if (l != null) link = l.Attribute("href").Value;
+        }
+        if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(link)) continue;
+        list.Add(new NewsItem { Title = WebUtility.HtmlDecode(title).Replace('\n', ' ').Trim(), Link = link.Trim(), Source = f[0] });
+      }
+      lock (bySource) bySource.Add(list);
+    });
+    // take turns between sources so one site doesn't fill the strip
+    var mixed = new List<NewsItem>();
+    for (int i = 0; i < 8; i++) foreach (var l in bySource) if (i < l.Count) mixed.Add(l[i]);
+    return mixed;
+  }
+
+  static string Child(XElement e, string name) {
+    var c = e.Elements().FirstOrDefault(x => x.Name.LocalName == name);
+    return c == null ? null : c.Value;
+  }
+}
+
+class NewsTicker : Control {
+  readonly SynchronizationContext ui = Program.Ui ?? new WindowsFormsSynchronizationContext();
+  readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer { Interval = 16 };
+  readonly System.Windows.Forms.Timer refresh = new System.Windows.Forms.Timer { Interval = 30 * 60 * 1000 };
+  readonly List<KeyValuePair<RectangleF, NewsItem>> spots = new List<KeyValuePair<RectangleF, NewsItem>>();
+  List<NewsItem> items = new List<NewsItem>();
+  string message = "Loading game news...";
+  NewsItem hovered;
+  float offset;
+  int loading;
+  const float BadgeWidth = 136, Gap = 46;
+
+  public NewsTicker() {
+    Dock = DockStyle.Bottom; Height = 36; DoubleBuffered = true;
+    SetStyle(ControlStyles.ResizeRedraw, true);
+    tick.Tick += delegate { if (hovered == null && items.Count > 0) { offset += 1.1f; Invalidate(); } };
+    refresh.Tick += delegate { Load(); };
+  }
+
+  public void Start() { tick.Start(); refresh.Start(); if (items.Count == 0) Load(); }
+  public void Stop() { tick.Stop(); refresh.Stop(); }
+
+  protected override void Dispose(bool disposing) {
+    if (disposing) { tick.Dispose(); refresh.Dispose(); }
+    base.Dispose(disposing);
+  }
+
+  void Load() {
+    if (Interlocked.Exchange(ref loading, 1) == 1) return;
+    ThreadPool.QueueUserWorkItem(delegate {
+      List<NewsItem> list;
+      try { list = News.Fetch(); } catch { list = new List<NewsItem>(); }
+      ui.Post(delegate {
+        loading = 0;
+        if (list.Count > 0) { items = list; message = null; offset = 0; }
+        else if (items.Count == 0) message = "Couldn't load game news right now. It will try again soon.";
+        Invalidate();
+      }, null);
+    });
+  }
+
+  internal void SetItems(List<NewsItem> list) { items = list; message = null; offset = 0; Invalidate(); }
+
+  protected override void OnMouseMove(MouseEventArgs e) {
+    base.OnMouseMove(e);
+    var hit = spots.FirstOrDefault(s => s.Key.Contains(e.Location)).Value;
+    if (hit != hovered) { hovered = hit; Cursor = hit != null ? Cursors.Hand : Cursors.Default; Invalidate(); }
+  }
+  protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hovered = null; Invalidate(); }
+  protected override void OnClick(EventArgs e) {
+    base.OnClick(e);
+    if (hovered != null) { var link = hovered.Link; Program.Try(() => Program.Open(link)); }
+  }
+
+  protected override void OnPaint(PaintEventArgs e) {
+    try { Draw(e.Graphics); } catch { }
+  }
+
+  void Draw(Graphics g) {
+    g.SmoothingMode = SmoothingMode.AntiAlias;
+    g.Clear(Color.FromArgb(17, 18, 26));
+    using (var line = new Pen(Theme.Line)) g.DrawLine(line, 0, 0, Width, 0);
+    spots.Clear();
+    var titleFont = Theme.Font(9.5f); var sourceFont = Theme.Font(8.5f, FontStyle.Bold);
+
+    if (message != null) {
+      using (var dim = new SolidBrush(Theme.Dim)) g.DrawString(message, titleFont, dim, BadgeWidth + 16, 9);
+    } else if (items.Count > 0) {
+      foreach (var n in items)
+        if (n.Width == 0) n.Width = g.MeasureString(n.Source, sourceFont).Width + 8 + g.MeasureString(n.Title, titleFont).Width + Gap;
+      float total = items.Sum(n => n.Width);
+      if (total > 0) offset %= total;
+      g.SetClip(new RectangleF(BadgeWidth, 0, Width - BadgeWidth, Height));
+      float x = BadgeWidth + 14 - offset;
+      int i = 0;
+      while (x < Width && i < items.Count * 3) {
+        var n = items[i % items.Count];
+        if (x + n.Width > BadgeWidth) {
+          var sw = g.MeasureString(n.Source, sourceFont).Width;
+          using (var gold = new SolidBrush(Theme.Gold)) g.DrawString(n.Source, sourceFont, gold, x, 10);
+          var tx = x + sw + 8;
+          var tw = n.Width - sw - 8 - Gap;
+          bool over = n == hovered;
+          g.DrawString(n.Title, titleFont, over ? Brushes.White : Brushes.Gainsboro, tx, 8.5f);
+          if (over) using (var pen = new Pen(Theme.Cyan)) g.DrawLine(pen, tx + 2, 27, tx + tw - 2, 27);
+          using (var dot = new SolidBrush(Theme.Accent)) g.FillEllipse(dot, x + n.Width - Gap / 2 - 3, 15, 6, 6);
+          spots.Add(new KeyValuePair<RectangleF, NewsItem>(new RectangleF(x, 0, n.Width - Gap / 2, Height), n));
+        }
+        x += n.Width; i++;
+      }
+      g.ResetClip();
+      // soft fade at both ends of the strip
+      using (var fade = new LinearGradientBrush(new RectangleF(BadgeWidth, 0, 30, Height), Color.FromArgb(17, 18, 26), Color.FromArgb(0, 17, 18, 26), 0f))
+        g.FillRectangle(fade, BadgeWidth, 0, 30, Height);
+      using (var fade = new LinearGradientBrush(new RectangleF(Width - 40, 0, 40, Height), Color.FromArgb(0, 17, 18, 26), Color.FromArgb(17, 18, 26), 0f))
+        g.FillRectangle(fade, Width - 40, 0, 40, Height);
+    }
+
+    // label on the left
+    var badge = new RectangleF(10, 6, BadgeWidth - 20, Height - 12);
+    using (var p = Theme.Round(badge, 6)) using (var b = new LinearGradientBrush(badge, Theme.Accent, Color.FromArgb(170, 70, 255), 0f)) g.FillPath(b, p);
+    bool blink = ((Environment.TickCount / 600) % 2) == 0;
+    using (var red = new SolidBrush(blink ? Color.FromArgb(255, 80, 90) : Color.FromArgb(150, 255, 80, 90))) g.FillEllipse(red, badge.X + 9, badge.Y + 9, 7, 7);
+    g.DrawString("GAME NEWS", Theme.Font(8.5f, FontStyle.Bold), Brushes.White, badge.X + 21, badge.Y + 4);
+  }
+}

@@ -10,6 +10,10 @@ using Microsoft.Win32;
 
 class Game {
   public string Name, Store, Target, Args = "", Folder, AppId;
+  public string Platform, WatchExe, RomFile, RomRoot;   // emulated games
+  public string Drive;                 // drive or mount point the game is on
+  public long Size;                    // bytes, when the launcher records it
+  public List<Game> Copies;            // all installs of this game, when there is more than one
   public Image Cover, Logo;
   public bool NoLauncher;
   public string Key { get { return Store + ":" + (AppId ?? Target).ToLowerInvariant(); } }
@@ -19,7 +23,7 @@ static class Library {
   public const int CoverW = 176, CoverH = 256;
   public static string SteamRoot;
   public static string EpicNote = "";
-  public static readonly string[] Launchers = Program.Linux ? new[] { "Steam", "Epic", "GOG" } : new[] { "Steam", "Epic", "Rockstar", "GOG", "Ubisoft", "EA", "Battle.net" };
+  public static readonly string[] Launchers = Program.Linux ? new[] { "Steam", "Epic", "GOG", "Emulators" } : new[] { "Steam", "Epic", "Rockstar", "GOG", "Ubisoft", "EA", "Battle.net", "Emulators" };
   static bool On(string store) { return !Settings.Hidden.Contains(store); }
 
   public static List<Game> Scan() {
@@ -29,6 +33,7 @@ static class Library {
       if (On("Epic")) Program.Try(() => HeroicEpic(games));
       if (On("GOG")) Program.Try(() => HeroicGog(games));
       EpicNote = "";
+      if (On("Emulators")) Program.Try(() => Roms.Scan(games));
       Program.Try(() => Added(games));
       return Finish(games);
     }
@@ -39,6 +44,7 @@ static class Library {
     if (On("Ubisoft")) Program.Try(() => Ubisoft(games));
     if (On("EA")) Program.Try(() => Ea(games));
     if (On("Battle.net")) Program.Try(() => BattleNet(games));
+    if (On("Emulators")) Program.Try(() => Roms.Scan(games));
     Program.Try(() => Added(games));
     return Finish(games);
   }
@@ -46,12 +52,15 @@ static class Library {
   static List<Game> Finish(List<Game> games) {
     var unique = games.GroupBy(g => g.Key).Select(x => x.First()).OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase).ToList();
     foreach (var g in unique) Program.Try(() => g.NoLauncher = RunsAlone(g));
+    Program.Try(() => Storage.Mark(unique));
     return unique;
   }
 
   static string Reg(RegistryKey root, string key, string value) {
     using (var k = root.OpenSubKey(key)) return k == null ? null : k.GetValue(value) as string;
   }
+
+  static long ParseLong(string s) { long v; return long.TryParse(s, out v) ? v : 0; }
 
   static string VdfValue(string text, string key) {
     var m = Regex.Match(text, "\"" + key + "\"\\s+\"((?:\\\\.|[^\"\\\\])*)\"", RegexOptions.IgnoreCase);
@@ -88,14 +97,15 @@ static class Library {
           Name = name, Store = "Steam", AppId = id,
           Target = Program.Linux ? "steam://rungameid/" + id : Path.Combine(root, "steam.exe"),
           Args = Program.Linux ? "" : "-silent -applaunch " + id,
-          Folder = Path.Combine(lib, "steamapps", "common", VdfValue(t, "installdir") ?? "")
+          Folder = Path.Combine(lib, "steamapps", "common", VdfValue(t, "installdir") ?? ""),
+          Size = ParseLong(VdfValue(t, "SizeOnDisk"))
         });
       }
     });
   }
 
   // ---------- Epic ----------
-  class EpicApp { public string App, Name, Folder, Ns, Item; }
+  class EpicApp { public string App, Name, Folder, Ns, Item; public long Size; }
 
   static string EpicUri(EpicApp e) {
     var id = string.IsNullOrEmpty(e.Ns) || string.IsNullOrEmpty(e.Item) ? e.App : e.Ns + "%3A" + e.Item + "%3A" + e.App;
@@ -132,6 +142,7 @@ static class Library {
         if (folder != "" && !Directory.Exists(folder)) return;
         var e = slot(app);
         e.Name = Json.Text(t, "DisplayName");
+        e.Size = ParseLong(Json.Number(t, "InstallSize"));
         if (folder != "") e.Folder = folder;
         if (Json.Text(t, "CatalogNamespace") != "") e.Ns = Json.Text(t, "CatalogNamespace");
         if (Json.Text(t, "CatalogItemId") != "") e.Item = Json.Text(t, "CatalogItemId");
@@ -148,7 +159,7 @@ static class Library {
       bool fortnite = e.App.Equals("Fortnite", StringComparison.OrdinalIgnoreCase);
       games.Add(new Game {
         Name = fortnite ? "Fortnite" : (string.IsNullOrEmpty(e.Name) ? Path.GetFileName(e.Folder.TrimEnd('\\')) : e.Name),
-        Store = "Epic", AppId = e.App, Folder = e.Folder,
+        Store = "Epic", AppId = e.App, Folder = e.Folder, Size = e.Size,
         Target = fortnite ? "com.epicgames.launcher://apps/Fortnite?action=launch&silent=true" : EpicUri(e)
       });
     }
@@ -203,7 +214,7 @@ static class Library {
       var app = Json.Text(part, "app_name"); var dir = Json.Text(part, "install_path");
       if (app == "" || dir == "" || Json.True(part, "is_dlc") || !Directory.Exists(dir)) continue;
       var title = Json.Text(part, "title");
-      games.Add(new Game { Name = title != "" ? title : Path.GetFileName(dir), Store = "Epic", AppId = app, Folder = dir,
+      games.Add(new Game { Name = title != "" ? title : Path.GetFileName(dir), Store = "Epic", AppId = app, Folder = dir, Size = ParseLong(Json.Number(part, "install_size")),
         Target = "heroic://launch?appName=" + Uri.EscapeDataString(app) + "&runner=legendary" });
     }
   }
@@ -320,6 +331,7 @@ static class Library {
   static readonly string[] launcherSigns = { "steam_api", "eossdk", "easyanticheat", "beservice", "beclient", "battleye", "uplay_", "upc_r", "socialclub", "galaxy.dll", "galaxy64.dll" };
 
   static bool RunsAlone(Game g) {
+    if (g.Store == "Emulators") return false;
     if (Program.Linux && g.Store != "Added") return false;
     if (g.Store == "GOG") return true;
     if (g.Store == "Rockstar" || g.Store == "Ubisoft" || g.Store == "EA" || g.Store == "Battle.net" || g.Name == "Fortnite") return false;
@@ -346,8 +358,28 @@ static class Library {
   }
 
   public static void LoadArt(Game g) {
+    if (g.Store == "Emulators") {
+      Program.Try(() => { var f = Roms.FindCover(g); if (f != null) g.Cover = FitCover(f); });
+      return;
+    }
     if (g.Store == "Steam") Program.Try(() => g.Cover = SteamCover(g.AppId));
     if (g.Cover == null) Program.Try(() => { var exe = MainExe(g); if (exe != null) g.Logo = Native.BigIcon(exe); });
+  }
+
+  public static Image FitCover(string file) {
+    using (var ms = new MemoryStream(File.ReadAllBytes(file)))
+    using (var img = Image.FromStream(ms)) {
+      var bmp = new Bitmap(CoverW, CoverH);
+      using (var gr = Graphics.FromImage(bmp)) {
+        gr.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        gr.Clear(Color.Black);
+        // fill the tile, cropping the picture's edges if its shape differs
+        float scale = Math.Max((float)CoverW / img.Width, (float)CoverH / img.Height);
+        float w = img.Width * scale, h = img.Height * scale;
+        gr.DrawImage(img, (CoverW - w) / 2, (CoverH - h) / 2, w, h);
+      }
+      return bmp;
+    }
   }
 
   static Image SteamCover(string id) {

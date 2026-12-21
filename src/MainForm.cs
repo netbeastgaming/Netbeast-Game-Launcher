@@ -21,6 +21,12 @@ class MainForm : Form {
 
   List<Game> games = new List<Game>();
   string filter = "All";
+  string driveFilter;               // show only games on this drive
+  // controller
+  readonly System.Windows.Forms.Timer padTimer = new System.Windows.Forms.Timer { Interval = 16 };
+  Pad padBefore; int padRepeat; int selected = -1; bool padUsed, searchByPad;
+  ContextMenuStrip padMenu;
+  string driveSignature;
   bool scanning, sampleMode;
   int scanRound;
 
@@ -32,6 +38,8 @@ class MainForm : Form {
   readonly Label empty = new Label { Dock = DockStyle.Fill, ForeColor = Theme.Dim, TextAlign = ContentAlignment.MiddleCenter, Font = Theme.Font(12), Visible = false };
   readonly MonitorBar monitor = new MonitorBar();
   readonly WeatherCard weather = new WeatherCard();
+  readonly NewsTicker ticker = new NewsTicker();
+  readonly NowPlayingBar nowPlaying = new NowPlayingBar();
   readonly NotifyIcon tray = new NotifyIcon { Text = "Netbeast" };
   readonly ToolTip tips = new ToolTip();
   readonly System.Windows.Forms.Timer statsTimer = new System.Windows.Forms.Timer { Interval = 2000 };
@@ -47,20 +55,30 @@ class MainForm : Form {
     var side = BuildSidebar();
     var top = BuildTopBar();
     var content = new Panel { Dock = DockStyle.Fill };
-    content.Controls.Add(grid); content.Controls.Add(empty); content.Controls.Add(status);
+    content.Controls.Add(grid); content.Controls.Add(empty); content.Controls.Add(status); content.Controls.Add(nowPlaying);
     // docked controls are laid out from the last added to the first
-    Controls.Add(content); Controls.Add(top); Controls.Add(side); Controls.Add(monitor);
+    Controls.Add(content); Controls.Add(top); Controls.Add(side); Controls.Add(ticker); Controls.Add(monitor);
+    ticker.Visible = Settings.ShowNews;
+    StartPosition = FormStartPosition.Manual;
+    Program.Try(() => Displays.Place(this));
 
     BuildTray();
+    PlayTracker.Changed += () => ui.Post(delegate { PlayChanged(); }, null);
     Startup.RefreshPath();
     statsTimer.Tick += delegate { ReadStats(); };
+    padTimer.Tick += delegate { Program.Try(PollPad); };
+    padTimer.Start();
+    var driveTimer = new System.Windows.Forms.Timer { Interval = 8000 };
+    driveTimer.Tick += delegate { WatchDrives(); };
+    driveTimer.Start();
+    status.Click += delegate { if (driveFilter != null) { driveFilter = null; ShowGames(); } };
   }
 
   // ---------- layout ----------
   Control BuildSidebar() {
     var side = new Panel { Dock = DockStyle.Left, Width = 224, BackColor = Theme.Panel, Padding = new Padding(16, 16, 16, 16) };
     var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true };
-    flow.Controls.Add(new Logo { Margin = new Padding(0, 0, 0, 18) });
+    flow.Controls.Add(new Logo { Margin = new Padding(0, 0, 0, 14) });
     foreach (var s in stores) {
       var name = s;
       var b = Theme.FlatButton(s == "All" ? "All games" : s, 186, 34);
@@ -76,8 +94,9 @@ class MainForm : Form {
     }
     var add = Theme.FlatButton("+  Add a game", 186, 34); add.Margin = new Padding(0, 18, 0, 3); add.Click += delegate { AddGame(); };
     var rescan = Theme.FlatButton("\u21BB  Rescan library", 186, 34); rescan.Margin = new Padding(0, 0, 0, 3); rescan.Click += delegate { Rescan(); };
-    var settings = Theme.FlatButton("\u2699  Settings", 186, 34); settings.Click += delegate { OpenSettings(); };
-    flow.Controls.Add(add); flow.Controls.Add(rescan); flow.Controls.Add(settings);
+    var settings = Theme.FlatButton("\u2699  Settings", 186, 34); settings.Click += delegate { OpenSettings(); }; settings.Margin = new Padding(0, 0, 0, 3);
+    var drives = Theme.FlatButton("\uD83D\uDCBE  Drives & duplicates", 186, 34); drives.UseMnemonic = false; drives.Click += delegate { OpenStorage(); };
+    flow.Controls.Add(add); flow.Controls.Add(rescan); flow.Controls.Add(drives); flow.Controls.Add(settings);
     weather.Dock = DockStyle.Bottom;
     tips.SetToolTip(weather, "Click to open settings");
     weather.Click += delegate { OpenSettings(); };
@@ -96,7 +115,14 @@ class MainForm : Form {
     return top;
   }
 
-  void OpenSettings() { SettingsWindow.Open(this, () => weather.CityChanged(), () => { ShowGames(); Rescan(true); }); }
+  void OpenSettings() {
+    SettingsWindow.Open(this, () => weather.CityChanged(), () => { ShowGames(); Rescan(true); }, ApplyNews, () => Program.Try(() => Displays.Place(this)));
+  }
+
+  void ApplyNews() {
+    ticker.Visible = Settings.ShowNews;
+    if (Settings.ShowNews) ticker.Start(); else ticker.Stop();
+  }
 
   void BuildTray() {
     tray.Icon = Icon ?? SystemIcons.Application;
@@ -124,6 +150,7 @@ class MainForm : Form {
     ReadStats();
     ThreadPool.QueueUserWorkItem(delegate { var s = SystemInfo.Specs(); ui.Post(delegate { monitor.SetSpecs(s); }, null); });
     weather.RefreshWeather();
+    if (Settings.ShowNews) ticker.Start();
     Rescan();
     if (JustUpdated) tray.ShowBalloonTip(4000, "Netbeast updated", "You're now on version " + Program.Version + ".", ToolTipIcon.Info);
     else if (Settings.CheckUpdates && !sampleMode) ThreadPool.QueueUserWorkItem(delegate {
@@ -140,6 +167,7 @@ class MainForm : Form {
   }
 
   protected override void OnFormClosing(FormClosingEventArgs e) {
+    Program.Try(() => Displays.Remember(this));
     if (e.CloseReason == CloseReason.UserClosing && !exiting) {
       e.Cancel = true; Hide();
       if (!toldAboutTray) {
@@ -202,7 +230,7 @@ class MainForm : Form {
       kv.Value.BackColor = kv.Key == filter ? Theme.Accent : Theme.Panel; kv.Value.Invalidate();
     }
 
-    var shown = games.Where(g => !Settings.Hidden.Contains(g.Store) && (filter == "All" || g.Store == filter) &&
+    var shown = games.Where(g => !Settings.Hidden.Contains(g.Store) && (filter == "All" || g.Store == filter) && (driveFilter == null || g.Drive == driveFilter) &&
       g.Name.IndexOf(search.Text.Trim(), StringComparison.OrdinalIgnoreCase) >= 0).ToList();
     grid.SuspendLayout();
     while (grid.Controls.Count > 0) grid.Controls[0].Dispose();
@@ -212,16 +240,22 @@ class MainForm : Form {
       var menu = TileMenu(g);
       tile.ContextMenuStrip = menu;
       tile.Disposed += delegate { menu.Dispose(); };
-      tips.SetToolTip(tile, g.Name + (g.NoLauncher ? "\n\u2605 Likely runs without its launcher" : ""));
+      var tip = g.Name + (g.Drive != null ? "\nOn drive " + Storage.Short(g.Drive) : "") + (g.Size > 0 ? "  \u00B7  " + Storage.Size(g.Size) : "");
+      if (g.Copies != null) tip += "\nInstalled " + g.Copies.Count + " times: " + string.Join(", ", g.Copies.Select(c => (c.Store == "Emulators" ? c.Platform : c.Store) + (c.Drive != null ? " (" + Storage.Short(c.Drive) + ")" : "")).ToArray());
+      if (g.NoLauncher) tip += "\n\u2605 Likely runs without its launcher";
+      tips.SetToolTip(tile, tip);
       grid.Controls.Add(tile);
     }
     grid.ResumeLayout();
+    if (padUsed) Select(shown.Count == 0 ? -1 : Math.Max(0, Math.Min(selected, shown.Count - 1)));
 
     empty.Visible = shown.Count == 0;
     grid.Visible = !empty.Visible;
     empty.Text = scanning ? "Scanning your library..." : games.Count == 0 ? "No games found yet.\nUse \u201C+ Add a game\u201D to add one." : "No games match.";
-    if (!scanning)
-      status.Text = games.Count + " games   \u00B7   " + (Library.EpicNote != "" ? Library.EpicNote + "   \u00B7   " : "") + "\u2605 = likely runs without its launcher   \u00B7   right-click a game for more";
+    status.Cursor = driveFilter != null ? Cursors.Hand : Cursors.Default;
+    if (!scanning && padUsed) status.Text = PadHint;
+    else if (!scanning)
+      status.Text = (driveFilter != null ? "Showing games on " + Storage.Short(driveFilter) + " \u2014 click here to show all drives   \u00B7   " : "") + games.Count + " games   \u00B7   " + (Library.EpicNote != "" ? Library.EpicNote + "   \u00B7   " : "") + "\u2605 = likely runs without its launcher   \u00B7   right-click a game for more";
   }
 
   ContextMenuStrip TileMenu(Game g) {
@@ -229,6 +263,8 @@ class MainForm : Form {
     m.Items.Add("\u25B6  Play", null, delegate { BeginInvoke((Action)(() => Play(g))); });
     if (g.Store == "Steam")
       m.Items.Add("\uD83C\uDFC6  Achievements", null, delegate { BeginInvoke((Action)(() => AchievementsWindow.Open(this, g))); });
+    if (g.Copies != null)
+      m.Items.Add("\uD83D\uDCBE  " + g.Copies.Count + " copies installed \u2014 see Drives & duplicates", null, delegate { BeginInvoke((Action)OpenStorage); });
     if (g.Folder != null)
       m.Items.Add("\uD83D\uDCC1  Open install folder", null, delegate { Program.Try(() => Program.Open(g.Folder)); });
     if (g.Store == "Added")
@@ -256,10 +292,134 @@ class MainForm : Form {
         Process.Start(p);
       }
       status.Text = "Started " + g.Name;
+      PlayTracker.Begin(g);
       LauncherCloser.Watch(g);
     } catch (Exception x) {
       MessageBox.Show(this, x.Message, "Couldn't start " + g.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
+  }
+
+  void OpenStorage() {
+    var chosen = StorageWindow.Open(this, games.Where(g => !Settings.Hidden.Contains(g.Store)).ToList());
+    if (chosen == null) return;
+    driveFilter = chosen == "" ? null : chosen;
+    ShowGames();
+  }
+
+  // Notice drives being plugged in or removed
+  void WatchDrives() {
+    ThreadPool.QueueUserWorkItem(delegate {
+      var sig = Storage.Signature();
+      ui.Post(delegate {
+        if (driveSignature != null && sig != driveSignature && Settings.DriveRescan && !sampleMode) {
+          if (driveFilter != null && !sig.Split(',').Any(d => d.Equals(driveFilter, StringComparison.OrdinalIgnoreCase) || driveFilter.StartsWith(d))) driveFilter = null;
+          status.Text = "A drive was connected or removed \u2014 rescanning your library...";
+          Rescan(true);
+        }
+        driveSignature = sig;
+      }, null);
+    });
+  }
+
+  // ---------- controller ----------
+  const string PadHint = "\uD83C\uDFAE  A Play   \u00B7   X Options   \u00B7   LB / RB Stores   \u00B7   Y Search   \u00B7   B Back   \u00B7   Start Settings   \u00B7   View Drives";
+
+  void PollPad() {
+    var now = Settings.Controller ? Gamepad.Read() : Pad.None;
+    var pressed = now & ~padBefore;
+    var dirs = now & Pad.Directions;
+    if ((pressed & Pad.Directions) != 0) padRepeat = Environment.TickCount + 350;
+    else if (dirs != 0 && Environment.TickCount - padRepeat >= 0) { pressed |= dirs; padRepeat = Environment.TickCount + 110; }
+    padBefore = now;
+    if (pressed == Pad.None) return;
+
+    var active = Form.ActiveForm;
+    if (active == null) return;                       // another app (or a game) is in front: leave it alone
+
+    if (padMenu != null && padMenu.Visible) {          // a game's options menu is open
+      if ((pressed & Pad.Up) != 0) SendKeys.SendWait("{UP}");
+      if ((pressed & Pad.Down) != 0) SendKeys.SendWait("{DOWN}");
+      if ((pressed & Pad.A) != 0) SendKeys.SendWait("{ENTER}");
+      if ((pressed & Pad.B) != 0) padMenu.Close();
+      return;
+    }
+    if (active != this) {                              // Settings and other Netbeast windows
+      if ((pressed & Pad.Up) != 0) SendKeys.SendWait("+{TAB}");
+      if ((pressed & Pad.Down) != 0) SendKeys.SendWait("{TAB}");
+      if ((pressed & Pad.Left) != 0) SendKeys.SendWait("{LEFT}");
+      if ((pressed & Pad.Right) != 0) SendKeys.SendWait("{RIGHT}");
+      if ((pressed & Pad.A) != 0) SendKeys.SendWait(" ");
+      if ((pressed & Pad.B) != 0) SendKeys.SendWait("{ESC}");
+      return;
+    }
+
+    if (!padUsed) {
+      padUsed = true;
+      if (search.Focused) ActiveControl = null;       // the search box has the keyboard when Netbeast opens
+      if (selected < 0 && grid.Controls.Count > 0) Select(0);
+      if (!scanning) status.Text = PadHint;
+    }
+    if (searchByPad) {                                 // typing a search after pressing Y
+      if (!search.Focused) searchByPad = false;
+      else if ((pressed & (Pad.Down | Pad.B | Pad.A)) != 0) {
+        if ((pressed & Pad.B) != 0) search.Text = "";
+        ActiveControl = null; searchByPad = false;
+        return;
+      }
+    }
+
+    int count = grid.Controls.Count;
+    if (count > 0 && (pressed & Pad.Directions) != 0) {
+      int cols = Math.Max(1, grid.Controls.Cast<Control>().Count(c => c.Top == grid.Controls[0].Top));
+      int i = Math.Max(0, selected);
+      if ((pressed & Pad.Left) != 0) i = Math.Max(0, i - 1);
+      if ((pressed & Pad.Right) != 0) i = Math.Min(count - 1, i + 1);
+      if ((pressed & Pad.Up) != 0 && i - cols >= 0) i -= cols;
+      if ((pressed & Pad.Down) != 0) i = i + cols < count ? i + cols : (i / cols < (count - 1) / cols ? count - 1 : i);
+      Select(i);
+    }
+    var tile = selected >= 0 && selected < count ? grid.Controls[selected] as GameTile : null;
+    if ((pressed & Pad.A) != 0 && tile != null) Play(tile.Game);
+    if ((pressed & Pad.X) != 0 && tile != null && tile.ContextMenuStrip != null) {
+      padMenu = tile.ContextMenuStrip;
+      padMenu.Show(tile, new Point(tile.Width / 2, tile.Height / 2));
+      if (padMenu.Items.Count > 0) padMenu.Items[0].Select();
+    }
+    if ((pressed & Pad.Y) != 0) { search.Focus(); searchByPad = true; }
+    if ((pressed & (Pad.LB | Pad.RB)) != 0) {
+      var visible = stores.Where(s => tabs[s].Visible).ToList();
+      int at = Math.Max(0, visible.IndexOf(filter));
+      at = (at + ((pressed & Pad.RB) != 0 ? 1 : visible.Count - 1)) % visible.Count;
+      filter = visible[at]; selected = 0; ShowGames();
+    }
+    if ((pressed & Pad.B) != 0) {
+      if (search.Text != "") search.Text = "";
+      else if (driveFilter != null) { driveFilter = null; ShowGames(); }
+      else if (filter != "All") { filter = "All"; ShowGames(); }
+    }
+    if ((pressed & Pad.Start) != 0) BeginInvoke((Action)OpenSettings);
+    if ((pressed & Pad.Back) != 0) BeginInvoke((Action)OpenStorage);
+  }
+
+  void Select(int i) {
+    for (int k = 0; k < grid.Controls.Count; k++) {
+      var t = grid.Controls[k] as GameTile;
+      if (t == null) continue;
+      bool on = k == i;
+      if (t.Selected != on) { t.Selected = on; t.Invalidate(); }
+      if (on) grid.ScrollControlIntoView(t);
+    }
+    selected = i;
+  }
+
+  void PlayChanged() {
+    if (IsDisposed) return;
+    var g = PlayTracker.Current;
+    nowPlaying.Refresh2();
+    Text = "Netbeast " + Program.Version + (g != null ? "  \u2014  Playing " + g.Name : "");
+    var tip = g != null ? "Netbeast \u2014 playing " + g.Name : "Netbeast";
+    tray.Text = tip.Length > 63 ? tip.Substring(0, 60) + "..." : tip;
+    foreach (Control c in grid.Controls) c.Invalidate();
   }
 
   void AddGame() {
@@ -276,6 +436,8 @@ class MainForm : Form {
   }
 
   // Test hook: show a ready-made list without scanning
+  internal void ShowSampleNews(List<NewsItem> list) { ticker.SetItems(list); }
+  internal void ShowSamplePlaying(Game g) { PlayTracker.Current = g; PlayTracker.Started = DateTime.Now.AddMinutes(-23).AddSeconds(-7); PlayTracker.Detected = true; PlayChanged(); }
   internal void ShowSample(List<Game> list) { sampleMode = true; scanRound++; statsTimer.Stop(); games = list; scanning = false; ShowGames(); }
 }
 
@@ -290,7 +452,22 @@ class GameGrid : FlowLayoutPanel {
 }
 
 class Logo : Control {
-  public Logo() { Size = new Size(192, 48); DoubleBuffered = true; }
+  readonly System.Windows.Forms.Timer clock = new System.Windows.Forms.Timer { Interval = 1000 };
+  string shown = "";
+
+  public Logo() {
+    Size = new Size(192, 66); DoubleBuffered = true;
+    clock.Tick += delegate { if (Now() != shown) Invalidate(); };
+    clock.Start();
+  }
+
+  protected override void Dispose(bool disposing) { if (disposing) clock.Dispose(); base.Dispose(disposing); }
+
+  // Date and time in the format set in Windows (or the system on Linux)
+  static string Now() {
+    var t = DateTime.Now;
+    return t.ToString("ddd") + " " + t.ToShortDateString() + "  \u00B7  " + t.ToShortTimeString();
+  }
   protected override void OnPaint(PaintEventArgs e) {
     try {
       var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -301,6 +478,8 @@ class Logo : Control {
         g.DrawString("N", Theme.Font(17, FontStyle.Bold), Brushes.White, new RectangleF(badge.X, badge.Y + 1, badge.Width, badge.Height), mid);
       g.DrawString("NETBEAST", Theme.Font(15, FontStyle.Bold), Brushes.White, 44, 0);
       using (var dim = new SolidBrush(Theme.Dim)) g.DrawString("Version " + Program.Version, Theme.Font(8.5f), dim, 46, 27);
+      shown = Now();
+      using (var b = new SolidBrush(Color.FromArgb(205, 212, 228))) g.DrawString(shown, Theme.Font(8.5f, FontStyle.Bold), b, 1, 47);
     } catch { }
   }
 }

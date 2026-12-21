@@ -1,0 +1,173 @@
+// Netbeast - knowing which game is running, and the "Now playing" banner
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Windows.Forms;
+
+static class PlayTracker {
+  public static Game Current;
+  public static DateTime Started;
+  public static volatile bool Detected;
+  public static event Action Changed;
+  static int session;
+  static readonly string[] skip = { "setup", "crash", "redist", "unins", "prereq", "helper", "report", "anticheat", "launcher" };
+
+  public static void Begin(Game g) {
+    int mine = Interlocked.Increment(ref session);
+    Current = g; Started = DateTime.Now; Detected = false; Raise();
+    new Thread(() => Watch(g, mine)) { IsBackground = true }.Start();
+  }
+
+  public static void End() { Interlocked.Increment(ref session); Current = null; Detected = false; Raise(); }
+
+  static void Raise() { var c = Changed; if (c != null) Program.Try(() => c()); }
+
+  // Program names that would show the game is running
+  static HashSet<string> Names(Game g) {
+    var names = new HashSet<string>();
+    Action<string> add = n => {
+      n = n.ToLowerInvariant();
+      if (Program.Linux && n.Length > 15) n = n.Substring(0, 15);   // Linux shortens process names
+      names.Add(n);
+    };
+    Program.Try(() => {
+      var files = new List<string>();
+      if (!string.IsNullOrEmpty(g.WatchExe)) files.Add(g.WatchExe);   // emulators: watch the emulator
+      else if (g.Folder != null && Directory.Exists(g.Folder)) {
+        files.AddRange(Directory.EnumerateFiles(g.Folder, "*.exe", SearchOption.AllDirectories));
+        if (Program.Linux) files.AddRange(Directory.EnumerateFiles(g.Folder).Where(f => Path.GetExtension(f) == "" || f.EndsWith(".x86_64")));
+      } else if (g.Target != null && File.Exists(g.Target)) files.Add(g.Target);
+      foreach (var f in files) {
+        var name = Path.GetFileName(f);
+        if (skip.Any(s => name.ToLowerInvariant().Contains(s))) continue;
+        add(Path.GetFileNameWithoutExtension(name)); add(name);
+      }
+    });
+    return names;
+  }
+
+  static readonly HashSet<int> boosted = new HashSet<int>();
+
+  // True if any of the game's programs is running; also raises their priority if that's turned on
+  static bool Running(HashSet<string> names) {
+    if (names.Count == 0) return false;
+    bool found = false;
+    foreach (var p in Process.GetProcesses()) {
+      string n = null;
+      try { n = p.ProcessName.ToLowerInvariant(); } catch { }
+      if (n != null && names.Contains(n)) { found = true; Boost(p); }
+      p.Dispose();
+    }
+    return found;
+  }
+
+  static void Boost(Process p) {
+    if (Program.Linux || Settings.Priority == "Normal") return;
+    lock (boosted) { if (boosted.Contains(p.Id)) return; boosted.Add(p.Id); }
+    // some games (often ones with anti-cheat) don't allow this; they're simply left as they are
+    Program.Try(() => p.PriorityClass = Settings.Priority == "High" ? ProcessPriorityClass.High : ProcessPriorityClass.AboveNormal);
+  }
+
+  static void Watch(Game g, int mine) {
+    try {
+      var names = Names(g);
+      // wait up to 3 minutes for the game to start (updates, sign-ins)
+      for (int i = 0; i < 36 && !Running(names); i++) { if (session != mine) return; Thread.Sleep(5000); }
+      if (session != mine) return;
+      if (!Running(names)) { End(); return; }     // never saw it start
+      Detected = true; Raise();
+      // then until it has been closed for about 12 seconds
+      for (int gone = 0; session == mine && gone < 3; ) { Thread.Sleep(4000); if (Running(names)) gone = 0; else gone++; }
+      if (session == mine) End();
+    } catch { }
+  }
+}
+
+class NowPlayingBar : Control {
+  readonly System.Windows.Forms.Timer pulse = new System.Windows.Forms.Timer { Interval = 50 };
+  RectangleF closeBox;
+  bool overClose;
+
+  public NowPlayingBar() {
+    Dock = DockStyle.Top; Height = 84; DoubleBuffered = true; Visible = false;
+    Padding = new Padding(22, 8, 22, 6);
+    SetStyle(ControlStyles.ResizeRedraw, true);
+    pulse.Tick += delegate { Invalidate(); };
+  }
+
+  protected override void Dispose(bool disposing) { if (disposing) pulse.Dispose(); base.Dispose(disposing); }
+
+  public void Refresh2() {
+    Visible = PlayTracker.Current != null;
+    if (Visible) pulse.Start(); else pulse.Stop();
+    Invalidate();
+  }
+
+  protected override void OnMouseMove(MouseEventArgs e) {
+    base.OnMouseMove(e);
+    bool over = closeBox.Contains(e.Location);
+    if (over != overClose) { overClose = over; Cursor = over ? Cursors.Hand : Cursors.Default; Invalidate(); }
+  }
+  protected override void OnMouseClick(MouseEventArgs e) {
+    base.OnMouseClick(e);
+    if (closeBox.Contains(e.Location)) PlayTracker.End();
+  }
+
+  protected override void OnPaint(PaintEventArgs e) {
+    try { Draw(e.Graphics); } catch { }
+  }
+
+  void Draw(Graphics g) {
+    var game = PlayTracker.Current;
+    g.SmoothingMode = SmoothingMode.AntiAlias;
+    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+    g.Clear(Theme.Bg);
+    if (game == null) return;
+    var card = new RectangleF(22, 8, Width - 44, Height - 16);
+    using (var shape = Theme.Round(card, 12)) {
+      using (var back = new LinearGradientBrush(card, Color.FromArgb(28, 70, 52), Color.FromArgb(30, 26, 60), 0f)) g.FillPath(back, shape);
+      using (var pen = new Pen(Color.FromArgb(120, 60, 220, 130))) g.DrawPath(pen, shape);
+    }
+    // cover thumbnail
+    var thumb = new RectangleF(card.X + 10, card.Y + 6, 39, card.Height - 12);
+    using (var p = Theme.Round(thumb, 6)) {
+      g.SetClip(p);
+      if (game.Cover != null) g.DrawImage(game.Cover, thumb);
+      else {
+        using (var b = new LinearGradientBrush(thumb, Theme.StoreColor(game.Store), Theme.Panel, 90f)) g.FillRectangle(b, thumb);
+        if (game.Logo != null) g.DrawImage(game.Logo, thumb.X + 4, thumb.Y + thumb.Height / 2 - 15, 31, 31);
+        else using (var mid = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+          g.DrawString(game.Name.Substring(0, 1).ToUpper(), Theme.Font(14, FontStyle.Bold), Brushes.White, thumb, mid);
+      }
+      g.ResetClip();
+    }
+    // pulsing "now playing"
+    float x = thumb.Right + 16;
+    double wave = (Math.Sin(Environment.TickCount / 180.0) + 1) / 2;
+    var green = Color.FromArgb(70, 230, 140);
+    using (var glow = new SolidBrush(Color.FromArgb((int)(60 + 80 * wave), green))) g.FillEllipse(glow, x - 3, card.Y + 13, 14, 14);
+    using (var dot = new SolidBrush(green)) g.FillEllipse(dot, x + 1, card.Y + 17, 6, 6);
+    using (var b = new SolidBrush(green)) g.DrawString(PlayTracker.Detected ? "NOW PLAYING" : "STARTING\u2026", Theme.Font(8.5f, FontStyle.Bold), b, x + 14, card.Y + 11);
+    using (var fmt = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+      g.DrawString(game.Name, Theme.Font(14, FontStyle.Bold), Brushes.White, new RectangleF(x - 2, card.Y + 28, card.Right - x - 170, 28), fmt);
+
+    // right side: time played, store, close
+    var span = DateTime.Now - PlayTracker.Started;
+    string time = span.TotalHours >= 1 ? (int)span.TotalHours + "h " + span.Minutes + "m" : span.Minutes + "m " + span.Seconds.ToString("00") + "s";
+    using (var right = new StringFormat { Alignment = StringAlignment.Far }) {
+      using (var dim = new SolidBrush(Color.FromArgb(200, 210, 225))) g.DrawString(PlayTracker.Detected ? "Playing for" : "Launched", Theme.Font(8.5f), dim, card.Right - 52, card.Y + 14, right);
+      g.DrawString(time, Theme.Font(13, FontStyle.Bold), Brushes.White, card.Right - 52, card.Y + 30, right);
+    }
+    closeBox = new RectangleF(card.Right - 40, card.Y + card.Height / 2 - 14, 28, 28);
+    using (var b = new SolidBrush(overClose ? Color.FromArgb(70, 255, 255, 255) : Color.FromArgb(30, 255, 255, 255))) g.FillEllipse(b, closeBox);
+    using (var pen = new Pen(Color.White, 2)) {
+      g.DrawLine(pen, closeBox.X + 9, closeBox.Y + 9, closeBox.Right - 9, closeBox.Bottom - 9);
+      g.DrawLine(pen, closeBox.Right - 9, closeBox.Y + 9, closeBox.X + 9, closeBox.Bottom - 9);
+    }
+  }
+}

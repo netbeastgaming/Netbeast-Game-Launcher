@@ -8,18 +8,31 @@ using System.Windows.Forms;
 
 class Intro : Form {
   readonly Stopwatch clock = Stopwatch.StartNew();
+  System.Media.SoundPlayer music;
   readonly Timer timer = new Timer { Interval = 16 };
   public const float Length = 7f;
 
   public Intro() {
     FormBorderStyle = FormBorderStyle.None; ClientSize = new Size(800, 450);
-    StartPosition = FormStartPosition.CenterScreen; DoubleBuffered = true; KeyPreview = true; ShowInTaskbar = false;
+    StartPosition = FormStartPosition.Manual; DoubleBuffered = true; KeyPreview = true; ShowInTaskbar = false;
+    Program.Try(() => Location = Displays.CenterFor(Size));
     BackColor = Color.Black;
     Click += delegate { Close(); };
     KeyDown += delegate { Close(); };
     timer.Tick += delegate { if (clock.Elapsed.TotalSeconds > Length) Close(); else Invalidate(); };
-    timer.Start();
-    FormClosed += delegate { timer.Dispose(); };
+    if (Settings.IntroMusic) Program.Try(() => {
+      music = new System.Media.SoundPlayer(new System.IO.MemoryStream(IntroMusic.Wav(Length)));
+      music.Load();
+    });
+    Shown += delegate {
+      Program.Try(() => { if (music != null) music.Play(); });
+      clock.Restart();          // keep the pictures in step with the music
+      timer.Start();
+    };
+    FormClosed += delegate {
+      timer.Dispose();
+      Program.Try(() => { if (music != null) { music.Stop(); music.Dispose(); } });
+    };
   }
 
   protected override void OnPaint(PaintEventArgs e) {
