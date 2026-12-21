@@ -47,6 +47,7 @@ class SettingsWindow : Form {
     StartPosition = FormStartPosition.CenterParent; MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false;
     BackColor = Theme.Bg; ForeColor = Color.White; Font = Theme.Font(10);
     Program.Try(() => Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath));
+    Native.BlackTitleBar(this);
 
     var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(24, 20, 24, 10), AutoScroll = true };
     flow.Controls.Add(new Label { Text = "Settings", AutoSize = true, Font = Theme.Font(20, FontStyle.Bold), Margin = new Padding(0, 0, 0, 14) });
@@ -98,6 +99,9 @@ class SettingsWindow : Form {
     pad.Controls[pad.Controls.Count - 1].Height = 50;
     flow.Controls.Add(pad);
 
+    // CPU temperature (Windows)
+    if (!Program.Linux) flow.Controls.Add(HelperSection());
+
     // Performance
     var perf = Section("\u26A1  Performance", 132);
     perf.Controls.Add(Note("Game priority", 16, 42));
@@ -134,6 +138,9 @@ class SettingsWindow : Form {
       launcherList.Controls.Add(dot); launcherList.Controls.Add(box);
     }
     flow.Controls.Add(launcherList);
+
+    // Epic Games (Windows)
+    if (!Program.Linux) flow.Controls.Add(EpicSection());
 
     // Emulators
     var emus = Section("\uD83D\uDD79  Emulators & ROMs", 112);
@@ -254,6 +261,75 @@ class SettingsWindow : Form {
     Controls.Add(flow); Controls.Add(bottom);
   }
 
+  Control EpicSection() {
+    var box = Section("\uD83C\uDFAE  Epic Games", 196);
+    var direct = Check("Start Epic games without the Epic Games Launcher", Settings.EpicDirect, 42);
+    direct.CheckedChanged += delegate { Settings.EpicDirect = direct.Checked; Settings.Save(); };
+    box.Controls.Add(direct);
+    var note = Note("Games Epic allows offline start straight away. Games that need online sign-in also need you signed in below. If a game can't start this way, the Epic launcher is used. Fortnite always uses the Epic launcher.", 38, 68, 440);
+    note.Height = 50;
+    box.Controls.Add(note);
+    var who = new Label { AutoSize = true, Location = new Point(16, 140), ForeColor = Color.White, Font = Theme.Font(10, FontStyle.Bold) };
+    var button = Theme.FlatButton("", 150, 34);
+    button.TextAlign = ContentAlignment.MiddleCenter; button.Padding = Padding.Empty; button.Location = new Point(310, 132);
+    Action show = () => {
+      bool signedIn = EpicAccount.SignedIn;
+      who.Text = signedIn ? "Signed in as " + EpicAccount.DisplayName : "Not signed in to Epic";
+      button.Text = signedIn ? "Sign out" : "Sign in to Epic\u2026";
+      button.BackColor = signedIn ? Theme.PanelHi : Theme.Accent;
+    };
+    show();
+    button.Click += delegate {
+      if (EpicAccount.SignedIn) EpicAccount.SignOut(); else EpicSignIn.Open(this);
+      show();
+    };
+    box.Controls.Add(who); box.Controls.Add(button);
+    return box;
+  }
+
+  Control HelperSection() {
+    var box = Section("\uD83C\uDF21  CPU temperature", 180);
+    var state = new Label { AutoSize = true, Location = new Point(16, 42), ForeColor = Color.White, Font = Theme.Font(10.5f, FontStyle.Bold) };
+    var note = Note("", 16, 66, 450); note.Height = 52;
+    var button = Theme.FlatButton("", 210, 36);
+    button.TextAlign = ContentAlignment.MiddleCenter; button.Padding = Padding.Empty; button.Location = new Point(16, 124);
+    var credit = Note("Uses PawnIO by namazso (GPL-2.0) and its modules (LGPL-2.1).", 238, 134, 230); credit.Height = 30;
+    Action show = () => {
+      bool on = Sensor.Running, setUp = on || Sensor.TaskExists();
+      int t = Sensor.CpuTemp();
+      state.Text = on ? (t >= 0 ? "On \u2014 CPU " + t + " \u00B0C" : "On \u2014 but the PawnIO driver isn't installed") : setUp ? "Set up, starting\u2026" : "Off";
+      note.Text = setUp
+        ? "A small helper with administrator rights reads your CPU's own sensor. Netbeast itself stays a normal program."
+        : "Windows doesn't share the CPU temperature with apps. Turning this on installs the free, signed PawnIO driver that comes with Netbeast, plus a small helper. Windows asks for permission once.";
+      button.Text = setUp ? "Turn off" : "Turn on";
+      button.BackColor = setUp ? Theme.PanelHi : Theme.Accent;
+    };
+    show();
+    button.Click += delegate {
+      bool turnOff = button.Text == "Turn off";
+      button.Enabled = false;
+      state.Text = "Waiting for permission\u2026";
+      System.Threading.ThreadPool.QueueUserWorkItem(delegate {
+        string message = null;
+        try {
+          int code = Sensor.Elevated(turnOff ? "/remove-sensor" : "/setup-sensor");
+          if (!turnOff) {
+            if (code == 4) message = "Windows wouldn't create the helper's start-up task.";
+            else if (code == 1 || code == 2) message = "Setup didn't finish (code " + code + ").";
+            for (int i = 0; i < 30 && code != 1 && code != 2 && code != 4 && !Sensor.Running; i++) System.Threading.Thread.Sleep(500);
+          }
+        } catch (System.ComponentModel.Win32Exception x) { message = x.NativeErrorCode == 1223 ? "Permission wasn't given, so nothing was changed." : x.Message; }
+        catch (Exception x) { message = x.Message; }
+        Program.Try(() => BeginInvoke((Action)(() => {
+          button.Enabled = true; show();
+          if (message != null) MessageBox.Show(this, message, "CPU temperature", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        })));
+      });
+    };
+    box.Controls.Add(state); box.Controls.Add(note); box.Controls.Add(button); box.Controls.Add(credit);
+    return box;
+  }
+
   void ShowCity() {
     var c = string.IsNullOrEmpty(Settings.City) ? WeatherCard.DefaultCity : Settings.City;
     int bar = c.IndexOf('|');
@@ -299,6 +375,30 @@ class StreamLink : Control {
   protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
   protected override void OnClick(EventArgs e) { base.OnClick(e); Program.Try(() => Program.Open(url)); }
 
+
+  // The channel icons (both drawn here, not anyone's logo): a 40x40 tile at (8, 6)
+  public static void DrawIcon(Graphics g, bool chat) {
+      var tile = new RectangleF(8, 6, 40, 40);
+    if (chat) {
+      // icon: indigo tile with a chat bubble and three dots
+      using (var p = Theme.Round(tile, 9))
+      using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(tile, Color.FromArgb(105, 120, 255), Color.FromArgb(70, 80, 220), 45f)) g.FillPath(b, p);
+      using (var bubble = Theme.Round(new RectangleF(15, 14, 26, 19), 7)) g.FillPath(Brushes.White, bubble);
+      g.FillPolygon(Brushes.White, new[] { new PointF(19, 31), new PointF(18, 38), new PointF(25, 32) });
+      using (var dot = new SolidBrush(Color.FromArgb(80, 92, 230))) for (int i = 0; i < 3; i++) g.FillEllipse(dot, 20 + i * 6, 21.5f, 4, 4);
+    } else {
+    // icon: purple tile with a small screen, a play button and a red "live" dot
+    using (var p = Theme.Round(tile, 9))
+    using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(tile, Color.FromArgb(150, 80, 255), Color.FromArgb(100, 60, 230), 45f)) g.FillPath(b, p);
+    var screen = new RectangleF(16, 15, 24, 17);
+    using (var p = Theme.Round(screen, 3)) using (var pen = new Pen(Color.White, 2)) g.DrawPath(pen, p);
+    g.DrawLine(Pens.White, 23, 35, 33, 35);
+    g.FillPolygon(Brushes.White, new[] { new PointF(25.5f, 19), new PointF(25.5f, 28), new PointF(32.5f, 23.5f) });
+    using (var red = new SolidBrush(Color.FromArgb(255, 70, 80))) g.FillEllipse(red, 37, 9, 8, 8);
+    using (var ring = new Pen(Color.FromArgb(28, 30, 41), 1.5f)) g.DrawEllipse(ring, 37, 9, 8, 8);
+    }
+  }
+
   protected override void OnPaint(PaintEventArgs e) {
     try {
       var g = e.Graphics; g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
@@ -308,31 +408,36 @@ class StreamLink : Control {
         using (var b = new SolidBrush(hover ? Theme.PanelHi : Color.FromArgb(28, 30, 41))) g.FillPath(b, p);
         using (var pen = new Pen(hover ? Theme.Accent : Theme.Line)) g.DrawPath(pen, p);
       }
-      var tile = new RectangleF(8, 6, 40, 40);
-      if (chat) {
-        // icon: indigo tile with a chat bubble and three dots
-        using (var p = Theme.Round(tile, 9))
-        using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(tile, Color.FromArgb(105, 120, 255), Color.FromArgb(70, 80, 220), 45f)) g.FillPath(b, p);
-        using (var bubble = Theme.Round(new RectangleF(15, 14, 26, 19), 7)) g.FillPath(Brushes.White, bubble);
-        g.FillPolygon(Brushes.White, new[] { new PointF(19, 31), new PointF(18, 38), new PointF(25, 32) });
-        using (var dot = new SolidBrush(Color.FromArgb(80, 92, 230))) for (int i = 0; i < 3; i++) g.FillEllipse(dot, 20 + i * 6, 21.5f, 4, 4);
-      } else {
-      // icon: purple tile with a small screen, a play button and a red "live" dot
-      using (var p = Theme.Round(tile, 9))
-      using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(tile, Color.FromArgb(150, 80, 255), Color.FromArgb(100, 60, 230), 45f)) g.FillPath(b, p);
-      var screen = new RectangleF(16, 15, 24, 17);
-      using (var p = Theme.Round(screen, 3)) using (var pen = new Pen(Color.White, 2)) g.DrawPath(pen, p);
-      g.DrawLine(Pens.White, 23, 35, 33, 35);
-      g.FillPolygon(Brushes.White, new[] { new PointF(25.5f, 19), new PointF(25.5f, 28), new PointF(32.5f, 23.5f) });
-      using (var red = new SolidBrush(Color.FromArgb(255, 70, 80))) g.FillEllipse(red, 37, 9, 8, 8);
-      using (var ring = new Pen(Color.FromArgb(28, 30, 41), 1.5f)) g.DrawEllipse(ring, 37, 9, 8, 8);
-      }
+      DrawIcon(g, chat);
 
       g.DrawString(title, Theme.Font(11, FontStyle.Bold), Brushes.White, 58, 7);
       using (var dim = new SolidBrush(Theme.Dim)) g.DrawString(subtitle, Theme.Font(8.5f), dim, 59, 28);
       using (var b = new SolidBrush(hover ? Color.White : Theme.Dim))
       using (var right = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center })
         g.DrawString("Open \u2197", Theme.Font(9, FontStyle.Bold), b, new RectangleF(0, 0, Width - 14, Height), right);
+    } catch { }
+  }
+}
+
+// Icon-only channel button for the main window
+class ChannelIcon : Control {
+  readonly string url; readonly bool chat;
+  bool hover;
+  public ChannelIcon(string url, bool chatIcon) {
+    this.url = url; chat = chatIcon;
+    Size = new Size(44, 44); Cursor = Cursors.Hand; DoubleBuffered = true;
+  }
+  protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+  protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+  protected override void OnClick(EventArgs e) { base.OnClick(e); Program.Try(() => Program.Open(url)); }
+  protected override void OnPaint(PaintEventArgs e) {
+    try {
+      var g = e.Graphics; g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+      g.Clear(Parent != null ? Parent.BackColor : Theme.Bg);
+      g.TranslateTransform(-6, -4);           // tile lands at (2, 2)
+      StreamLink.DrawIcon(g, chat);
+      g.ResetTransform();
+      if (hover) using (var p = Theme.Round(new RectangleF(1, 1, 41, 41), 10)) using (var pen = new Pen(Color.White, 2)) g.DrawPath(pen, p);
     } catch { }
   }
 }

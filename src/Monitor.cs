@@ -9,7 +9,11 @@ using System.Management;
 using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
-class Snapshot { public int Cpu = -1, Ram = -1, Gpu = -1, GpuTemp = -1; }
+class Snapshot {
+  public int Cpu = -1, Ram = -1, Gpu = -1, GpuTemp = -1, CpuTemp = -1;
+  public int Fps = -1; public string FpsGame;   // only while a library game is running
+  public string PlayingNoFps;                    // a game is running but the FPS helper is off
+}
 
 static class SystemInfo {
   static long lastIdle, lastTotal;
@@ -35,14 +39,92 @@ static class SystemInfo {
       if (any) s.Gpu = (int)Math.Min(100, sum);
     });
     s.GpuTemp = Nvml.Temperature();
+    s.CpuTemp = Sensor.CpuTemp();                  // the helper reads the CPU's own sensor, when it's turned on
+    if (s.CpuTemp < 0) s.CpuTemp = WindowsCpuTemp();
     return s;
+  }
+
+  // ---------- Windows CPU temperature without installing anything ----------
+  // Windows has no API for the CPU's own sensor, but some motherboards report their thermal
+  // sensors to Windows (ACPI thermal zones). We use one when it gives a believable reading.
+  static int winSource = -1;          // -1 not decided yet, 0 none found, 1 ACPI (WMI), 2 thermal zone counters
+  static int nextLook;
+  static readonly List<double> recent = new List<double>();
+  public static string CpuTempSource = "";
+
+  static bool Believable(double c) { return c >= 15 && c <= 110 && Math.Abs(c - 27.85) > 0.05; }   // 27.85 °C is a common placeholder
+
+  static double Acpi() {
+    double best = -1;
+    using (var q = new ManagementObjectSearcher(@"root\WMI", "SELECT CurrentTemperature FROM MSAcpi_ThermalZoneTemperature"))
+      foreach (ManagementObject o in q.Get()) {
+        double c = Convert.ToDouble(o["CurrentTemperature"]) / 10.0 - 273.15;
+        if (Believable(c)) best = Math.Max(best, c);
+      }
+    return best;
+  }
+
+  static double Zones() {
+    double best = -1;
+    using (var q = new ManagementObjectSearcher("SELECT Temperature, HighPrecisionTemperature FROM Win32_PerfFormattedData_Counters_ThermalZoneInformation"))
+      foreach (ManagementObject o in q.Get()) {
+        double tenths = 0;
+        try { tenths = Convert.ToDouble(o["HighPrecisionTemperature"]); } catch { }
+        double c = tenths > 0 ? tenths / 10.0 - 273.15 : Convert.ToDouble(o["Temperature"]) - 273.15;
+        if (Believable(c)) best = Math.Max(best, c);
+      }
+    return best;
+  }
+
+  static int WindowsCpuTemp() {
+    if (winSource == 0 && Environment.TickCount - nextLook < 0) return -1;   // nothing found; look again every few minutes
+    double c = -1;
+    if (winSource == -1 || winSource == 1 || winSource == 0) { try { c = Acpi(); if (c > 0) { winSource = 1; CpuTempSource = "motherboard ACPI sensor"; } } catch { } }
+    if (c <= 0 && winSource != 1) { try { c = Zones(); if (c > 0) { winSource = 2; CpuTempSource = "Windows thermal zone"; } } catch { } }
+    if (c <= 0) {
+      if (winSource == 1 || winSource == 2) winSource = -1;
+      else { winSource = 0; nextLook = Environment.TickCount + 180000; }
+      return -1;
+    }
+    // a sensor stuck on one value for several minutes isn't a real reading
+    recent.Add(c); if (recent.Count > 90) recent.RemoveAt(0);
+    if (recent.Count == 90 && recent.Max() - recent.Min() < 0.01) { winSource = 0; nextLook = Environment.TickCount + 600000; CpuTempSource = ""; return -1; }
+    return (int)Math.Round(c);
   }
 
   // ---------- Linux: /proc, /sys and the NVIDIA tool ----------
   static long lastIdleL, lastTotalL;
 
+  // CPU temperature from the kernel's hardware sensors (AMD k10temp/zenpower, Intel coretemp)
+  static string cpuTempFile; static bool cpuTempSearched;
+
+  static int LinuxCpuTemp() {
+    if (!cpuTempSearched) {
+      cpuTempSearched = true;
+      Program.Try(() => {
+        var root = Environment.GetEnvironmentVariable("NETBEAST_HWMON") ?? "/sys/class/hwmon";
+        foreach (var want in new[] { "k10temp", "zenpower", "coretemp", "cpu_thermal" })
+          foreach (var dir in Directory.GetDirectories(root)) {
+            var nameFile = Path.Combine(dir, "name");
+            if (!File.Exists(nameFile) || File.ReadAllText(nameFile).Trim() != want) continue;
+            // prefer the package / Tctl / Tdie sensor, otherwise the first one
+            string pick = null;
+            foreach (var label in Directory.GetFiles(dir, "temp*_label").OrderBy(f => f)) {
+              var text = File.ReadAllText(label).Trim();
+              if (text == "Tdie" || text == "Tctl" || text.StartsWith("Package")) { pick = label.Replace("_label", "_input"); if (text != "Tctl") break; }
+            }
+            if (pick == null && File.Exists(Path.Combine(dir, "temp1_input"))) pick = Path.Combine(dir, "temp1_input");
+            if (pick != null && File.Exists(pick)) { cpuTempFile = pick; return; }
+          }
+      });
+    }
+    if (cpuTempFile == null) return -1;
+    try { return (int)Math.Round(int.Parse(File.ReadAllText(cpuTempFile).Trim()) / 1000.0); } catch { return -1; }
+  }
+
   static Snapshot ReadLinux() {
     var s = new Snapshot();
+    s.CpuTemp = LinuxCpuTemp();
     Program.Try(() => {
       var f = File.ReadAllLines("/proc/stat")[0].Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
       long total = 0; for (int i = 1; i < f.Length; i++) total += long.Parse(f[i]);
@@ -156,7 +238,15 @@ class MonitorBar : Control {
     SetStyle(ControlStyles.ResizeRedraw, true);
   }
 
-  public void Display(Snapshot s) { if (InvokeRequired) { BeginInvoke((Action)(() => Display(s))); return; } snap = s; Invalidate(); }
+  // The running game's FPS (refreshed twice a second, separately from the other readings)
+  public void ShowFps(int fps, string game, string playingNoFps) {
+    if (InvokeRequired) { BeginInvoke((Action)(() => ShowFps(fps, game, playingNoFps))); return; }
+    if (snap.Fps == fps && snap.FpsGame == game && snap.PlayingNoFps == playingNoFps) return;
+    snap.Fps = fps; snap.FpsGame = game; snap.PlayingNoFps = playingNoFps;
+    Invalidate();
+  }
+
+  public void Display(Snapshot s) { if (InvokeRequired) { BeginInvoke((Action)(() => Display(s))); return; } var keep = snap; snap = s; snap.Fps = keep.Fps; snap.FpsGame = keep.FpsGame; snap.PlayingNoFps = keep.PlayingNoFps; Invalidate(); }
   public void SetSpecs(string text) { if (InvokeRequired) { BeginInvoke((Action)(() => SetSpecs(text))); return; } specs = text; Invalidate(); }
 
   protected override void OnPaint(PaintEventArgs e) {
@@ -171,19 +261,40 @@ class MonitorBar : Control {
     x = Gauge(g, x, "CPU", snap.Cpu);
     x = Gauge(g, x, "RAM", snap.Ram);
     x = Gauge(g, x, "GPU", snap.Gpu);
-    // GPU temperature
-    var t = snap.GpuTemp;
-    var tc = t < 0 ? Theme.Dim : t < 70 ? Color.FromArgb(70, 220, 140) : t < 83 ? Theme.Gold : Color.FromArgb(255, 90, 90);
-    using (var b = new SolidBrush(Theme.Dim)) g.DrawString("GPU TEMP", Theme.Font(8.5f, FontStyle.Bold), b, x, 12);
-    using (var b = new SolidBrush(tc)) g.DrawString(t < 0 ? "--" : t + " \u00B0C", Theme.Font(10.5f, FontStyle.Bold), b, x + 70, 9);
+    Temperature(g, x, "GPU TEMP", snap.GpuTemp, 70, 83, "--");
+    Temperature(g, x + 146, "CPU TEMP", snap.CpuTemp, 70, 85, Program.Linux ? "--" : "N/A");
+    // the running game's FPS, at the right end (only while a game is open)
+    if (snap.Fps >= 0 && snap.FpsGame != null) {
+      var col = snap.Fps >= 60 ? Color.FromArgb(70, 230, 140) : snap.Fps >= 30 ? Theme.Gold : Color.FromArgb(255, 100, 100);
+      var num = snap.Fps.ToString();
+      var big = Theme.Font(15, FontStyle.Bold);
+      float numW = g.MeasureString(num, big).Width, fpsW = g.MeasureString("FPS", Theme.Font(8.5f, FontStyle.Bold)).Width;
+      float right = Width - 24, left = right - fpsW - numW - 2;
+      var pill = new RectangleF(left - 10 - 0, 4, right - left + 18, 28);
+      using (var p = Theme.Round(pill, 14)) using (var b = new SolidBrush(Color.FromArgb(40, col))) g.FillPath(b, p);
+      using (var b = new SolidBrush(col)) g.DrawString(num, big, b, left, 4);
+      using (var b = new SolidBrush(Theme.Dim)) g.DrawString("FPS", Theme.Font(8.5f, FontStyle.Bold), b, right - fpsW + 4, 12);
+      using (var fmt = new StringFormat { Alignment = StringAlignment.Far, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+        g.DrawString("\u25B6 " + snap.FpsGame, Theme.Font(9, FontStyle.Bold), Brushes.White, new RectangleF(x + 290, 11, Math.Max(0, pill.X - 10 - (x + 290)), 18), fmt);
+    } else if (snap.PlayingNoFps != null) {
+      using (var fmt = new StringFormat { Alignment = StringAlignment.Far, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+      using (var b = new SolidBrush(Theme.Dim))
+        g.DrawString("FPS: turn on CPU temp in Settings", Theme.Font(8.5f), b, new RectangleF(x + 290, 12, Math.Max(0, Width - 24 - (x + 290)), 18), fmt);
+    }
     using (var b = new SolidBrush(Theme.Dim))
     using (var fmt = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
       g.DrawString(specs, Theme.Font(9), b, new RectangleF(24, 39, Width - 48, 20), fmt);
   }
 
+  static void Temperature(Graphics g, float x, string label, int t, int warm, int hot, string missing) {
+    var tc = t < 0 ? Theme.Dim : t < warm ? Color.FromArgb(70, 220, 140) : t < hot ? Theme.Gold : Color.FromArgb(255, 90, 90);
+    using (var b = new SolidBrush(Theme.Dim)) g.DrawString(label, Theme.Font(8.5f, FontStyle.Bold), b, x, 12);
+    using (var b = new SolidBrush(tc)) g.DrawString(t < 0 ? missing : t + " \u00B0C", Theme.Font(10.5f, FontStyle.Bold), b, x + 70, 9);
+  }
+
   float Gauge(Graphics g, float x, string label, int value) {
     using (var b = new SolidBrush(Theme.Dim)) g.DrawString(label, Theme.Font(8.5f, FontStyle.Bold), b, x, 12);
-    var track = new RectangleF(x + 38, 16, 120, 8);
+    var track = new RectangleF(x + 38, 16, 108, 8);
     using (var p = Theme.Round(track, 4)) using (var b = new SolidBrush(Theme.Line)) g.FillPath(b, p);
     if (value > 0) {
       var fill = new RectangleF(track.X, track.Y, Math.Max(8, track.Width * value / 100f), track.Height);
@@ -191,6 +302,6 @@ class MonitorBar : Control {
       using (var p = Theme.Round(fill, 4)) using (var b = new LinearGradientBrush(track, Theme.Accent, to, 0f)) g.FillPath(b, p);
     }
     g.DrawString(value < 0 ? "--" : value + "%", Theme.Font(10, FontStyle.Bold), Brushes.White, track.Right + 8, 9);
-    return x + 230;
+    return x + 210;
   }
 }

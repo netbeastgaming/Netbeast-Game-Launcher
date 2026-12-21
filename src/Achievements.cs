@@ -27,6 +27,7 @@ class AchievementsWindow : Form {
     StartPosition = FormStartPosition.CenterParent; DoubleBuffered = true;
     Font = Theme.Font(10); BackColor = Theme.Bg; ForeColor = Color.White;
     Program.Try(() => Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath));
+    Native.BlackTitleBar(this);
     list.BackColor = Theme.Bg; list.ForeColor = Color.White;
     list.DrawItem += DrawRow;
     header.Paint += (o, e) => { try { DrawHeader(e.Graphics); } catch { } };

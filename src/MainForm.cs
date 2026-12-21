@@ -47,10 +47,11 @@ class MainForm : Form {
 
   public MainForm(bool hidden, EventWaitHandle wakeHandle) {
     startHidden = hidden; wake = wakeHandle;
-    Text = "Netbeast " + Program.Version; Size = new Size(1200, 820); MinimumSize = new Size(860, 680);
+    Text = "Netbeast " + Program.Version; Size = new Size(1200, 820); MinimumSize = new Size(940, 680);
     StartPosition = FormStartPosition.CenterScreen; BackColor = Theme.Bg; ForeColor = Color.White;
     Font = Theme.Font(10); DoubleBuffered = true;
     Program.Try(() => Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath));
+    Native.BlackTitleBar(this);
 
     var side = BuildSidebar();
     var top = BuildTopBar();
@@ -66,6 +67,20 @@ class MainForm : Form {
     PlayTracker.Changed += () => ui.Post(delegate { PlayChanged(); }, null);
     Startup.RefreshPath();
     statsTimer.Tick += delegate { ReadStats(); };
+    var fpsTimer = new System.Windows.Forms.Timer { Interval = 200 };
+    int fpsBusy = 0;
+    fpsTimer.Tick += delegate {
+      if (Program.Linux || sampleMode || Interlocked.Exchange(ref fpsBusy, 1) == 1) return;
+      ThreadPool.QueueUserWorkItem(delegate {
+        try {
+          var playing = FpsWatch.Current();
+          string noFps = !playing.HasValue && PlayTracker.Current != null && PlayTracker.Detected && !Sensor.Running ? PlayTracker.Current.Name : null;
+          monitor.ShowFps(playing.HasValue ? playing.Value.Value : -1, playing.HasValue ? playing.Value.Key.Name : null, noFps);
+        } catch { }
+        fpsBusy = 0;
+      });
+    };
+    fpsTimer.Start();
     padTimer.Tick += delegate { Program.Try(PollPad); };
     padTimer.Start();
     var driveTimer = new System.Windows.Forms.Timer { Interval = 8000 };
@@ -99,6 +114,7 @@ class MainForm : Form {
     flow.Controls.Add(add); flow.Controls.Add(rescan); flow.Controls.Add(drives); flow.Controls.Add(settings);
     weather.Dock = DockStyle.Bottom;
     tips.SetToolTip(weather, "Click to open settings");
+    if (!Program.Linux) tips.SetToolTip(monitor, "For your CPU\u2019s own temperature, turn on CPU temperature in Settings. While a game is open, its FPS shows here too.");
     weather.Click += delegate { OpenSettings(); };
     side.Controls.Add(flow); side.Controls.Add(weather);
     return side;
@@ -111,7 +127,14 @@ class MainForm : Form {
     Theme.Placeholder(search, "Search your games");
     search.TextChanged += delegate { ShowGames(); };
     box.Controls.Add(search);
+    var channels = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 110, Padding = new Padding(14, 0, 0, 0), WrapContents = false };
+    var twitch = new ChannelIcon("https://www.twitch.tv/netbeast", false) { Margin = new Padding(0, 0, 8, 0) };
+    var discord = new ChannelIcon("https://discord.gg/TypHTbM", true) { Margin = new Padding(0) };
+    tips.SetToolTip(twitch, "My Twitch \u2014 twitch.tv/netbeast");
+    tips.SetToolTip(discord, "My Discord \u2014 discord.gg/TypHTbM");
+    channels.Controls.Add(twitch); channels.Controls.Add(discord);
     top.Controls.Add(box);
+    top.Controls.Add(channels);
     return top;
   }
 
@@ -143,6 +166,30 @@ class MainForm : Form {
     base.SetVisibleCore(value);
   }
 
+  // Netbeast was updated but the CPU temperature / FPS helper is still the old copy
+  void OfferHelperUpdate() {
+    if (!Visible) {                       // started in the tray: ask once the window is opened
+      EventHandler later = null;
+      later = delegate { if (Visible) { VisibleChanged -= later; BeginInvoke((Action)OfferHelperUpdate); } };
+      VisibleChanged += later;
+      return;
+    }
+    var answer = MessageBox.Show(this,
+      "Netbeast was updated, so its CPU temperature and FPS helper needs updating too (this makes the game FPS real time).\n\nUpdate it now? Windows will ask for permission once.",
+      "Update the helper", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+    if (answer != DialogResult.Yes) { Sensor.SkipHelperUpdate(); return; }
+    status.Text = "Updating the CPU temperature and FPS helper\u2026";
+    ThreadPool.QueueUserWorkItem(delegate {
+      string done;
+      try {
+        int code = Sensor.Elevated("/setup-sensor");
+        done = code == 0 || code == 3 ? "Helper updated \u2014 game FPS is now real time" : "The helper update didn't finish (code " + code + "). Turn CPU temperature off and on in Settings to try again.";
+      } catch (System.ComponentModel.Win32Exception x) { done = x.NativeErrorCode == 1223 ? "Helper not updated \u2014 permission wasn't given" : x.Message; }
+      catch (Exception x) { done = x.Message; }
+      ui.Post(delegate { status.Text = done; tray.ShowBalloonTip(5000, "Netbeast", done, ToolTipIcon.Info); }, null);
+    });
+  }
+
   protected override void OnHandleCreated(EventArgs e) {
     base.OnHandleCreated(e);
     if (statsTimer.Enabled) return; // only once
@@ -150,6 +197,10 @@ class MainForm : Form {
     ReadStats();
     ThreadPool.QueueUserWorkItem(delegate { var s = SystemInfo.Specs(); ui.Post(delegate { monitor.SetSpecs(s); }, null); });
     weather.RefreshWeather();
+    if (!Program.Linux && !sampleMode) ThreadPool.QueueUserWorkItem(delegate {
+      if (Sensor.HelperOutdated()) ui.Post(delegate { OfferHelperUpdate(); }, null);
+      else if (!Sensor.Running && Sensor.TaskExists()) Sensor.StartTask();
+    });
     if (Settings.ShowNews) ticker.Start();
     Rescan();
     if (JustUpdated) tray.ShowBalloonTip(4000, "Netbeast updated", "You're now on version " + Program.Version + ".", ToolTipIcon.Info);
@@ -211,6 +262,7 @@ class MainForm : Form {
       List<Game> list;
       try { list = Library.Scan(); } catch { list = new List<Game>(); }
       ui.Post(delegate { if (round != scanRound) return; scanning = false; games = list; ShowGames(); }, null);
+      Program.Try(() => FpsWatch.Build(list));
       foreach (var g in list) {
         if (round != scanRound) return;
         Library.LoadArt(g);
@@ -240,10 +292,7 @@ class MainForm : Form {
       var menu = TileMenu(g);
       tile.ContextMenuStrip = menu;
       tile.Disposed += delegate { menu.Dispose(); };
-      var tip = g.Name + (g.Drive != null ? "\nOn drive " + Storage.Short(g.Drive) : "") + (g.Size > 0 ? "  \u00B7  " + Storage.Size(g.Size) : "");
-      if (g.Copies != null) tip += "\nInstalled " + g.Copies.Count + " times: " + string.Join(", ", g.Copies.Select(c => (c.Store == "Emulators" ? c.Platform : c.Store) + (c.Drive != null ? " (" + Storage.Short(c.Drive) + ")" : "")).ToArray());
-      if (g.NoLauncher) tip += "\n\u2605 Likely runs without its launcher";
-      tips.SetToolTip(tile, tip);
+      tips.SetToolTip(tile, TipFor(g));
       grid.Controls.Add(tile);
     }
     grid.ResumeLayout();
@@ -279,6 +328,7 @@ class MainForm : Form {
 
   void Play(Game g) {
     using (var a = new LaunchAnimation(g)) a.ShowDialog(this);
+    if (EpicLaunch.CanTry(g)) { PlayEpic(g); return; }
     try {
       var dir = File.Exists(g.Target) ? Path.GetDirectoryName(g.Target) : null;
       if (Program.Linux) {
@@ -412,6 +462,16 @@ class MainForm : Form {
     selected = i;
   }
 
+  static string TipFor(Game g) {
+    var tip = g.Name + (g.Drive != null ? "\nOn drive " + Storage.Short(g.Drive) : "") + (g.Size > 0 ? "  \u00B7  " + Storage.Size(g.Size) : "");
+    if (g.LastPlayed.HasValue)
+      tip += "\nLast played " + g.LastPlayed.Value.ToString("ddd, MMM d, yyyy") + " (" + PlayHistory.Relative(g.LastPlayed.Value).Replace("Played ", "") + ")";
+    if (g.MinutesPlayed > 0) tip += "\nTime played from Netbeast: " + PlayHistory.Duration(g.MinutesPlayed);
+    if (g.Copies != null) tip += "\nInstalled " + g.Copies.Count + " times: " + string.Join(", ", g.Copies.Select(c => (c.Store == "Emulators" ? c.Platform : c.Store) + (c.Drive != null ? " (" + Storage.Short(c.Drive) + ")" : "")).ToArray());
+    if (g.NoLauncher) tip += "\n\u2605 Likely runs without its launcher";
+    return tip;
+  }
+
   void PlayChanged() {
     if (IsDisposed) return;
     var g = PlayTracker.Current;
@@ -419,7 +479,32 @@ class MainForm : Form {
     Text = "Netbeast " + Program.Version + (g != null ? "  \u2014  Playing " + g.Name : "");
     var tip = g != null ? "Netbeast \u2014 playing " + g.Name : "Netbeast";
     tray.Text = tip.Length > 63 ? tip.Substring(0, 60) + "..." : tip;
-    foreach (Control c in grid.Controls) c.Invalidate();
+    foreach (Control c in grid.Controls) { c.Invalidate(); var t = c as GameTile; if (t != null) tips.SetToolTip(t, TipFor(t.Game)); }
+  }
+
+  // Starts an Epic game straight from its program file; falls back to the Epic launcher if that's not possible
+  void PlayEpic(Game g) {
+    status.Text = "Starting " + g.Name + " without the Epic launcher\u2026";
+    ThreadPool.QueueUserWorkItem(delegate {
+      string reason = null; ProcessStartInfo start = null;
+      try { start = EpicLaunch.Prepare(g, out reason); } catch (Exception x) { reason = x.Message; }
+      ui.Post(delegate {
+        if (start != null) {
+          try {
+            Process.Start(start);
+            status.Text = "Started " + g.Name + " without the Epic launcher";
+            PlayTracker.Begin(g);
+            return;
+          } catch (Exception x) { reason = x.Message; }
+        }
+        try {
+          Process.Start(new ProcessStartInfo(g.Target) { UseShellExecute = true });
+          status.Text = "Started " + g.Name + " with the Epic launcher" + (reason != null ? " \u2014 " + reason : "");
+          PlayTracker.Begin(g);
+          LauncherCloser.Watch(g);
+        } catch (Exception x) { MessageBox.Show(this, x.Message, "Couldn't start " + g.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+      }, null);
+    });
   }
 
   void AddGame() {
