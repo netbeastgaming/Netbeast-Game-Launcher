@@ -14,17 +14,29 @@ A dark-themed game hub that puts all your games in one place. Runs on Windows an
 - **Weather card**: current conditions plus today's high and low, with a city picker.
 - **Game news ticker**: scrolling headlines from PC Gamer, GameSpot, Polygon and Rock Paper Shotgun; click one to read it. Can be turned off in Settings.
 - **Multiple displays**: choose which screen Netbeast opens on, or have it reopen wherever you left it.
-- **Steam achievements**: right-click a Steam game to see unlocked and locked achievements.
+- **Steam achievements**: rest the mouse on a game for a card with its details, your achievement progress, latest unlocks and what to get next (click it for the full list, or right-click a Steam game → Achievements). Can be turned off in Settings → Games.
 - **Updates**: Settings checks this repository's releases and can download and install a newer version for you.
 - **Now playing**: a banner shows the game you launched and how long you've been playing, and clears itself when the game closes.
 - **Drives and duplicates**: every game shows which drive it's on. The Drives & duplicates window shows free space and games per drive, lets you filter by drive, and lists games installed more than once. Netbeast rescans when a drive is plugged in or removed.
 - **Theme manager**: seven built-in themes plus any accent colour, with a live preview.
-- **Real CPU temperature** (Windows, optional): turn on "CPU temperature" in Settings. Netbeast installs the free, signed PawnIO driver it includes and a small helper that runs with administrator rights from Program Files; Netbeast itself stays a normal program. On Linux, CPU temperature comes from the system's own sensors.
+- **Real CPU temperature** (Windows, optional): turn on "CPU temperature and game FPS" in Settings, then click CPU TEMP in the bottom bar to start it (Windows asks permission). Game FPS can work with no prompts at all: "Allow game FPS" adds your account to Windows' Performance Log Users group once. Netbeast installs the free, signed PawnIO driver it includes and a small helper that runs with administrator rights from Program Files; Netbeast itself stays a normal program. On Linux, CPU temperature comes from the system's own sensors.
 - **Game FPS**: while a game from your library is open, its frames per second show at the right of the bottom bar (Windows, needs CPU temperature turned on). FPS comes from the frame events Windows already reports, updated about five times a second, with nothing injected into games.
 - **Epic games without the Epic launcher** (Windows): Epic games that can run offline start directly. Games that need Epic's online sign-in start directly once you sign in to Epic in Settings. Fortnite, and any game that can't start this way, still opens through the Epic Games Launcher. The approach follows the open-source [Legendary](https://github.com/legendary-gl/legendary) project; your Epic sign-in is stored encrypted for your Windows account only.
+- **Steam games without Steam** (Windows, optional): starred Steam games (no Steam copy protection) start from their own program, using the launch settings Steam itself keeps.
+- **Xbox app and Microsoft Store games** (Windows): PC Game Pass and other Microsoft Store games are found and started through Windows.
+- **Heroic Games Launcher**: Epic, GOG and Amazon Prime Gaming games installed with Heroic are found on Windows and Linux. Heroic's GOG games start directly; Heroic's Epic games use Netbeast's own Epic launch.
+- **Upcoming games**: the most-wanted games coming to Steam, soonest first, with countdowns. Refreshed in the background every 6 hours.
+- **IGDB game details** (optional): add free Twitch developer keys in Settings to get descriptions, release dates, ratings and cover art from IGDB.com.
+- **Grid or list view, sorting, favorites and full screen**: switch views from the top bar, sort by name, recently played, time played, store or size, mark favorites, and press F11 for full screen.
+- **Save backups**: back up your games' saves to a folder you choose (automatically after you play, or any time), keep the last 5 per game, and restore them. Save locations come from the [Ludusavi manifest](https://github.com/mtkennerly/ludusavi-manifest), compiled from [PCGamingWiki](https://www.pcgamingwiki.com/).
+- **Shader cache**: see how much space NVIDIA, AMD, Intel, DirectX and Steam shader caches use, and clear them to fix stutter after a driver update.
+- **See-through windows** (optional): turn on transparency in Settings → Appearance and pick how see-through.
+- **Controller polling rate** (Windows): Settings → Controller measures how many updates a second each controller really sends (USB or Bluetooth, PlayStation, Switch Pro, Xbox and others), and links to [HIDUSBF](https://github.com/LordOfMice/hidusbf) for raising it. HIDUSBF isn't included; you download and run it yourself.
+- **Keyboard & mouse mapping**: with [AntiMicroX](https://github.com/AntiMicroX/antimicrox) installed (free, GPL-3.0, not included), give any game a mapping profile from its right-click menu. Netbeast loads it when the game starts and unloads it when the game closes.
+- **Streamer mode** (Twitch, Kick, YouTube): when you start a game from Netbeast, your stream's category switches to that game automatically; when it closes, it switches to the category you pick (Just Chatting by default). Changing the title too is optional. Twitch and YouTube connect with one click and a code (twitch.tv/activate, google.com/device). Kick uses your own free app keys. A red STREAMER MODE badge shows on the main window while it's on.
 - **Game priority** (Windows): optionally run games you start from Netbeast at Above normal or High priority.
 - **Controller support**: move around Netbeast with an Xbox-style controller (XInput on Windows, standard gamepads on Linux). Netbeast only listens when it's the window in front.
-- **Extras**: animated intro with an original soundtrack made in code (music and intro can each be turned off), launch animation, tray mode, start at login.
+- **Extras**: "forge" intro animation with a loading bar and an original soundtrack made in code (or your own song) (music and intro can each be turned off), launch animation, tray mode, start at login.
 
 Netbeast does not bypass launchers or copy protection. Games that need a launcher still start through it.
 
@@ -87,3 +99,7 @@ Netbeast includes PawnIO by namazso (GPL-2.0) and two PawnIO modules (LGPL-2.1),
 - Settings and added games are stored in `%AppData%\Netbeast` on Windows and `~/.config/Netbeast` on Linux.
 - If something goes wrong, details are written to `Netbeast-error.txt` on your desktop.
 - Weather data comes from [Open-Meteo](https://open-meteo.com/) (no account needed).
+
+## Website
+
+The `website/` folder holds Netbeast's home page and privacy policy (for GitHub Pages at netbeastgaming.github.io). `website/VERIFICATION.md` lists the steps for Google's review of the YouTube permission.

@@ -8,7 +8,60 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
-class Achievement { public string Id, Name, About; public bool Done; }
+class Achievement { public string Id, Name, About; public bool Done; public DateTime? Unlocked; public float Global = -1; }
+
+// What Steam saved about one game's achievements. Steam's library page keeps a short list of them
+// plus the true totals, so Done/Total come from those totals when they're there.
+class AchievementSummary {
+  public List<Achievement> Items = new List<Achievement>();
+  public int Done, Total;
+  public int Percent { get { return Total == 0 ? 0 : 100 * Done / Total; } }
+}
+
+static class SteamAchievements {
+  static readonly Dictionary<string, KeyValuePair<DateTime, AchievementSummary>> cache = new Dictionary<string, KeyValuePair<DateTime, AchievementSummary>>();
+  static string[] accounts; static DateTime accountsAt;
+
+  // null when Steam has nothing saved for this game on this PC
+  public static AchievementSummary For(string appId) {
+    if (string.IsNullOrEmpty(appId) || Library.SteamRoot == null) return null;
+    var userdata = Path.Combine(Library.SteamRoot, "userdata");
+    if (accounts == null || (DateTime.Now - accountsAt).TotalMinutes > 5) {
+      accounts = Directory.Exists(userdata) ? Directory.GetDirectories(userdata) : new string[0];
+      accountsAt = DateTime.Now;
+    }
+    // one file per game for each account on this PC; use the newest
+    var file = accounts.Select(d => Path.Combine(d, "config", "librarycache", appId + ".json"))
+      .Where(File.Exists).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
+    if (file == null) return null;
+    var stamp = File.GetLastWriteTimeUtc(file);
+    lock (cache) {
+      KeyValuePair<DateTime, AchievementSummary> hit;
+      if (cache.TryGetValue(file, out hit) && hit.Key == stamp) return hit.Value;
+    }
+    var sum = Parse(File.ReadAllText(file, System.Text.Encoding.UTF8));
+    lock (cache) cache[file] = new KeyValuePair<DateTime, AchievementSummary>(stamp, sum);
+    return sum;
+  }
+
+  internal static AchievementSummary Parse(string json) {
+    var items = Json.Objects(json, "strID").Select(o => {
+        var a = new Achievement { Id = Json.Text(o, "strID"), Name = Json.Text(o, "strName"), About = Json.Text(o, "strDescription"),
+          Done = Regex.IsMatch(o, "\"bAchieved\"\\s*:\\s*true") };
+        long t; if (long.TryParse(Json.Number(o, "rtUnlocked"), out t) && t > 0) a.Unlocked = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(t).ToLocalTime();
+        float f; if (float.TryParse(Json.Number(o, "flAchieved"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out f)) a.Global = f;
+        return a; })
+      .Where(a => a.Id != "").GroupBy(a => a.Id).Select(x => x.First()).ToList();
+    if (items.Count == 0) return null;
+    var sum = new AchievementSummary { Items = items, Done = items.Count(a => a.Done), Total = items.Count };
+    int n;
+    if (int.TryParse(Json.Number(json, "nTotal"), out n) && n >= sum.Total) {
+      sum.Total = n;
+      if (int.TryParse(Json.Number(json, "nAchieved"), out n) && n >= sum.Done && n <= sum.Total) sum.Done = n;
+    }
+    return sum;
+  }
+}
 
 class AchievementsWindow : Form {
   readonly ListBox list = new ListBox { Dock = DockStyle.Fill, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 72, BorderStyle = BorderStyle.None, IntegralHeight = false };
@@ -63,22 +116,14 @@ class AchievementsWindow : Form {
 
   void LoadFrom(string appId) {
     if (Library.SteamRoot == null || !Directory.Exists(Path.Combine(Library.SteamRoot, "userdata"))) { Say("Steam data folder not found."); return; }
-    // Steam keeps one file per game for each account on this PC; use the newest
-    var file = Directory.GetDirectories(Path.Combine(Library.SteamRoot, "userdata"))
-      .Select(d => Path.Combine(d, "config", "librarycache", appId + ".json"))
-      .Where(File.Exists).OrderByDescending(File.GetLastWriteTime).FirstOrDefault();
-    var json = file == null ? "" : File.ReadAllText(file, System.Text.Encoding.UTF8);
-    var found = Json.Objects(json, "strID").Select(o => new Achievement {
-        Id = Json.Text(o, "strID"), Name = Json.Text(o, "strName"), About = Json.Text(o, "strDescription"),
-        Done = Regex.IsMatch(o, "\"bAchieved\"\\s*:\\s*true") })
-      .Where(a => a.Id != "").GroupBy(a => a.Id).Select(x => x.First()).ToList();
-    if (found.Count == 0) { Say("Nothing saved yet.\nOpen this game's page in your Steam library, then try again."); return; }
-    Populate(found);
+    var sum = SteamAchievements.For(appId);
+    if (sum == null) { Say("Nothing saved yet.\nOpen this game's page in your Steam library, then try again."); return; }
+    Populate(sum.Items, sum.Done, sum.Total);
   }
 
-  internal void Populate(List<Achievement> found) {
-    items = found.OrderByDescending(a => a.Done).ToList();
-    done = items.Count(a => a.Done); total = items.Count;
+  internal void Populate(List<Achievement> found, int doneCount = -1, int totalCount = -1) {
+    items = found.OrderByDescending(a => a.Done).ThenByDescending(a => a.Unlocked ?? DateTime.MinValue).ToList();
+    done = doneCount >= 0 ? doneCount : items.Count(a => a.Done); total = totalCount >= 0 ? totalCount : items.Count;
     Refill(); header.Invalidate();
   }
 
@@ -148,5 +193,195 @@ class AchievementsWindow : Form {
         g.DrawString(a.Done ? "UNLOCKED" : "LOCKED", Theme.Font(8.5f, FontStyle.Bold), tag, new RectangleF(card.Right - 104, card.Y + 24, 92, 20), right);
       }
     } catch { }
+  }
+}
+
+// A small card that appears beside a game when the mouse rests on it: the game's details and,
+// for Steam games, its achievements. Clicking the card opens the full achievements window.
+class HoverCard : Form {
+  static HoverCard current;
+  readonly Control anchor;
+  readonly Game game;
+  readonly string[] info;
+  readonly AchievementSummary sum;
+  readonly List<Achievement> recent, next;
+  readonly Action<Game> openAll;
+  readonly System.Windows.Forms.Timer watch = new System.Windows.Forms.Timer { Interval = 100 };
+  DateTime outsideSince = DateTime.MaxValue;
+  const int W = 330;
+
+  public static bool Showing { get { return current != null && !current.IsDisposed; } }
+
+  public static void HideNow() {
+    if (current != null && !current.IsDisposed) { var c = current; current = null; c.Close(); }
+    current = null;
+  }
+
+  public static void Show(Control tile, Game g, string details, Action<Game> openAll) {
+    HideNow();
+    if (tile == null || tile.IsDisposed || !tile.Visible) return;
+    AchievementSummary s = null;
+    if (g.Store == "Steam") try { s = SteamAchievements.For(g.AppId); } catch { }
+    else if ((details ?? "").Trim().IndexOf('\n') < 0) return;   // nothing beyond the name to show
+    current = new HoverCard(tile, g, details, s, openAll);
+    current.Place();
+    current.Show();
+  }
+
+  HoverCard(Control tile, Game g, string details, AchievementSummary s, Action<Game> open) {
+    anchor = tile; game = g; sum = s; openAll = open;
+    info = (details ?? "").Split(new[] { '\n' }).Skip(1).Where(l => l.Trim() != "").ToArray();   // line 1 is the name, drawn as the title
+    recent = s == null ? new List<Achievement>() : s.Items.Where(a => a.Done).OrderByDescending(a => a.Unlocked ?? DateTime.MinValue).Take(3).ToList();
+    next = s == null ? new List<Achievement>() : s.Items.Where(a => !a.Done).OrderByDescending(a => a.Global).Take(3).ToList();
+    FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual;
+    BackColor = Theme.Panel; ForeColor = Color.White; DoubleBuffered = true; Font = Theme.Font(9);
+    Cursor = s != null ? Cursors.Hand : Cursors.Default;
+    Size = new Size(W, Measure());
+    watch.Tick += delegate { Check(); };
+    watch.Start();
+  }
+
+  protected override bool ShowWithoutActivation { get { return true; } }
+  protected override CreateParams CreateParams {
+    get {
+      var p = base.CreateParams;
+      p.ExStyle |= 0x08000000 | 0x80 | 0x8;   // no-activate, tool window (no taskbar/alt-tab), topmost
+      return p;
+    }
+  }
+
+  protected override void Dispose(bool disposing) { if (disposing) watch.Dispose(); base.Dispose(disposing); }
+
+  int Measure() {
+    int h = 14 + 26 + info.Length * 18 + 8;
+    if (sum != null) {
+      h += 50;
+      if (recent.Count > 0) h += 24 + recent.Count * 40;
+      if (next.Count > 0) h += 24 + next.Count * 40;
+      h += 30;
+    } else if (game.Store == "Steam") h += 40;
+    return h + 8;
+  }
+
+  void Place() {
+    var r = anchor.RectangleToScreen(anchor.ClientRectangle);
+    var area = Screen.FromRectangle(r).WorkingArea;
+    int x, y;
+    if (r.Width > W * 1.5) {                       // list rows are wide: sit under the mouse instead of beside the row
+      x = Cursor.Position.X + 18; y = r.Bottom + 4;
+      if (y + Height > area.Bottom) y = r.Top - 4 - Height;
+    } else {
+      x = r.Right + 10; y = r.Top;
+      if (x + W > area.Right) x = r.Left - 10 - W;
+    }
+    x = Math.Max(area.Left + 4, Math.Min(x, area.Right - W - 4));
+    y = Math.Max(area.Top + 4, Math.Min(y, area.Bottom - Height - 4));
+    Location = new Point(x, y);
+  }
+
+  void Check() {
+    try {
+      var owner = anchor.IsDisposed ? null : anchor.FindForm();
+      if (owner == null || !anchor.Visible || !owner.Visible || owner.WindowState == FormWindowState.Minimized ||
+          (anchor.ContextMenuStrip != null && anchor.ContextMenuStrip.Visible) ||
+          (ActiveForm != owner && ActiveForm != this)) { HideNow(); return; }
+      var at = Cursor.Position;
+      var tile = anchor.RectangleToScreen(anchor.ClientRectangle);
+      if (tile.Contains(at) || Bounds.Contains(at)) { outsideSince = DateTime.MaxValue; return; }
+      if (outsideSince == DateTime.MaxValue) outsideSince = DateTime.Now;
+      if ((DateTime.Now - outsideSince).TotalMilliseconds > 250) HideNow();   // a moment to move across onto the card
+    } catch { HideNow(); }
+  }
+
+  protected override void OnMouseClick(MouseEventArgs e) {
+    base.OnMouseClick(e);
+    if (sum == null || openAll == null) return;
+    var g = game; var open = openAll;
+    HideNow();
+    open(g);
+  }
+
+  protected override void OnPaint(PaintEventArgs e) {
+    try { Draw(e.Graphics); } catch { }
+  }
+
+  void Draw(Graphics g) {
+    g.SmoothingMode = SmoothingMode.AntiAlias;
+    g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+    using (var edge = new Pen(Theme.Accent, 2)) g.DrawRectangle(edge, 1, 1, Width - 2, Height - 2);
+    using (var one = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+    using (var dim = new SolidBrush(Theme.Dim))
+    using (var soft = new SolidBrush(Color.FromArgb(200, 208, 222))) {
+      float y = 14;
+      g.DrawString(game.Name, Theme.Font(12, FontStyle.Bold), Brushes.White, new RectangleF(14, y, W - 28, 24), one);
+      y += 26;
+      foreach (var line in info) { g.DrawString(line, Theme.Font(8.5f), soft, new RectangleF(14, y, W - 28, 18), one); y += 18; }
+      y += 8;
+      if (sum == null) {
+        if (game.Store == "Steam") {
+          Divider(g, ref y);
+          g.DrawString("\uD83C\uDFC6  No achievements saved yet. Open this game's page in Steam once to load them.", Theme.Font(8.5f), dim, new RectangleF(14, y, W - 28, 32));
+        }
+        return;
+      }
+      Divider(g, ref y);
+      // trophy + totals + bar
+      using (var gold = new SolidBrush(Theme.Gold)) {
+        g.FillPie(gold, 15, y - 6, 18, 20, 0, 180);
+        g.FillRectangle(gold, 22, y + 3, 4, 10); g.FillRectangle(gold, 17, y + 13, 14, 3);
+        using (var pen = new Pen(Theme.Gold, 2)) { g.DrawArc(pen, 11, y - 2, 7, 8, 90, 180); g.DrawArc(pen, 30, y - 2, 7, 8, 270, 180); }
+      }
+      g.DrawString(sum.Done + " of " + sum.Total + " achievements", Theme.Font(10, FontStyle.Bold), Brushes.White, 42, y);
+      using (var right = new StringFormat { Alignment = StringAlignment.Far })
+      using (var gold = new SolidBrush(Theme.Gold))
+        g.DrawString(sum.Percent + "%", Theme.Font(10, FontStyle.Bold), gold, new RectangleF(14, y, W - 28, 20), right);
+      var track = new RectangleF(42, y + 26, W - 56, 8);
+      using (var p = Theme.Round(track, 4)) using (var b = new SolidBrush(Color.FromArgb(55, 255, 255, 255))) g.FillPath(b, p);
+      if (sum.Done > 0 && sum.Total > 0) {
+        var fill = new RectangleF(track.X, track.Y, Math.Max(8, track.Width * sum.Done / sum.Total), track.Height);
+        using (var p = Theme.Round(fill, 4)) using (var b = new LinearGradientBrush(track, Theme.Accent, Theme.Gold, 0f)) g.FillPath(b, p);
+      }
+      y += 50;
+      if (recent.Count > 0) { Heading(g, "LATEST UNLOCKED", ref y); foreach (var a in recent) Row(g, a, ref y, one, dim); }
+      if (next.Count > 0) { Heading(g, sum.Done == 0 ? "TO GET" : "NEXT TO GET", ref y); foreach (var a in next) Row(g, a, ref y, one, dim); }
+      using (var mid = new StringFormat { Alignment = StringAlignment.Center })
+      using (var accent = new SolidBrush(Theme.Accent))
+        g.DrawString("Click to see all achievements", Theme.Font(8.5f, FontStyle.Bold), accent, new RectangleF(0, y + 6, W, 18), mid);
+    }
+  }
+
+  static void Divider(Graphics g, ref float y) {
+    using (var pen = new Pen(Theme.Line)) g.DrawLine(pen, 14, y, W - 14, y);
+    y += 10;
+  }
+
+  static void Heading(Graphics g, string text, ref float y) {
+    using (var b = new SolidBrush(Theme.Dim)) g.DrawString(text, Theme.Font(7.5f, FontStyle.Bold), b, 14, y + 4);
+    y += 24;
+  }
+
+  static void Row(Graphics g, Achievement a, ref float y, StringFormat one, Brush dim) {
+    var ic = new RectangleF(14, y + 3, 28, 28);
+    using (var b = new SolidBrush(a.Done ? Theme.Gold : Color.FromArgb(52, 56, 74))) g.FillEllipse(b, ic);
+    if (a.Done)
+      using (var pen = new Pen(Color.FromArgb(40, 30, 0), 3) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+        g.DrawLines(pen, new[] { new PointF(ic.X + 8, ic.Y + 14), new PointF(ic.X + 12, ic.Y + 19), new PointF(ic.X + 20, ic.Y + 9) });
+    else {
+      using (var pen = new Pen(Color.FromArgb(150, 156, 178), 2)) g.DrawArc(pen, ic.X + 10, ic.Y + 6, 8, 10, 180, 180);
+      using (var b = new SolidBrush(Color.FromArgb(150, 156, 178))) g.FillRectangle(b, ic.X + 8, ic.Y + 13, 12, 9);
+    }
+    float left = 52, width = W - 52 - 14;
+    var tag = a.Done ? (a.Unlocked.HasValue ? PlayHistory.Relative(a.Unlocked.Value).Replace("Played ", "") : "")
+                     : (a.Global >= 0 ? a.Global.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "% of players" : "");
+    float tagW = 0;
+    if (tag != "") {
+      tagW = g.MeasureString(tag, Theme.Font(7.5f, FontStyle.Bold)).Width + 4;
+      using (var b = new SolidBrush(a.Done ? Theme.Gold : Theme.Dim))
+      using (var right = new StringFormat { Alignment = StringAlignment.Far })
+        g.DrawString(tag, Theme.Font(7.5f, FontStyle.Bold), b, new RectangleF(left, y + 3, width, 16), right);
+    }
+    g.DrawString(a.Name, Theme.Font(9, FontStyle.Bold), Brushes.White, new RectangleF(left, y + 1, width - tagW, 18), one);
+    g.DrawString(string.IsNullOrEmpty(a.About) ? "Hidden achievement" : a.About, Theme.Font(8), dim, new RectangleF(left, y + 18, width, 16), one);
+    y += 40;
   }
 }

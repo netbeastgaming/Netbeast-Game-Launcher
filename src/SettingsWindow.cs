@@ -13,9 +13,16 @@ static class Startup {
   // Linux: a launcher file in ~/.config/autostart
   static string AutostartFile { get { return System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "autostart", "netbeast.desktop"); } }
 
+  // On only when the entry points at this copy of Netbeast. Netbeast never changes the entry by itself:
+  // only ticking or unticking "Start with Windows" in Settings writes it.
   public static bool IsOn() {
-    if (Program.Linux) return System.IO.File.Exists(AutostartFile);
-    try { using (var run = Registry.CurrentUser.OpenSubKey(RunKey)) return run != null && run.GetValue("Netbeast") != null; } catch { return false; }
+    if (Program.Linux) { try { return System.IO.File.Exists(AutostartFile) && System.IO.File.ReadAllText(AutostartFile).Contains(Updater.ExePath); } catch { return false; } }
+    try {
+      using (var run = Registry.CurrentUser.OpenSubKey(RunKey)) {
+        var now = run == null ? null : run.GetValue("Netbeast") as string;
+        return now != null && string.Equals(now, Command(), StringComparison.OrdinalIgnoreCase);
+      }
+    } catch { return false; }
   }
   public static void Set(bool on) {
     if (Program.Linux) {
@@ -32,8 +39,6 @@ static class Startup {
       }
     });
   }
-  // Keep the saved path current if the program was moved
-  public static void RefreshPath() { if (IsOn()) Set(true); }
 }
 
 class SettingsWindow : Form {
@@ -43,14 +48,12 @@ class SettingsWindow : Form {
 
   SettingsWindow(Action onCityChanged, Action onNewsChanged = null, Action onDisplayChanged = null) {
     cityChanged = onCityChanged; newsChanged = onNewsChanged; displayChanged = onDisplayChanged;
-    Text = "Netbeast settings"; ClientSize = new Size(548, 760); FormBorderStyle = FormBorderStyle.FixedDialog;
+    Text = "Netbeast settings"; ClientSize = new Size(Nav + 548, 700); FormBorderStyle = FormBorderStyle.FixedDialog;
     StartPosition = FormStartPosition.CenterParent; MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false;
     BackColor = Theme.Bg; ForeColor = Color.White; Font = Theme.Font(10);
     Program.Try(() => Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath));
     Native.BlackTitleBar(this);
 
-    var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(24, 20, 24, 10), AutoScroll = true };
-    flow.Controls.Add(new Label { Text = "Settings", AutoSize = true, Font = Theme.Font(20, FontStyle.Bold), Margin = new Padding(0, 0, 0, 14) });
 
     // Theme
     var theme = Section("\uD83C\uDFA8  Theme", 100);
@@ -60,7 +63,7 @@ class SettingsWindow : Form {
     themes.TextAlign = ContentAlignment.MiddleCenter; themes.Padding = Padding.Empty; themes.BackColor = Theme.Accent; themes.Location = new Point(292, 46);
     themes.Click += delegate { if (ThemeWindow.Open(this)) Program.Restart(); };
     theme.Controls.Add(themes);
-    flow.Controls.Add(theme);
+    Page("Appearance", theme);
 
     // Weather
     var weather = Section("\u2600  Weather", 112);
@@ -78,16 +81,16 @@ class SettingsWindow : Form {
       if (cityChanged != null) cityChanged();
     };
     weather.Controls.Add(city); weather.Controls.Add(change);
-    flow.Controls.Add(weather);
+    Page("Appearance", weather);
 
     // Launchers
-    var launchers = Section("\uD83C\uDFAE  Launchers", 112);
+    var launchers = Section("\u23F9  After you play", 112);
     var autoClose = Check("Close launchers after playing", Settings.AutoClose && !Program.Linux, 44);
     autoClose.Enabled = !Program.Linux;
     autoClose.CheckedChanged += delegate { Settings.AutoClose = autoClose.Checked; Settings.Save(); };
     launchers.Controls.Add(autoClose);
     launchers.Controls.Add(Note(Program.Linux ? "Available on Windows only." : "About a minute after you quit a game started from Netbeast, its launcher (Steam, Epic, Ubisoft, EA, Battle.net or Rockstar) is closed.", 38, 70, 440));
-    flow.Controls.Add(launchers);
+    Page("Games", launchers);
 
     // Controller
     var pad = Section("\uD83C\uDFAE  Controller", 128);
@@ -97,10 +100,48 @@ class SettingsWindow : Form {
     pad.Controls.Add(Note("D-pad or stick to move, A to play, X for options, LB / RB to switch stores, Y to search, B to go back, Start for Settings. "
       + "Netbeast only listens when it's the window in front, so it won't react while you're playing.", 38, 68, 440));
     pad.Controls[pad.Controls.Count - 1].Height = 50;
-    flow.Controls.Add(pad);
+    Page("Controller", pad);
+
+    // Keyboard & mouse mapping with AntiMicroX
+    var am = Section("\u2328  Keyboard & mouse mapping", 196);
+    var amState = new Label { AutoSize = true, Location = new Point(16, 42), ForeColor = Color.White, Font = Theme.Font(10.5f, FontStyle.Bold) };
+    amState.Text = AntiMicro.Installed ? "\u2714 AntiMicroX is installed" : "AntiMicroX isn't installed";
+    var amNote = Note("AntiMicroX (free, open source) turns controller buttons and sticks into keyboard keys and mouse moves, for games without controller support. "
+      + "Make a profile in AntiMicroX, then right-click a game in Netbeast \u2192 Controller mapping to give it that profile: it loads when the game starts and unloads when it closes.", 16, 66, 450);
+    amNote.Height = 70;
+    var amOpen = Theme.FlatButton(AntiMicro.Installed ? "Open AntiMicroX" : "Get AntiMicroX", 150, 34);
+    amOpen.TextAlign = ContentAlignment.MiddleCenter; amOpen.Padding = Padding.Empty; amOpen.BackColor = Theme.Accent; amOpen.Location = new Point(16, 146);
+    amOpen.Click += delegate { Program.Try(() => { if (AntiMicro.Installed) AntiMicro.OpenApp(); else Program.Open(AntiMicro.Releases); }); };
+    am.Controls.Add(amState); am.Controls.Add(amNote); am.Controls.Add(amOpen);
+    am.Controls.Add(Note(Settings.Profiles.Count == 0 ? "No games have a profile yet." : Settings.Profiles.Count + (Settings.Profiles.Count == 1 ? " game has" : " games have") + " a profile.", 180, 154, 280));
+    Page("Controller", am);
+
+    // Polling rate overclock (Windows): measure it here, change it with HIDUSBF
+    if (!Program.Linux) {
+      var oc = Section("\uD83D\uDE80  Polling rate overclock", 266);
+      var ocState = new Label { AutoSize = true, Location = new Point(16, 42), ForeColor = Color.White, Font = Theme.Font(10.5f, FontStyle.Bold) };
+      Action showOc = () => ocState.Text = HidUsbf.Installed ? "\u2714 HIDUSBF is installed" : "HIDUSBF isn't installed";
+      showOc();
+      var ocNote = Note("Raising a USB controller's polling rate (for example from 125 to 1000 updates a second) is done by HIDUSBF, a free tool by LordOfMice that you download and run yourself. "
+        + "It works with PlayStation, Switch Pro and most other USB controllers, but not Xbox controllers, which use Microsoft's own driver. "
+        + "Its newest drivers are signed by Microsoft; its \u201Cpatching\u201D versions need Windows' Memory Integrity turned off. Some anti-cheat systems dislike changed drivers, so check before playing those games.", 16, 66, 450);
+      ocNote.Height = 120;
+      var test = Theme.FlatButton("Test polling rate", 150, 34);
+      var get = Theme.FlatButton("Get HIDUSBF", 120, 34);
+      var setup = Theme.FlatButton("Open HIDUSBF setup\u2026", 170, 34);
+      foreach (var b in new[] { test, get, setup }) { b.TextAlign = ContentAlignment.MiddleCenter; b.Padding = Padding.Empty; b.BackColor = Theme.PanelHi; }
+      test.BackColor = Theme.Accent;
+      test.Location = new Point(16, 194); get.Location = new Point(172, 194); setup.Location = new Point(298, 194);
+      test.Click += delegate { PollingTester.Open(this); };
+      get.Click += delegate { Program.Try(() => Program.Open(HidUsbf.Page)); };
+      setup.Click += delegate { HidUsbf.OpenSetup(this); showOc(); };
+      oc.Controls.Add(ocState); oc.Controls.Add(ocNote); oc.Controls.Add(test); oc.Controls.Add(get); oc.Controls.Add(setup);
+      oc.Controls.Add(Note("Test first, change the rate in HIDUSBF, then test again to see the difference.", 16, 236, 450));
+      Page("Controller", oc);
+    }
 
     // CPU temperature (Windows)
-    if (!Program.Linux) flow.Controls.Add(HelperSection());
+    if (!Program.Linux) Page("Performance", HelperSection());
 
     // Performance
     var perf = Section("\u26A1  Performance", 132);
@@ -119,17 +160,18 @@ class SettingsWindow : Form {
       : "Games you start from Netbeast get more of your CPU's time. \u201CHigh\u201D can make other apps feel slower while you play. Some games with anti-cheat don't allow it and are left as they are.",
       16, 94, 450));
     perf.Controls[perf.Controls.Count - 1].Height = 34;
-    flow.Controls.Add(perf);
+    Page("Performance", perf);
 
     // Game launchers
-    var launcherList = Section("\uD83D\uDDC2  Game launchers", 78 + (Library.Launchers.Length + 1) / 2 * 34 + (Program.Linux ? 24 : 0));
+    var launcherList = Section("\uD83D\uDDC2  Game launchers", 78 + (Library.Launchers.Length + 1) / 2 * 34 + 24);
     launcherList.Controls.Add(Note("Turn a launcher off to hide its games from Netbeast.", 16, 40));
-    if (Program.Linux) launcherList.Controls.Add(Note("On Linux, Epic and GOG games come from the Heroic Games Launcher.", 16, 78 + (Library.Launchers.Length + 1) / 2 * 34));
+    launcherList.Controls.Add(Note(Program.Linux ? "On Linux, Epic, GOG and Amazon games come from the Heroic Games Launcher."
+      : "Epic, GOG and Amazon games installed with the Heroic Games Launcher are found too.", 16, 78 + (Library.Launchers.Length + 1) / 2 * 34));
     for (int i = 0; i < Library.Launchers.Length; i++) {
       var store = Library.Launchers[i];
       int x = 16 + (i % 2) * 230, y = 70 + (i / 2) * 34;
       var dot = new Label { Text = "\u25CF", AutoSize = true, Location = new Point(x, y + 1), ForeColor = Theme.StoreColor(store), Font = Theme.Font(12) };
-      var box = new CheckBox { Text = store == "Ubisoft" ? "Ubisoft Connect" : store == "EA" ? "EA app" : store == "Emulators" ? "Emulators & ROMs" : store, Checked = !Settings.Hidden.Contains(store),
+      var box = new CheckBox { Text = store == "Ubisoft" ? "Ubisoft Connect" : store == "EA" ? "EA app" : store == "Emulators" ? "Emulators & ROMs" : store == "Amazon" ? "Amazon (via Heroic)" : store == "Xbox" ? "Xbox / MS Store" : store, Checked = !Settings.Hidden.Contains(store),
         AutoSize = true, UseMnemonic = false, Location = new Point(x + 20, y + 2), ForeColor = Color.White, Font = Theme.Font(10.5f), Cursor = Cursors.Hand };
       box.CheckedChanged += delegate {
         if (box.Checked) Settings.Hidden.Remove(store); else Settings.Hidden.Add(store);
@@ -137,10 +179,33 @@ class SettingsWindow : Form {
       };
       launcherList.Controls.Add(dot); launcherList.Controls.Add(box);
     }
-    flow.Controls.Add(launcherList);
+    Page("Games", launcherList);
+
+    // Steam (Windows): starred games straight from their own program
+    if (!Program.Linux) {
+      var steamBox = Section("\uD83D\uDCA8  Steam", 132);
+      var steamDirect = Check("Start \u2605 Steam games without Steam", Settings.SteamDirect, 42);
+      steamDirect.CheckedChanged += delegate { Settings.SteamDirect = steamDirect.Checked; Settings.Save(); };
+      steamBox.Controls.Add(steamDirect);
+      var steamNote = Note("Games marked \u2605 have no Steam copy protection, so they can run on their own. Steam's overlay, cloud saves and achievements aren't used for those sessions. Every other Steam game still opens through Steam.", 38, 68, 440);
+      steamNote.Height = 52;
+      steamBox.Controls.Add(steamNote);
+      Page("Games", steamBox);
+    }
 
     // Epic Games (Windows)
-    if (!Program.Linux) flow.Controls.Add(EpicSection());
+    if (!Program.Linux) Page("Games", EpicSection());
+
+    // IGDB: game details and cover art
+    // Hover card: details and achievements when the mouse rests on a game
+    var hoverBox = Section("\uD83C\uDFC6  Achievements", 112);
+    var hoverOn = Check("Show a game's achievements when I hover over it", Settings.HoverCard, 42);
+    hoverOn.CheckedChanged += delegate { Settings.HoverCard = hoverOn.Checked; Settings.Save(); };
+    hoverBox.Controls.Add(hoverOn);
+    hoverBox.Controls.Add(Note("Rest the mouse on a game to see its details. Steam games also show your progress, latest unlocks and what to get next. Click the card for the full list.", 38, 68, 440));
+    Page("Games", hoverBox);
+
+    Page("Games", IgdbSection());
 
     // Emulators
     var emus = Section("\uD83D\uDD79  Emulators & ROMs", 112);
@@ -152,10 +217,10 @@ class SettingsWindow : Form {
     manage.TextAlign = ContentAlignment.MiddleCenter; manage.Padding = Padding.Empty; manage.BackColor = Theme.Accent; manage.Location = new Point(292, 44);
     manage.Click += delegate { if (EmulatorsWindow.Open(this)) { launchersChanged = true; showEmus(); } };
     emus.Controls.Add(emuNote); emus.Controls.Add(manage);
-    flow.Controls.Add(emus);
+    Page("Games", emus);
 
     // Startup
-    var startup = Section("\u23FB  Startup", 190);
+    var startup = Section("\u23FB  Startup", 246);
     var autoStart = Check(Program.Linux ? "Start when I log in" : "Start with Windows", Startup.IsOn(), 44);
     autoStart.CheckedChanged += delegate { Startup.Set(autoStart.Checked); };
     startup.Controls.Add(autoStart);
@@ -166,7 +231,26 @@ class SettingsWindow : Form {
     var music = Check("Play intro music", Settings.IntroMusic, 142);
     music.CheckedChanged += delegate { Settings.IntroMusic = music.Checked; Settings.Save(); };
     startup.Controls.Add(music);
-    flow.Controls.Add(startup);
+    // the intro's song: Netbeast's own, or a music file of the person's choosing
+    var song = Note("", 38, 176, 250); song.Height = 34;
+    var pickSong = Theme.FlatButton("Use my own song\u2026", 150, 32);
+    pickSong.TextAlign = ContentAlignment.MiddleCenter; pickSong.Padding = Padding.Empty; pickSong.BackColor = Theme.PanelHi; pickSong.Location = new Point(296, 172);
+    var resetSong = new LinkLabel { Text = "Use Netbeast's music", AutoSize = true, Location = new Point(300, 210), LinkColor = Theme.Cyan, ActiveLinkColor = Color.White };
+    Action showSong = () => {
+      bool own = Settings.IntroSong != "" && System.IO.File.Exists(Settings.IntroSong);
+      song.Text = own ? "Song: " + System.IO.Path.GetFileName(Settings.IntroSong) : "Song: Netbeast's own heavy rock track";
+      resetSong.Visible = own;
+    };
+    showSong();
+    pickSong.Click += delegate {
+      using (var d = new OpenFileDialog { Title = "Choose a song for the intro", Filter = Program.Linux ? "WAV files (*.wav)|*.wav" : "Music files (*.mp3;*.wav;*.wma)|*.mp3;*.wav;*.wma" }) {
+        if (d.ShowDialog(this) != DialogResult.OK) return;
+        Settings.IntroSong = d.FileName; Settings.IntroMusic = true; music.Checked = true; Settings.Save(); showSong();
+      }
+    };
+    resetSong.LinkClicked += delegate { Settings.IntroSong = ""; Settings.Save(); showSong(); };
+    startup.Controls.Add(song); startup.Controls.Add(pickSong); startup.Controls.Add(resetSong);
+    Page("General", startup);
 
     // Game news
     var news = Section("\uD83D\uDCF0  Game news", 104);
@@ -174,7 +258,23 @@ class SettingsWindow : Form {
     showNews.CheckedChanged += delegate { Settings.ShowNews = showNews.Checked; Settings.Save(); if (newsChanged != null) newsChanged(); };
     news.Controls.Add(showNews);
     news.Controls.Add(Note("Headlines from " + News.Sources + ". Click one to read it in your browser.", 38, 66, 440));
-    flow.Controls.Add(news);
+    Page("Appearance", news);
+
+    // See-through windows
+    var glass = Section("\u25D0  Transparency", 140);
+    var see = Check("Make Netbeast's windows see-through", Settings.Transparent, 42);
+    var level = new TrackBar { Minimum = 50, Maximum = 95, TickFrequency = 5, SmallChange = 1, LargeChange = 5, Value = Math.Max(50, Math.Min(95, Settings.OpacityLevel)),
+      Location = new Point(34, 70), Width = 300, BackColor = Theme.Panel, AutoSize = false, Height = 32 };
+    var levelText = Note("", 344, 76, 130);
+    Action showLevel = () => { levelText.Text = "Opacity " + level.Value + "%"; level.Enabled = see.Checked; };
+    showLevel();
+    see.CheckedChanged += delegate { Settings.Transparent = see.Checked; Settings.Save(); showLevel(); Native.ApplyOpacityToAll(); };
+    level.ValueChanged += delegate { Settings.OpacityLevel = level.Value; showLevel(); if (Settings.Transparent) Native.ApplyOpacityToAll(); };
+    level.MouseUp += delegate { Settings.Save(); };
+    level.KeyUp += delegate { Settings.Save(); };
+    glass.Controls.Add(see); glass.Controls.Add(level); glass.Controls.Add(levelText);
+    glass.Controls.Add(Note("Lower is more see-through. Applies to every Netbeast window straight away.", 38, 106, 440));
+    Page("Appearance", glass);
 
     // Displays
     var screens = Screen.AllScreens;
@@ -195,7 +295,7 @@ class SettingsWindow : Form {
     };
     display.Controls.Add(displayPick);
     display.Controls.Add(Note(screens.Length > 1 ? screens.Length + " displays connected. Changing this moves Netbeast there now." : "Only one display is connected right now.", 16, 94, 440));
-    flow.Controls.Add(display);
+    Page("General", display);
 
     // Updates
     var updates = Section("\u2B07  Updates", 150);
@@ -236,13 +336,14 @@ class SettingsWindow : Form {
     var autoCheck = Check("Check for updates when Netbeast starts", Settings.CheckUpdates, 112);
     autoCheck.CheckedChanged += delegate { Settings.CheckUpdates = autoCheck.Checked; Settings.Save(); };
     updates.Controls.Add(updateNote); updates.Controls.Add(updateButton); updates.Controls.Add(autoCheck);
-    flow.Controls.Add(updates);
+    Page("General", updates);
 
     // My channels
     var channels = Section("\uD83D\uDCFA  My channels", 166);
     channels.Controls.Add(new StreamLink("twitch.tv/netbeast", "Watch me live \u2014 click to open", "https://www.twitch.tv/netbeast", false) { Location = new Point(14, 42) });
     channels.Controls.Add(new StreamLink("discord.gg/TypHTbM", "Join my Discord \u2014 click to open", "https://discord.gg/TypHTbM", true) { Location = new Point(14, 102) });
-    flow.Controls.Add(channels);
+    Page("Streaming", StreamerSection());
+    Page("About", channels);
 
     // About
     var about = Section("\u2139  About", 86);
@@ -250,7 +351,7 @@ class SettingsWindow : Form {
     var link = new LinkLabel { Text = "github.com/netbeastgaming/netbeast", AutoSize = true, Location = new Point(16, 62), LinkColor = Theme.Cyan, ActiveLinkColor = Color.White };
     link.LinkClicked += delegate { Program.Try(() => Program.Open("https://github.com/netbeastgaming/netbeast")); };
     about.Controls.Add(link);
-    flow.Controls.Add(about);
+    Page("About", about);
 
     var bottom = new Panel { Dock = DockStyle.Bottom, Height = 60, Padding = new Padding(24, 10, 24, 14) };
     var done = Theme.FlatButton("Done", 120, 36);
@@ -258,7 +359,227 @@ class SettingsWindow : Form {
     done.Dock = DockStyle.Right; done.DialogResult = DialogResult.OK;
     bottom.Controls.Add(done);
     AcceptButton = done; CancelButton = done;
-    Controls.Add(flow); Controls.Add(bottom);
+    pages["Games"].Controls.SetChildIndex(launcherList, 2);   // which launchers to show comes first
+    pages["Performance"].Controls.SetChildIndex(perf, 2);
+    var content = new Panel { Dock = DockStyle.Fill };
+    foreach (var page in pages) content.Controls.Add(page.Value);
+    Controls.Add(content); Controls.Add(bottom); Controls.Add(BuildNav());
+    ShowPage(pages.ContainsKey(lastPage) ? lastPage : "General");
+  }
+
+  // ---------- pages: a list of categories on the left, one page of sections on the right ----------
+  const int Nav = 196;
+  static string lastPage = "General";   // reopening Settings goes back to the page you were on
+  public static string NextPage { set { lastPage = value; } }
+  static readonly string[][] Categories = {
+    new[] { "General", "\u2699", "Startup, display and updates" },
+    new[] { "Appearance", "\uD83C\uDFA8", "Theme, news ticker and weather" },
+    new[] { "Games", "\uD83C\uDFAE", "Launchers, Epic, emulators" },
+    new[] { "Performance", "\u26A1", "Game priority and CPU temperature" },
+    new[] { "Controller", "\uD83D\uDD79", "Use a gamepad in Netbeast" },
+    new[] { "Streaming", "\uD83D\uDCFA", "Streamer mode: your stream category follows your games" },
+    new[] { "About", "\u2139", "Version and my channels" },
+  };
+  readonly System.Collections.Generic.Dictionary<string, FlowLayoutPanel> pages = new System.Collections.Generic.Dictionary<string, FlowLayoutPanel>();
+  readonly System.Collections.Generic.Dictionary<string, Button> navButtons = new System.Collections.Generic.Dictionary<string, Button>();
+
+  void Page(string name, Control section) {
+    FlowLayoutPanel page;
+    if (!pages.TryGetValue(name, out page)) {
+      page = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(24, 20, 24, 10), AutoScroll = true, Visible = false };
+      var info = Categories.First(c => c[0] == name);
+      page.Controls.Add(new Label { Text = name, AutoSize = true, Font = Theme.Font(20, FontStyle.Bold), Margin = new Padding(0, 0, 0, 2) });
+      page.Controls.Add(new Label { Text = info[2], AutoSize = true, ForeColor = Theme.Dim, Font = Theme.Font(10), Margin = new Padding(2, 0, 0, 16) });
+      pages[name] = page;
+    }
+    page.Controls.Add(section);
+  }
+
+  Control BuildNav() {
+    var nav = new Panel { Dock = DockStyle.Left, Width = Nav, BackColor = Theme.Panel, Padding = new Padding(12, 20, 12, 12) };
+    var title = new Label { Text = "Settings", Location = new Point(18, 18), AutoSize = true, Font = Theme.Font(14, FontStyle.Bold), ForeColor = Color.White };
+    nav.Controls.Add(title);
+    int y = 64;
+    foreach (var c in Categories) {
+      if (!pages.ContainsKey(c[0])) continue;
+      string name = c[0];
+      var b = Theme.FlatButton(c[1] + "   " + name, Nav - 24, 40);
+      b.Location = new Point(12, y); b.Font = Theme.Font(10.5f);
+      b.Click += delegate { ShowPage(name); };
+      nav.Controls.Add(b); navButtons[name] = b;
+      y += 46;
+    }
+    return nav;
+  }
+
+  void ShowPage(string name) {
+    lastPage = name;
+    foreach (var p in pages) p.Value.Visible = p.Key == name;
+    foreach (var b in navButtons) {
+      bool on = b.Key == name;
+      b.Value.BackColor = on ? Theme.Accent : Theme.Panel;
+      b.Value.Font = Theme.Font(10.5f, on ? FontStyle.Bold : FontStyle.Regular);
+    }
+  }
+
+  Control StreamerSection() {
+    var box = Section("\uD83D\uDCFA  Streamer mode", 600);
+    var on = Check("Turn on streamer mode", Settings.StreamerMode, 42);
+    on.CheckedChanged += delegate { Settings.StreamerMode = on.Checked; Settings.Save(); if (on.Checked) StreamerMode.EnsureIdle(); };
+    box.Controls.Add(on);
+    var intro = Note("When you start a game from Netbeast, your stream's category switches to that game automatically. When the game closes, it switches to the category you pick below.", 38, 66, 430);
+    intro.Height = 54;
+    box.Controls.Add(intro);
+
+    // platforms
+    box.Controls.Add(new Label { Text = "Platforms", AutoSize = true, Location = new Point(16, 124), ForeColor = Theme.Dim, Font = Theme.Font(9, FontStyle.Bold) });
+    int y = 146;
+    Func<string, bool, Action<bool>, Func<bool>, Func<string>, Action, Action, int> row = (name, ticked, tick, connected, who, connect, disconnect) => {
+      var cb = new CheckBox { Text = name, Checked = ticked, AutoSize = true, Location = new Point(16, y + 4), ForeColor = Color.White, Font = Theme.Font(10.5f, FontStyle.Bold), Cursor = Cursors.Hand };
+      cb.CheckedChanged += delegate { tick(cb.Checked); Settings.Save(); };
+      var st = new Label { AutoSize = true, Location = new Point(120, y + 7), ForeColor = Theme.Dim, UseMnemonic = false };
+      var b = Theme.FlatButton("", 110, 30);
+      b.TextAlign = ContentAlignment.MiddleCenter; b.Padding = Padding.Empty; b.Location = new Point(346, y);
+      Action show = () => { bool c = connected(); st.Text = c ? "\u2714 " + who() : "Not connected"; b.Text = c ? "Disconnect" : "Connect\u2026"; b.BackColor = c ? Theme.PanelHi : Theme.Accent; };
+      show();
+      b.Click += delegate { if (connected()) disconnect(); else { connect(); if (connected()) { cb.Checked = true; on.Checked = true; StreamerMode.EnsureIdle(); } } show(); };
+      box.Controls.Add(cb); box.Controls.Add(st); box.Controls.Add(b);
+      y += 38; return y;
+    };
+    row("Twitch", Settings.StreamTwitch, v => Settings.StreamTwitch = v, () => TwitchStream.Connected, () => TwitchStream.Login, () => ConnectPlatform("Twitch"), TwitchStream.Disconnect);
+    row("Kick", Settings.StreamKick, v => Settings.StreamKick = v, () => KickStream.Connected, () => KickStream.Login, () => ConnectPlatform("Kick"), KickStream.Disconnect);
+    row("YouTube", Settings.StreamYouTube, v => Settings.StreamYouTube = v, () => YouTubeStream.Connected, () => YouTubeStream.Login, () => ConnectPlatform("YouTube"), YouTubeStream.Disconnect);
+    box.Controls.Add(Note("YouTube has no per-game categories that other apps can set, so there it switches between Gaming and the closest YouTube category.", 16, y + 2, 440));
+    y += 40;
+
+    // category when not playing
+    box.Controls.Add(new Label { Text = "Category", AutoSize = true, Location = new Point(16, y), ForeColor = Color.White });
+    var cat = new ComboBox { Location = new Point(16, y + 22), Width = 300, DropDownStyle = ComboBoxStyle.DropDown, BackColor = Theme.PanelHi, ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
+    cat.Items.AddRange(StreamerMode.IdleCategories);
+    cat.Text = StreamerMode.IdleCategory;
+    cat.TextChanged += delegate { Settings.StreamIdleCategory = cat.Text.Trim(); Settings.Save(); };
+    box.Controls.Add(cat);
+    var catNote = Note(TwitchStream.Connected ? "Twitch's categories: type to search." : "Connect Twitch to list all of its categories.", 326, y + 22, 140);
+    catNote.Height = 36;
+    box.Controls.Add(catNote);
+    // with Twitch connected, the list comes from Twitch itself: its most watched categories, then a search as you type
+    var searchTimer = new Timer { Interval = 450 };
+    int searchRound = 0;
+    Action<string> fill = query => {
+      if (!TwitchStream.Connected) return;
+      int mine = ++searchRound;
+      System.Threading.ThreadPool.QueueUserWorkItem(delegate {
+        System.Collections.Generic.List<string> names = null;
+        try { names = TwitchStream.CategoryNames(query); } catch { }
+        if (names == null || names.Count == 0) return;
+        Program.Try(() => BeginInvoke((Action)(() => {
+          if (mine != searchRound || cat.IsDisposed) return;
+          var typed = cat.Text; int caret = cat.SelectionStart;
+          cat.BeginUpdate();
+          cat.Items.Clear();
+          if (string.IsNullOrWhiteSpace(query)) cat.Items.AddRange(StreamerMode.IdleCategories);    // the usual non-game ones first
+          foreach (var n in names) if (!cat.Items.Contains(n)) cat.Items.Add(n);
+          cat.EndUpdate();
+          cat.Text = typed; cat.SelectionStart = Math.Min(caret, typed.Length); cat.SelectionLength = 0;
+          if (!string.IsNullOrWhiteSpace(query) && cat.Focused) { cat.DroppedDown = true; Cursor.Current = Cursors.Default; cat.Text = typed; cat.SelectionStart = Math.Min(caret, typed.Length); }
+        })));
+      });
+    };
+    cat.TextUpdate += delegate { searchTimer.Stop(); searchTimer.Start(); };
+    searchTimer.Tick += delegate { searchTimer.Stop(); fill(cat.Text); };
+    cat.HandleDestroyed += delegate { searchTimer.Dispose(); };
+    fill("");
+    y += 62;
+
+    // optional title change
+    var titles = Check("Also change the stream title", Settings.StreamChangeTitle, y);
+    box.Controls.Add(titles);
+    var playing = new TextBox { Location = new Point(38, y + 30), Width = 418, BackColor = Theme.PanelHi, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle, Text = Settings.StreamPlayingTitle, MaxLength = 140 };
+    var idle = new TextBox { Location = new Point(38, y + 62), Width = 418, BackColor = Theme.PanelHi, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle, Text = Settings.StreamIdleTitle, MaxLength = 140 };
+    Theme.Placeholder(playing, "Title while playing ({game} = the game's name)");
+    Theme.Placeholder(idle, "Title when not playing");
+    Action showTitles = () => { playing.Enabled = idle.Enabled = titles.Checked; };
+    showTitles();
+    titles.CheckedChanged += delegate { Settings.StreamChangeTitle = titles.Checked; Settings.Save(); showTitles(); };
+    playing.TextChanged += delegate { Settings.StreamPlayingTitle = playing.Text; Settings.Save(); };
+    idle.TextChanged += delegate { Settings.StreamIdleTitle = idle.Text; Settings.Save(); };
+    box.Controls.Add(playing); box.Controls.Add(idle);
+    y += 100;
+
+    var live = Check("Twitch: only change it while I'm live", Settings.StreamOnlyLive, y);
+    live.CheckedChanged += delegate { Settings.StreamOnlyLive = live.Checked; Settings.Save(); };
+    box.Controls.Add(live);
+    var now = Theme.FlatButton("Switch category now", 180, 32);
+    now.TextAlign = ContentAlignment.MiddleCenter; now.Padding = Padding.Empty; now.BackColor = Theme.PanelHi; now.Location = new Point(16, y + 34);
+    now.Click += delegate {
+      StreamerMode.Switch(null);
+      MessageBox.Show(this, "Asked your connected platforms to switch to " + StreamerMode.IdleCategory + ". The result shows in Netbeast's status line.", "Streamer mode");
+    };
+    box.Controls.Add(now);
+    box.Controls.Add(Note("Sign-ins are kept encrypted for your Windows account.", 206, y + 40, 260));
+    box.Height = y + 84;
+    return box;
+  }
+
+  // Connecting a platform: Twitch and YouTube sign in with a code (no keys), Kick through the browser with the person's own app keys
+  void ConnectPlatform(string platform) {
+    bool own = false, wrong = false;
+    // no keys to enter: Netbeast's own apps sign in with a code
+    if (platform == "Twitch" && TwitchStream.BuiltInClientId != "") { if (TwitchConnect.Run(this, TwitchStream.BuiltInClientId, out own) || !own) return; }
+    if (platform == "YouTube" && YouTubeStream.BuiltInClientId != "" && YouTubeStream.BuiltInSecret != "") {
+      string id = YouTubeStream.BuiltInClientId, secret = YouTubeStream.BuiltInSecret;
+      if (CodeConnect.Run(this, "YouTube", "google.com/device", "https://www.google.com/device",
+            "Google will say Netbeast can manage your YouTube account. It only changes your live stream's category.",
+            () => YouTubeStream.Begin(id), d => YouTubeStream.Poll(id, secret, d), out own, out wrong, true)) return;
+      if (wrong) { using (var wait = new BrowserWait(platform, id, secret)) wait.ShowDialog(this); return; }   // a Desktop-type app: browser sign-in
+      if (!own) return;
+    }
+    using (var d = new PlatformKeys(platform)) {
+      if (d.ShowDialog(this) != DialogResult.OK) return;
+      if (platform == "Twitch") { TwitchConnect.Run(this, d.Id); return; }
+      using (var wait = new BrowserWait(platform, d.Id, d.Secret)) wait.ShowDialog(this);
+    }
+  }
+
+  Control IgdbSection() {
+    var box = Section("\uD83D\uDCDA  IGDB game details", 268);
+    var state = new Label { AutoSize = true, Location = new Point(16, 42), ForeColor = Color.White, Font = Theme.Font(10.5f, FontStyle.Bold) };
+    var note = Note("Adds descriptions, release dates, ratings and cover art from IGDB.com (right-click a game \u2192 Game info), plus covers for games that have none. "
+      + "IGDB needs free Twitch developer keys: in the Twitch developer console, register an application (redirect URL http://localhost, category Application Integration), then paste its Client ID and a new Client Secret below.", 16, 66, 450);
+    note.Height = 96;
+    var keysLink = new LinkLabel { Text = "Open the Twitch developer console", AutoSize = true, Location = new Point(16, 168), LinkColor = Theme.Cyan, ActiveLinkColor = Color.White };
+    keysLink.LinkClicked += delegate { Program.Try(() => Program.Open(Igdb.KeysPage)); };
+    var id = new TextBox { Location = new Point(16, 196), Width = 200, BackColor = Theme.PanelHi, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
+    var key = new TextBox { Location = new Point(224, 196), Width = 130, BackColor = Theme.PanelHi, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle, UseSystemPasswordChar = true };
+    Theme.Placeholder(id, "Client ID"); Theme.Placeholder(key, "Client Secret");
+    var save = Theme.FlatButton("", 100, 30);
+    save.TextAlign = ContentAlignment.MiddleCenter; save.Padding = Padding.Empty; save.Location = new Point(362, 194);
+    var error = Note("", 16, 230, 450); error.Height = 30; error.ForeColor = Color.FromArgb(255, 140, 140);
+    Action show = () => {
+      bool on = Igdb.Ready;
+      state.Text = on ? "\u2714 Connected to IGDB" : "Not connected";
+      id.Visible = key.Visible = !on;
+      save.Text = on ? "Disconnect" : "Connect";
+      save.BackColor = on ? Theme.PanelHi : Theme.Accent;
+      save.Location = on ? new Point(16, 196) : new Point(362, 194);
+    };
+    show();
+    save.Click += delegate {
+      error.Text = "";
+      if (Igdb.Ready) { Igdb.ClearKeys(); show(); return; }
+      save.Enabled = false; state.Text = "Checking the keys with Twitch\u2026";
+      string i = id.Text, k = key.Text;
+      System.Threading.ThreadPool.QueueUserWorkItem(delegate {
+        var problem = Igdb.SetKeys(i, k);
+        Program.Try(() => BeginInvoke((Action)(() => {
+          save.Enabled = true;
+          if (problem != null) error.Text = problem; else { key.Text = ""; launchersChanged = true; }   // rescan so covers get filled in
+          show();
+        })));
+      });
+    };
+    box.Controls.AddRange(new Control[] { state, note, keysLink, id, key, save, error });
+    return box;
   }
 
   Control EpicSection() {
@@ -288,45 +609,86 @@ class SettingsWindow : Form {
   }
 
   Control HelperSection() {
-    var box = Section("\uD83C\uDF21  CPU temperature", 180);
+    var box = Section("\uD83C\uDF21  CPU temperature and game FPS", 350);
     var state = new Label { AutoSize = true, Location = new Point(16, 42), ForeColor = Color.White, Font = Theme.Font(10.5f, FontStyle.Bold) };
-    var note = Note("", 16, 66, 450); note.Height = 52;
-    var button = Theme.FlatButton("", 210, 36);
-    button.TextAlign = ContentAlignment.MiddleCenter; button.Padding = Padding.Empty; button.Location = new Point(16, 124);
-    var credit = Note("Uses PawnIO by namazso (GPL-2.0) and its modules (LGPL-2.1).", 238, 134, 230); credit.Height = 30;
+    var note = Note("", 16, 66, 450); note.Height = 68;
+    var button = Theme.FlatButton("", 150, 36);
+    button.TextAlign = ContentAlignment.MiddleCenter; button.Padding = Padding.Empty; button.Location = new Point(16, 142);
+    var start = Theme.FlatButton("Start now", 120, 36);
+    start.TextAlign = ContentAlignment.MiddleCenter; start.Padding = Padding.Empty; start.Location = new Point(174, 142); start.BackColor = Theme.Accent;
+    var credit = Note("Uses PawnIO by namazso (GPL-2.0) and its modules (LGPL-2.1).", 302, 146, 170); credit.Height = 34;
     Action show = () => {
-      bool on = Sensor.Running, setUp = on || Sensor.TaskExists();
+      bool on = Settings.CpuTemp, running = Sensor.Running;
       int t = Sensor.CpuTemp();
-      state.Text = on ? (t >= 0 ? "On \u2014 CPU " + t + " \u00B0C" : "On \u2014 but the PawnIO driver isn't installed") : setUp ? "Set up, starting\u2026" : "Off";
-      note.Text = setUp
-        ? "A small helper with administrator rights reads your CPU's own sensor. Netbeast itself stays a normal program."
-        : "Windows doesn't share the CPU temperature with apps. Turning this on installs the free, signed PawnIO driver that comes with Netbeast, plus a small helper. Windows asks for permission once.";
-      button.Text = setUp ? "Turn off" : "Turn on";
-      button.BackColor = setUp ? Theme.PanelHi : Theme.Accent;
+      state.Text = !on ? "Off" : running ? (t >= 0 ? "On \u2014 CPU " + t + " \u00B0C" : "On \u2014 FPS only (the PawnIO driver isn't installed)") : "On, but not running right now";
+      note.Text = on
+        ? "A small helper with permission reads your CPU's own sensor. Start it by clicking CPU TEMP in the bottom bar (Windows asks permission each time). It closes when Netbeast closes, and nothing runs when you sign in."
+        : "Windows doesn't share the CPU temperature or game FPS with apps. Turning this on installs the free, signed PawnIO driver that comes with Netbeast. After that, Windows asks permission each time Netbeast opens; nothing runs when you sign in.";
+      button.Text = on ? "Turn off" : "Turn on";
+      button.BackColor = on ? Theme.PanelHi : Theme.Accent;
+      start.Visible = on && !running;
     };
     show();
-    button.Click += delegate {
-      bool turnOff = button.Text == "Turn off";
-      button.Enabled = false;
+    Action<bool, bool> begin = (turningOn, install) => {
+      button.Enabled = start.Enabled = false;
       state.Text = "Waiting for permission\u2026";
       System.Threading.ThreadPool.QueueUserWorkItem(delegate {
         string message = null;
         try {
-          int code = Sensor.Elevated(turnOff ? "/remove-sensor" : "/setup-sensor");
-          if (!turnOff) {
-            if (code == 4) message = "Windows wouldn't create the helper's start-up task.";
-            else if (code == 1 || code == 2) message = "Setup didn't finish (code " + code + ").";
-            for (int i = 0; i < 30 && code != 1 && code != 2 && code != 4 && !Sensor.Running; i++) System.Threading.Thread.Sleep(500);
-          }
+          Sensor.StartHelper(install);
+          if (turningOn) { Settings.CpuTemp = true; Settings.Save(); }
+          for (int i = 0; i < 120 && !Sensor.Running; i++) System.Threading.Thread.Sleep(500);   // installing the driver can take a little while
+          if (!Sensor.Running) message = "The helper didn't start. Try again, or turn this off and on.";
         } catch (System.ComponentModel.Win32Exception x) { message = x.NativeErrorCode == 1223 ? "Permission wasn't given, so nothing was changed." : x.Message; }
         catch (Exception x) { message = x.Message; }
         Program.Try(() => BeginInvoke((Action)(() => {
-          button.Enabled = true; show();
-          if (message != null) MessageBox.Show(this, message, "CPU temperature", MessageBoxButtons.OK, MessageBoxIcon.Information);
+          button.Enabled = start.Enabled = true; show();
+          if (message != null) MessageBox.Show(this, message, "CPU temperature and game FPS", MessageBoxButtons.OK, MessageBoxIcon.Information);
         })));
       });
     };
-    box.Controls.Add(state); box.Controls.Add(note); box.Controls.Add(button); box.Controls.Add(credit);
+    start.Click += delegate { begin(false, false); };
+    button.Click += delegate {
+      if (!Settings.CpuTemp) { begin(true, true); return; }
+      // turning off: stop the helper, and remove the PawnIO driver if Netbeast installed it (Windows asks permission)
+      button.Enabled = start.Enabled = false;
+      state.Text = "Waiting for permission\u2026";
+      System.Threading.ThreadPool.QueueUserWorkItem(delegate {
+        string message = null;
+        try { Sensor.Elevated("/remove-sensor"); Settings.CpuTemp = false; Settings.Save(); }
+        catch (System.ComponentModel.Win32Exception x) { message = x.NativeErrorCode == 1223 ? "Permission wasn't given, so nothing was changed." : x.Message; }
+        catch (Exception x) { message = x.Message; }
+        Program.Try(() => BeginInvoke((Action)(() => {
+          button.Enabled = start.Enabled = true; show();
+          if (message != null) MessageBox.Show(this, message, "CPU temperature and game FPS", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        })));
+      });
+    };
+    box.Controls.Add(state); box.Controls.Add(note); box.Controls.Add(button); box.Controls.Add(start); box.Controls.Add(credit);
+
+    var ask = Check("Ask for permission every time Netbeast opens", Settings.HelperAtStartup, 190);
+    ask.CheckedChanged += delegate { Settings.HelperAtStartup = ask.Checked; Settings.Save(); };
+    box.Controls.Add(ask);
+
+    // game FPS with no prompt at all: Windows' Performance Log Users group may read frame events
+    var fpsState = new Label { AutoSize = true, Location = new Point(16, 226), ForeColor = Color.White, Font = Theme.Font(10, FontStyle.Bold) };
+    fpsState.Text = Sensor.CanReadFpsDirectly ? "\u2714 Game FPS works without any permission prompt" : Settings.PerfGroupJoined ? "Game FPS without prompts: sign out of Windows and back in to finish" : "Game FPS without permission prompts";
+    var fpsNote = Note("One time, Windows asks permission to add your account to its built-in \u201CPerformance Log Users\u201D group, which may read frame timing. After you sign out and back in, game FPS shows with no prompts and no helper.", 16, 250, 450);
+    fpsNote.Height = 52;
+    var allow = Theme.FlatButton("Allow game FPS", 150, 32);
+    allow.TextAlign = ContentAlignment.MiddleCenter; allow.Padding = Padding.Empty; allow.BackColor = Theme.Accent; allow.Location = new Point(16, 306);
+    allow.Visible = !Sensor.CanReadFpsDirectly && !Settings.PerfGroupJoined;
+    allow.Click += delegate {
+      int code = -1; string msg;
+      try {
+        var account = System.Security.Principal.WindowsIdentity.GetCurrent().Name;
+        using (var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Updater.ExePath, "/perf-group \"" + account + "\"") { UseShellExecute = true, Verb = "runas" })) { p.WaitForExit(); code = p.ExitCode; }
+        msg = code == 0 || code == 1 ? "Done. Sign out of Windows and back in, and game FPS will show without any permission prompt." : "Windows didn't add your account (code " + code + ").";
+        if (code == 0 || code == 1) { Settings.PerfGroupJoined = true; Settings.Save(); allow.Visible = false; fpsState.Text = "Game FPS without prompts: sign out of Windows and back in to finish"; }
+      } catch (System.ComponentModel.Win32Exception x) { msg = x.NativeErrorCode == 1223 ? "Permission wasn't given, so nothing was changed." : x.Message; }
+      MessageBox.Show(this, msg, "Game FPS", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    };
+    box.Controls.Add(fpsState); box.Controls.Add(fpsNote); box.Controls.Add(allow);
     return box;
   }
 

@@ -1,5 +1,6 @@
 // Netbeast - one game in the grid
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
@@ -10,10 +11,15 @@ class GameTile : Control {
   public bool Selected;      // highlighted with a controller
   bool hover;
 
+  public static bool ListMode;   // rows instead of cover tiles
+  public const int RowHeight = 76;
+  public readonly bool Row;
+
   public GameTile(Game g) {
     Game = g;
-    Size = new Size(Library.CoverW, Library.CoverH);
-    Margin = new Padding(9);
+    Row = ListMode;
+    Size = Row ? new Size(600, RowHeight) : new Size(Library.CoverW, Library.CoverH);
+    Margin = Row ? new Padding(9, 4, 9, 4) : new Padding(9);
     Cursor = Cursors.Hand;
     DoubleBuffered = true;
     BackColor = Theme.Bg;
@@ -31,6 +37,7 @@ class GameTile : Control {
   }
 
   void Draw(Graphics g) {
+    if (Row) { DrawRow(g); return; }
     g.SmoothingMode = SmoothingMode.AntiAlias;
     g.InterpolationMode = InterpolationMode.HighQualityBicubic;
     g.Clear(Theme.Bg);
@@ -97,5 +104,75 @@ class GameTile : Control {
       using (var star = new Font("Segoe UI Symbol", 11, FontStyle.Bold))
         g.DrawString("\u2605", star, b, new RectangleF(badge.X, badge.Y + 1, badge.Width, badge.Height), mid);
     }
+  }
+
+  // ---------- list mode: one row per game ----------
+  void DrawRow(Graphics g) {
+    g.SmoothingMode = SmoothingMode.AntiAlias;
+    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+    g.Clear(Theme.Bg);
+    bool lit = hover || Selected;
+    var box = new RectangleF(1, 1, Width - 3, Height - 3);
+    using (var shape = Theme.Round(box, 10)) {
+      using (var back = new SolidBrush(lit ? Theme.PanelHi : Theme.Panel)) g.FillPath(back, shape);
+      using (var pen = new Pen(lit ? Theme.Accent : Theme.Line, lit ? 2 : 1)) g.DrawPath(pen, shape);
+    }
+    // cover thumbnail
+    var thumb = new RectangleF(8, 7, (Height - 14) * Library.CoverW / (float)Library.CoverH, Height - 14);
+    using (var p = Theme.Round(thumb, 6)) {
+      g.SetClip(p);
+      if (Game.Cover != null) g.DrawImage(Game.Cover, thumb);
+      else {
+        using (var b = new LinearGradientBrush(thumb, Theme.StoreColor(Game.Store), Theme.Panel, 90f)) g.FillRectangle(b, thumb);
+        if (Game.Logo != null) g.DrawImage(Game.Logo, thumb.X + 4, thumb.Y + thumb.Height / 2 - (thumb.Width - 8) / 2, thumb.Width - 8, thumb.Width - 8);
+        else using (var mid = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+          g.DrawString(Game.Name.Substring(0, 1).ToUpper(), Theme.Font(14, FontStyle.Bold), Brushes.White, thumb, mid);
+      }
+      g.ResetClip();
+    }
+    float x = thumb.Right + 14;
+    // right side, from the edge inwards: play button (on hover), star, playing, copies
+    float right = Width - 14;
+    if (lit) {
+      float cy = Height / 2f, cx = right - 20;
+      using (var b = new SolidBrush(Theme.Accent)) g.FillEllipse(b, cx - 18, cy - 18, 36, 36);
+      g.FillPolygon(Brushes.White, new[] { new PointF(cx - 5, cy - 9), new PointF(cx - 5, cy + 9), new PointF(cx + 10, cy) });
+      right -= 50;
+    }
+    if (Game.NoLauncher) {
+      using (var b = new SolidBrush(Theme.Gold))
+      using (var mid = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+      using (var star = new Font("Segoe UI Symbol", 12, FontStyle.Bold))
+        g.DrawString("\u2605", star, b, new RectangleF(right - 26, 0, 26, Height), mid);
+      right -= 34;
+    }
+    if (PlayTracker.Current == Game) right = Pill(g, "PLAYING", Color.FromArgb(235, 40, 170, 100), right);
+    if (Game.Copies != null) right = Pill(g, Game.Copies.Count + " copies", Color.FromArgb(235, 230, 140, 30), right);
+
+    using (var fmt = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+      g.DrawString(Game.Name, Theme.Font(11.5f, FontStyle.Bold), Brushes.White, new RectangleF(x, 13, Math.Max(40, right - x - 8), 24), fmt);
+    // second line: store chip, last played, drive
+    var chipText = Game.Store == "Emulators" && !string.IsNullOrEmpty(Game.Platform) ? Game.Platform : Game.Store;
+    var size = g.MeasureString(chipText, Theme.Font(7.5f, FontStyle.Bold));
+    var chip = new RectangleF(x, 43, size.Width + 10, 18);
+    using (var p = Theme.Round(chip, 9)) using (var b = new SolidBrush(Theme.StoreColor(Game.Store))) g.FillPath(b, p);
+    g.DrawString(chipText, Theme.Font(7.5f, FontStyle.Bold), Brushes.White, chip.X + 5, chip.Y + 2);
+    var details = new List<string>();
+    if (Game.LastPlayed.HasValue) details.Add("\u25F7 " + PlayHistory.Relative(Game.LastPlayed.Value));
+    if (Game.Drive != null) details.Add("\u25A0 " + Storage.Short(Game.Drive));
+    if (Game.Size > 0) details.Add(Storage.Size(Game.Size));
+    if (details.Count > 0)
+      using (var dim = new SolidBrush(Color.FromArgb(185, 195, 210)))
+      using (var fmt = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+        g.DrawString(string.Join("    ", details.ToArray()), Theme.Font(8.5f, FontStyle.Bold), dim, new RectangleF(chip.Right + 12, 44, Math.Max(40, right - chip.Right - 20), 18), fmt);
+  }
+
+  static float Pill(Graphics g, string text, Color color, float right) {
+    var size = g.MeasureString(text, Theme.Font(8, FontStyle.Bold));
+    var pill = new RectangleF(right - size.Width - 16, 27, size.Width + 16, 22);
+    using (var p = Theme.Round(pill, 11)) using (var b = new SolidBrush(color)) g.FillPath(b, p);
+    using (var mid = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+      g.DrawString(text, Theme.Font(8, FontStyle.Bold), Brushes.White, pill, mid);
+    return pill.X - 8;
   }
 }

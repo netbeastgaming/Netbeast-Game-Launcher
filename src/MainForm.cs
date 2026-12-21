@@ -11,7 +11,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 class MainForm : Form {
-  static readonly string[] stores = new[] { "All" }.Concat(Library.Launchers).Concat(new[] { "Added" }).ToArray();
+  static readonly string[] stores = new[] { "All", "Favorites" }.Concat(Library.Launchers).Concat(new[] { "Added" }).ToArray();
 
   readonly SynchronizationContext ui = Program.Ui ?? new WindowsFormsSynchronizationContext();
   readonly EventWaitHandle wake;
@@ -42,6 +42,9 @@ class MainForm : Form {
   readonly NowPlayingBar nowPlaying = new NowPlayingBar();
   readonly NotifyIcon tray = new NotifyIcon { Text = "Netbeast" };
   readonly ToolTip tips = new ToolTip();
+  // the hover card: details + achievements after the mouse rests on a game for a moment
+  readonly System.Windows.Forms.Timer hoverWait = new System.Windows.Forms.Timer { Interval = 550 };
+  GameTile hoverTile;
   readonly System.Windows.Forms.Timer statsTimer = new System.Windows.Forms.Timer { Interval = 2000 };
   int statsBusy;
 
@@ -53,6 +56,24 @@ class MainForm : Form {
     Program.Try(() => Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath));
     Native.BlackTitleBar(this);
 
+    GameTile.ListMode = Settings.ListView;
+    monitor.CpuTempClicked += () => { status.Text = "Starting the CPU temperature helper\u2026"; StartHelperNow(); };
+    // Streamer mode: notice games started outside Netbeast too, and show Just Chatting while nothing is running
+    if (!sampleMode) new Thread(() => {
+      Thread.Sleep(15000);                              // let the library load first
+      bool idleSet = false;
+      while (true) {
+        Program.Try(() => {
+          if (!Settings.StreamerMode) { idleSet = false; return; }
+          if (PlayTracker.Current != null) { idleSet = true; return; }
+          var g = FpsWatch.RunningGame();
+          if (g != null) ui.Post(delegate { if (PlayTracker.Current == null) PlayTracker.Begin(g); }, null);   // switches the category to it
+          else if (!idleSet) { StreamerMode.EnsureIdle(); idleSet = true; }
+        });
+        Thread.Sleep(8000);
+      }
+    }) { IsBackground = true }.Start();
+    StreamerMode.Status += msg => Program.Try(() => BeginInvoke((Action)(() => { status.Text = msg; streamNote = msg.Replace("Streamer mode: ", "Last change: "); ShowStreamBadge(); })));
     var side = BuildSidebar();
     var top = BuildTopBar();
     var content = new Panel { Dock = DockStyle.Fill };
@@ -65,11 +86,19 @@ class MainForm : Form {
 
     BuildTray();
     PlayTracker.Changed += () => ui.Post(delegate { PlayChanged(); }, null);
-    Startup.RefreshPath();
     statsTimer.Tick += delegate { ReadStats(); };
+    hoverWait.Tick += delegate {
+      hoverWait.Stop();
+      var t = hoverTile;
+      if (t == null || t.IsDisposed || !t.Visible || ActiveForm != this) return;
+      if (!t.RectangleToScreen(t.ClientRectangle).Contains(Cursor.Position)) return;
+      if (t.ContextMenuStrip != null && t.ContextMenuStrip.Visible) return;
+      HoverCard.Show(t, t.Game, TipFor(t.Game), g => AchievementsWindow.Open(this, g));
+    };
     var fpsTimer = new System.Windows.Forms.Timer { Interval = 200 };
     int fpsBusy = 0;
     fpsTimer.Tick += delegate {
+      if (badgeShown != Settings.StreamerMode) ShowStreamBadge();   // streamer mode switched on or off in Settings
       if (Program.Linux || sampleMode || Interlocked.Exchange(ref fpsBusy, 1) == 1) return;
       ThreadPool.QueueUserWorkItem(delegate {
         try {
@@ -91,12 +120,15 @@ class MainForm : Form {
 
   // ---------- layout ----------
   Control BuildSidebar() {
-    var side = new Panel { Dock = DockStyle.Left, Width = 224, BackColor = Theme.Panel, Padding = new Padding(16, 16, 16, 16) };
+    // right padding leaves room for a scroll bar when there are many stores, so no sideways scroll bar appears
+    var side = new Panel { Dock = DockStyle.Left, Width = 224, BackColor = Theme.Panel, Padding = new Padding(16, 16, 4, 16) };
     var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true };
+    // scroll up and down only
+    flow.AutoScroll = false; flow.HorizontalScroll.Maximum = 0; flow.HorizontalScroll.Visible = false; flow.HorizontalScroll.Enabled = false; flow.AutoScroll = true;
     flow.Controls.Add(new Logo { Margin = new Padding(0, 0, 0, 14) });
     foreach (var s in stores) {
       var name = s;
-      var b = Theme.FlatButton(s == "All" ? "All games" : s, 186, 34);
+      var b = Theme.FlatButton(s == "All" ? "All games" : s == "Favorites" ? "\u2665  Favorites" : s == "Xbox" ? "Xbox / MS Store" : s, 186, 34);
       b.Margin = new Padding(0, 0, 0, 3);
       b.Click += delegate { filter = name; ShowGames(); };
       b.Paint += (o, e) => {
@@ -107,16 +139,24 @@ class MainForm : Form {
       };
       tabs[s] = b; flow.Controls.Add(b);
     }
-    var add = Theme.FlatButton("+  Add a game", 186, 34); add.Margin = new Padding(0, 18, 0, 3); add.Click += delegate { AddGame(); };
-    var rescan = Theme.FlatButton("\u21BB  Rescan library", 186, 34); rescan.Margin = new Padding(0, 0, 0, 3); rescan.Click += delegate { Rescan(); };
-    var settings = Theme.FlatButton("\u2699  Settings", 186, 34); settings.Click += delegate { OpenSettings(); }; settings.Margin = new Padding(0, 0, 0, 3);
-    var drives = Theme.FlatButton("\uD83D\uDCBE  Drives & duplicates", 186, 34); drives.UseMnemonic = false; drives.Click += delegate { OpenStorage(); };
-    flow.Controls.Add(add); flow.Controls.Add(rescan); flow.Controls.Add(drives); flow.Controls.Add(settings);
+    var add = Theme.FlatButton("+  Add a game", 186, 32); add.Margin = new Padding(0, 12, 0, 3); add.Click += delegate { AddGame(); };
+    var rescan = Theme.FlatButton("\u21BB  Rescan library", 186, 32); rescan.Margin = new Padding(0, 0, 0, 3); rescan.Click += delegate { Rescan(); };
+    var settings = Theme.FlatButton("\u2699  Settings", 186, 32); settings.Click += delegate { OpenSettings(); }; settings.Margin = new Padding(0, 0, 0, 3);
+    var drives = Theme.FlatButton("\uD83D\uDCBE  Drives & duplicates", 186, 32); drives.UseMnemonic = false; drives.Click += delegate { OpenStorage(); };
+    drives.Margin = new Padding(0, 0, 0, 3);
+    var upcoming = Theme.FlatButton("\uD83D\uDCC5  Upcoming games", 186, 32); upcoming.Margin = new Padding(0, 0, 0, 3);
+    upcoming.Click += delegate { UpcomingWindow.Open(this); };
+    var tools = Theme.FlatButton("\uD83D\uDCBE  Saves & shader cache", 186, 32); tools.Margin = new Padding(0, 0, 0, 3); tools.UseMnemonic = false;
+    tools.Click += delegate { ToolsWindow.Open(this, games.Where(g => !Settings.Hidden.Contains(g.Store)).ToList()); };
+    flow.Controls.Add(add); flow.Controls.Add(rescan); flow.Controls.Add(upcoming); flow.Controls.Add(drives); flow.Controls.Add(tools); flow.Controls.Add(settings);
     weather.Dock = DockStyle.Bottom;
     tips.SetToolTip(weather, "Click to open settings");
     if (!Program.Linux) tips.SetToolTip(monitor, "For your CPU\u2019s own temperature, turn on CPU temperature in Settings. While a game is open, its FPS shows here too.");
     weather.Click += delegate { OpenSettings(); };
-    side.Controls.Add(flow); side.Controls.Add(weather);
+    var weatherHolder = new Panel { Dock = DockStyle.Bottom, Height = weather.Height + 8, Padding = new Padding(0, 8, 12, 0) };
+    weather.Dock = DockStyle.Fill;
+    weatherHolder.Controls.Add(weather);
+    side.Controls.Add(flow); side.Controls.Add(weatherHolder);
     return side;
   }
 
@@ -133,13 +173,243 @@ class MainForm : Form {
     tips.SetToolTip(twitch, "My Twitch \u2014 twitch.tv/netbeast");
     tips.SetToolTip(discord, "My Discord \u2014 discord.gg/TypHTbM");
     channels.Controls.Add(twitch); channels.Controls.Add(discord);
+    updateButton = Theme.FlatButton("", 170, 40);
+    updateButton.Dock = DockStyle.Fill;
+    updateHolder = new Panel { Dock = DockStyle.Right, Width = 182, Padding = new Padding(12, 0, 0, 0), Visible = false };
+    updateHolder.Controls.Add(updateButton);
+    updateButton.TextAlign = ContentAlignment.MiddleCenter; updateButton.Padding = Padding.Empty;
+    updateButton.BackColor = Color.FromArgb(46, 160, 90); updateButton.Font = Theme.Font(10, FontStyle.Bold);
+    updateButton.FlatAppearance.MouseOverBackColor = Color.FromArgb(60, 190, 110);
+    updateButton.Click += delegate { InstallUpdate(); };
+    var views = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 196, Padding = new Padding(12, 0, 0, 0), WrapContents = false };
+    var sortButton = ViewButton("\u21C5", "Sort games");
+    var sortMenu = new ContextMenuStrip { Renderer = new DarkMenu() };
+    foreach (var opt in SortOptions) {
+      var key = opt[0];
+      var item = new ToolStripMenuItem(opt[1]) { Tag = key };
+      item.Click += delegate { Settings.Sort = key; Settings.Save(); ShowGames(); };
+      sortMenu.Items.Add(item);
+    }
+    sortMenu.Opening += delegate { foreach (ToolStripMenuItem i in sortMenu.Items) i.Checked = (string)i.Tag == Settings.Sort; };
+    sortButton.Click += delegate { sortMenu.Show(sortButton, new Point(0, sortButton.Height)); };
+    // streamer mode badge: shown while streamer mode is on; click it for the Streaming settings
+    streamBadge = ViewButton("\u25CF  STREAMER MODE", "Streamer mode is on: your stream title follows your games. Click for settings.");
+    streamBadge.Width = 150; streamBadge.Font = Theme.Font(9f, FontStyle.Bold);
+    streamBadge.BackColor = Color.FromArgb(200, 30, 60); streamBadge.FlatAppearance.MouseOverBackColor = Color.FromArgb(230, 50, 80);
+    streamBadge.Click += delegate { SettingsWindow.NextPage = "Streaming"; OpenSettings(); };
+    views.Controls.Add(streamBadge);
+    views.Controls.Add(sortButton);
+    gridButton = ViewButton("\u25A6", "Grid view");
+    listButton = ViewButton("\u2630", "List view");
+    fullButton = ViewButton("\u26F6", "Full screen (F11)");
+    gridButton.Click += delegate { SetView(false); };
+    listButton.Click += delegate { SetView(true); };
+    fullButton.Click += delegate { ToggleFullScreen(); };
+    // while the intro music is still playing: a button to stop it
+    musicButton = ViewButton("\u25A0  Stop music", "Stop the music (Ctrl+M)");
+    musicButton.Width = 124; musicButton.Font = Theme.Font(9.5f, FontStyle.Bold);
+    musicButton.BackColor = Theme.Accent;
+    musicButton.Click += delegate { IntroAudio.Finish(); ShowMusicButton(); };
+    views.Controls.Add(musicButton);
+    views.Controls.Add(gridButton); views.Controls.Add(listButton); views.Controls.Add(fullButton);
+    viewsPanel = views;
+    ShowMusicButton();
+    ShowStreamBadge();
+    musicTimer.Tick += delegate { ShowMusicButton(); };
+    musicTimer.Start();
+    ShowViewButtons();
     top.Controls.Add(box);
+    top.Controls.Add(views);
+    top.Controls.Add(updateHolder);
     top.Controls.Add(channels);
     return top;
   }
 
+  // ---------- view: grid or list, and full screen ----------
+  Button gridButton, listButton, fullButton, musicButton;
+  FlowLayoutPanel viewsPanel;
+  readonly System.Windows.Forms.Timer musicTimer = new System.Windows.Forms.Timer { Interval = 400 };
+
+  void ShowMusicButton() {
+    bool on = IntroAudio.Playing;
+    musicButton.Visible = on;
+    FitViews();
+    if (!on) musicTimer.Stop();
+  }
+
+  Button streamBadge;
+  string streamNote = "";
+  bool badgeShown;
+  void ShowStreamBadge() {
+    badgeShown = Settings.StreamerMode;
+    streamBadge.Visible = Settings.StreamerMode;
+    tips.SetToolTip(streamBadge, "Streamer mode is on" + (TwitchStream.Connected ? " (Twitch: " + TwitchStream.Login + ")" : " \u2014 Twitch isn't connected yet") +
+      (streamNote != "" ? "\n" + streamNote : "") + "\nClick for settings.");
+    FitViews();
+  }
+
+  // the top bar's button row sizes itself to the buttons showing
+  void FitViews() {
+    if (viewsPanel == null) return;
+    int w = 12 + 4 * 46;                                     // sort, grid, list, full screen
+    if (IntroAudio.Playing) w += 130;
+    if (streamBadge != null && Settings.StreamerMode) w += 156;
+    if (viewsPanel.Width != w) viewsPanel.Width = w;
+  }
+  bool fullScreen;
+  Rectangle normalBounds;
+  FormWindowState normalState;
+
+  Button ViewButton(string icon, string tip) {
+    var b = Theme.FlatButton(icon, 40, 40);
+    b.TextAlign = ContentAlignment.MiddleCenter; b.Padding = Padding.Empty; b.Margin = new Padding(0, 0, 6, 0);
+    b.Font = new Font("Segoe UI Symbol", 13);
+    tips.SetToolTip(b, tip);
+    return b;
+  }
+
+  void ShowViewButtons() {
+    gridButton.BackColor = GameTile.ListMode ? Theme.PanelHi : Theme.Accent;
+    listButton.BackColor = GameTile.ListMode ? Theme.Accent : Theme.PanelHi;
+    fullButton.BackColor = fullScreen ? Theme.Accent : Theme.PanelHi;
+    tips.SetToolTip(fullButton, fullScreen ? "Leave full screen (F11 or Esc)" : "Full screen (F11)");
+  }
+
+  static readonly string[][] SortOptions = {
+    new[] { "name", "Name (A\u2013Z)" }, new[] { "recent", "Recently played" }, new[] { "played", "Most played in Netbeast" },
+    new[] { "store", "Store" }, new[] { "size", "Install size" } };
+
+  static IEnumerable<Game> Sorted(IEnumerable<Game> list) {
+    switch (Settings.Sort) {
+      case "recent": return list.OrderByDescending(g => g.LastPlayed ?? DateTime.MinValue).ThenBy(g => g.Name, StringComparer.OrdinalIgnoreCase);
+      case "played": return list.OrderByDescending(g => g.MinutesPlayed).ThenBy(g => g.Name, StringComparer.OrdinalIgnoreCase);
+      case "store": return list.OrderBy(g => g.Store, StringComparer.OrdinalIgnoreCase).ThenBy(g => g.Name, StringComparer.OrdinalIgnoreCase);
+      case "size": return list.OrderByDescending(g => g.Size).ThenBy(g => g.Name, StringComparer.OrdinalIgnoreCase);
+      default: return list.OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase);
+    }
+  }
+
+  void SetView(bool list) {
+    if (GameTile.ListMode == list) return;
+    GameTile.ListMode = list;
+    Settings.ListView = list; Settings.Save();
+    ShowViewButtons();
+    ShowGames();
+  }
+
+  void ToggleFullScreen() {
+    SuspendLayout();
+    if (!fullScreen) {
+      normalState = WindowState == FormWindowState.Minimized ? FormWindowState.Normal : WindowState;
+      normalBounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+      var screen = Screen.FromControl(this).Bounds;
+      WindowState = FormWindowState.Normal;
+      FormBorderStyle = FormBorderStyle.None;
+      Bounds = screen;
+      fullScreen = true;
+    } else {
+      FormBorderStyle = FormBorderStyle.Sizable;
+      Bounds = normalBounds;
+      WindowState = normalState;
+      fullScreen = false;
+      Native.BlackTitleBar(this);
+    }
+    ResumeLayout();
+    ShowViewButtons();
+    Settings.FullScreen = fullScreen; Settings.Save();
+  }
+
+  protected override bool ProcessCmdKey(ref Message msg, Keys keyData) {
+    if (keyData == (Keys.Control | Keys.M) && IntroAudio.Playing) { IntroAudio.Finish(); ShowMusicButton(); return true; }
+    if (keyData == Keys.F11) { ToggleFullScreen(); return true; }
+    if (keyData == Keys.Escape && fullScreen) { ToggleFullScreen(); return true; }
+    return base.ProcessCmdKey(ref msg, keyData);
+  }
+
+  // CPU temperature and FPS: when turned on, Windows asks permission to start the helper once per session,
+  // the first time the window is shown. The helper closes by itself when Netbeast closes.
+  bool helperAsked;
+  void StartHelperIfOn() {
+    if (Program.Linux || sampleMode || helperAsked) return;
+    if (!Settings.CpuTemp && Sensor.OldSetupExists) { Settings.CpuTemp = true; Settings.Save(); }   // was on with the older setup
+    if (!Settings.CpuTemp || !Settings.HelperAtStartup) return;     // otherwise: click CPU TEMP in the bottom bar to start it
+    helperAsked = true;
+    StartHelperNow();
+  }
+
+  // Windows asks permission, then the helper runs until Netbeast closes
+  void StartHelperNow() {
+    ThreadPool.QueueUserWorkItem(delegate {
+      if (Sensor.Running) return;
+      try { Sensor.StartHelper(false); }
+      catch (System.ComponentModel.Win32Exception x) {
+        if (x.NativeErrorCode == 1223) ui.Post(delegate { status.Text = "CPU temperature and FPS are off for now \u2014 permission wasn't given. Settings \u2192 Performance can start them."; }, null);
+      } catch { }
+    });
+  }
+
+  protected override void OnShown(EventArgs e) {
+    base.OnShown(e);
+    if (Settings.FullScreen && !fullScreen) ToggleFullScreen();
+    StartHelperIfOn();
+  }
+
+  // ---------- updates: a green "Update to x.y" button appears in the top bar when GitHub has a newer version ----------
+  Button updateButton;
+  Panel updateHolder;
+  Updater.Release update;
+  bool updating;
+
+  void ShowUpdate(Updater.Release r) {
+    bool isNew = update == null || update.Version != r.Version;
+    update = r;
+    if (updating) return;
+    updateButton.Text = "\u2B06  Update to " + r.Version;
+    updateHolder.Visible = true;
+    tips.SetToolTip(updateButton, "Netbeast " + r.Version + " is out \u2014 click to download and install it");
+    if (isNew) PopUpUpdate();
+  }
+
+  // The pop-up: asks once per new version. "Later" leaves the green button in the top bar.
+  void PopUpUpdate() {
+    if (!Visible || WindowState == FormWindowState.Minimized) {   // in the tray or minimized: pop up when the window is back
+      tray.ShowBalloonTip(6000, "Update available", "Netbeast " + update.Version + " is ready. Open Netbeast to install it.", ToolTipIcon.Info);
+      EventHandler later = null;
+      later = delegate {
+        if (!Visible || WindowState == FormWindowState.Minimized) return;
+        VisibleChanged -= later; Resize -= later;
+        BeginInvoke((Action)PopUpUpdate);
+      };
+      VisibleChanged += later; Resize += later;
+      return;
+    }
+    if (updating || OwnedForms.Any(o => o is UpdatePopup)) return;
+    if (UpdatePopup.Ask(this, update.Version)) InstallUpdate();
+  }
+
+  void InstallUpdate() {
+    if (update == null || updating) return;
+    updating = true;
+    updateButton.Text = "Downloading\u2026";
+    Updater.Download(update, pct => updateButton.Text = "Downloading " + Math.Max(0, pct) + "%", (error, file) => {
+      string problem = null;
+      if (error != null) problem = "The download failed: " + error.Message;
+      else {
+        updateButton.Text = "Installing\u2026";
+        try { Updater.Install(file); return; }
+        catch (Exception x) { problem = "Couldn't install the update: " + x.Message + (Program.Linux ? "" : "\n\nTry moving Netbeast to a folder like C:\\Netbeast."); }
+      }
+      updating = false;
+      updateButton.Text = "\u2B06  Update to " + update.Version;
+      MessageBox.Show(this, problem, "Netbeast update", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+    });
+  }
+
   void OpenSettings() {
+    var hoverWas = Settings.HoverCard;
+    HoverCard.HideNow();
     SettingsWindow.Open(this, () => weather.CityChanged(), () => { ShowGames(); Rescan(true); }, ApplyNews, () => Program.Try(() => Displays.Place(this)));
+    if (hoverWas != Settings.HoverCard && !IsDisposed) ShowGames();
   }
 
   void ApplyNews() {
@@ -147,13 +417,59 @@ class MainForm : Form {
     if (Settings.ShowNews) ticker.Start(); else ticker.Stop();
   }
 
+  // A second launch (from the taskbar's right-click menu) leaves a note of what to open
+  static string TakeCommand() {
+    var file = Path.Combine(Program.DataDir, "command.txt");
+    string cmd = null;
+    Program.Try(() => { if (File.Exists(file)) { cmd = File.ReadAllText(file).Trim(); File.Delete(file); } });
+    return cmd;
+  }
+  void RunCommand(string cmd) {
+    if (cmd == "/settings") OpenSettings();
+    else if (cmd == "/upcoming") UpcomingWindow.Open(this);
+    else if (cmd == "/tools") ToolsWindow.Open(this, games.Where(g => !Settings.Hidden.Contains(g.Store)).ToList());
+    else if (cmd == "/rescan") Rescan(true);
+  }
+
+  // The right-click menu on Netbeast's taskbar button (Windows' jump list). Set up through Windows' own shell classes,
+  // loaded only on Windows so Netbeast still builds and runs without them.
+  static void SetJumpList() {
+    if (Program.Linux) return;
+    Program.Try(() => {
+      var asm = System.Reflection.Assembly.Load("PresentationFramework, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35");
+      var listType = asm.GetType("System.Windows.Shell.JumpList"); var taskType = asm.GetType("System.Windows.Shell.JumpTask");
+      var list = Activator.CreateInstance(listType);
+      var items = listType.GetProperty("JumpItems").GetValue(list, null) as System.Collections.IList;
+      foreach (var t in new[] { new[] { "Settings", "/settings", "Open Netbeast's settings" }, new[] { "Upcoming games", "/upcoming", "See upcoming games" },
+                                new[] { "Saves & shader cache", "/tools", "Back up saves or clear shader caches" }, new[] { "Rescan library", "/rescan", "Look for newly installed games" } }) {
+        var task = Activator.CreateInstance(taskType);
+        taskType.GetProperty("Title").SetValue(task, t[0], null);
+        taskType.GetProperty("Arguments").SetValue(task, t[1], null);
+        taskType.GetProperty("Description").SetValue(task, t[2], null);
+        taskType.GetProperty("ApplicationPath").SetValue(task, Updater.ExePath, null);
+        taskType.GetProperty("IconResourcePath").SetValue(task, Updater.ExePath, null);
+        items.Add(task);
+      }
+      listType.GetProperty("ShowRecentCategory").SetValue(list, false, null);
+      listType.GetMethod("Apply").Invoke(list, null);
+    });
+  }
+
   void BuildTray() {
     tray.Icon = Icon ?? SystemIcons.Application;
     tray.ContextMenuStrip = new ContextMenuStrip { Renderer = new DarkMenu() };
     tray.ContextMenuStrip.Items.Add("Open Netbeast", null, delegate { ShowFromTray(); });
+    tray.ContextMenuStrip.Items.Add(new ToolStripSeparator());
+    tray.ContextMenuStrip.Items.Add("\u2699  Settings", null, delegate { ShowFromTray(); OpenSettings(); });
+    tray.ContextMenuStrip.Items.Add("\uD83D\uDCC5  Upcoming games", null, delegate { ShowFromTray(); UpcomingWindow.Open(this); });
+    tray.ContextMenuStrip.Items.Add("\uD83D\uDCBE  Saves & shader cache", null, delegate { ShowFromTray(); RunCommand("/tools"); });
+    tray.ContextMenuStrip.Items.Add("\u21BB  Rescan library", null, delegate { Rescan(true); });
+    tray.ContextMenuStrip.Items.Add(new ToolStripSeparator());
     tray.ContextMenuStrip.Items.Add("Exit", null, delegate { exiting = true; Close(); });
+    foreach (ToolStripItem i in tray.ContextMenuStrip.Items) i.ForeColor = Color.White;
+    SetJumpList();
     tray.MouseClick += (o, e) => { if (e.Button == MouseButtons.Left) ShowFromTray(); };
-    tray.BalloonTipClicked += delegate { ShowFromTray(); if (!JustUpdated) OpenSettings(); };
+    tray.BalloonTipClicked += delegate { ShowFromTray(); };
     tray.Visible = true;
   }
 
@@ -166,30 +482,6 @@ class MainForm : Form {
     base.SetVisibleCore(value);
   }
 
-  // Netbeast was updated but the CPU temperature / FPS helper is still the old copy
-  void OfferHelperUpdate() {
-    if (!Visible) {                       // started in the tray: ask once the window is opened
-      EventHandler later = null;
-      later = delegate { if (Visible) { VisibleChanged -= later; BeginInvoke((Action)OfferHelperUpdate); } };
-      VisibleChanged += later;
-      return;
-    }
-    var answer = MessageBox.Show(this,
-      "Netbeast was updated, so its CPU temperature and FPS helper needs updating too (this makes the game FPS real time).\n\nUpdate it now? Windows will ask for permission once.",
-      "Update the helper", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
-    if (answer != DialogResult.Yes) { Sensor.SkipHelperUpdate(); return; }
-    status.Text = "Updating the CPU temperature and FPS helper\u2026";
-    ThreadPool.QueueUserWorkItem(delegate {
-      string done;
-      try {
-        int code = Sensor.Elevated("/setup-sensor");
-        done = code == 0 || code == 3 ? "Helper updated \u2014 game FPS is now real time" : "The helper update didn't finish (code " + code + "). Turn CPU temperature off and on in Settings to try again.";
-      } catch (System.ComponentModel.Win32Exception x) { done = x.NativeErrorCode == 1223 ? "Helper not updated \u2014 permission wasn't given" : x.Message; }
-      catch (Exception x) { done = x.Message; }
-      ui.Post(delegate { status.Text = done; tray.ShowBalloonTip(5000, "Netbeast", done, ToolTipIcon.Info); }, null);
-    });
-  }
-
   protected override void OnHandleCreated(EventArgs e) {
     base.OnHandleCreated(e);
     if (statsTimer.Enabled) return; // only once
@@ -197,27 +489,31 @@ class MainForm : Form {
     ReadStats();
     ThreadPool.QueueUserWorkItem(delegate { var s = SystemInfo.Specs(); ui.Post(delegate { monitor.SetSpecs(s); }, null); });
     weather.RefreshWeather();
-    if (!Program.Linux && !sampleMode) ThreadPool.QueueUserWorkItem(delegate {
-      if (Sensor.HelperOutdated()) ui.Post(delegate { OfferHelperUpdate(); }, null);
-      else if (!Sensor.Running && Sensor.TaskExists()) Sensor.StartTask();
-    });
     if (Settings.ShowNews) ticker.Start();
     Rescan();
     if (JustUpdated) tray.ShowBalloonTip(4000, "Netbeast updated", "You're now on version " + Program.Version + ".", ToolTipIcon.Info);
-    else if (Settings.CheckUpdates && !sampleMode) ThreadPool.QueueUserWorkItem(delegate {
-      Thread.Sleep(5000);
-      Updater.Release r = null;
-      try { r = Updater.CheckNewer(); } catch { }
-      if (r != null) ui.Post(delegate {
-        status.Text = "Netbeast " + r.Version + " is available \u2014 open Settings to install it";
-        tray.ShowBalloonTip(6000, "Update available", "Netbeast " + r.Version + " is ready. Click here to open Settings and install it.", ToolTipIcon.Info);
-      }, null);
-    });
-    var listener = new Thread(() => { while (true) { wake.WaitOne(); ui.Post(delegate { ShowFromTray(); }, null); } }) { IsBackground = true };
+    if (!sampleMode) new Thread(() => {
+      // the upcoming games list: refresh it in the background when it's more than 6 hours old
+      while (true) { Thread.Sleep(20000); Upcoming.Refresh(); Thread.Sleep(1800000); }
+    }) { IsBackground = true }.Start();
+    if (!sampleMode) new Thread(() => {
+      // look shortly after start, then every hour while Netbeast stays open
+      Thread.Sleep(JustUpdated ? 60000 : 5000);
+      while (true) {
+        if (Settings.CheckUpdates) {
+          Updater.Release r = null;
+          try { r = Updater.CheckNewer(); } catch { }
+          if (r != null) ui.Post(delegate { ShowUpdate(r); }, null);
+        }
+        Thread.Sleep(3600000);
+      }
+    }) { IsBackground = true }.Start();
+    var listener = new Thread(() => { while (true) { wake.WaitOne(); ui.Post(delegate { ShowFromTray(); RunCommand(TakeCommand()); }, null); } }) { IsBackground = true };
     listener.Start();
   }
 
   protected override void OnFormClosing(FormClosingEventArgs e) {
+    if (fullScreen) { bool keep = Settings.FullScreen; ToggleFullScreen(); Settings.FullScreen = keep; Settings.Save(); }   // remember the normal window, and reopen in full screen
     Program.Try(() => Displays.Remember(this));
     if (e.CloseReason == CloseReason.UserClosing && !exiting) {
       e.Cancel = true; Hide();
@@ -231,6 +527,10 @@ class MainForm : Form {
   }
 
   protected override void OnFormClosed(FormClosedEventArgs e) {
+    hoverWait.Stop(); HoverCard.HideNow();
+    IntroAudio.StopNow();
+    Sensor.StopLocalFps();
+    Sensor.RequestStop();
     tray.Visible = false; tray.Dispose(); statsTimer.Dispose();
     base.OnFormClosed(e);
   }
@@ -238,7 +538,9 @@ class MainForm : Form {
   void ShowFromTray() {
     Show();
     if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+    if (Settings.FullScreen && !fullScreen) ToggleFullScreen();
     Activate();
+    StartHelperIfOn();
   }
 
   // ---------- stats ----------
@@ -275,15 +577,15 @@ class MainForm : Form {
     if (InvokeRequired) { BeginInvoke((Action)ShowGames); return; }
     counts.Clear();
     counts["All"] = games.Count(g => !Settings.Hidden.Contains(g.Store));
-    foreach (var s in stores.Skip(1)) counts[s] = games.Count(g => g.Store == s);
+    foreach (var s in stores.Skip(1)) counts[s] = s == "Favorites" ? games.Count(g => !Settings.Hidden.Contains(g.Store) && Settings.Favorites.Contains(g.Key)) : games.Count(g => g.Store == s);
     if (filter != "All" && (Settings.Hidden.Contains(filter) || counts[filter] == 0) && !scanning) filter = "All";
     foreach (var kv in tabs) {
       kv.Value.Visible = kv.Key == "All" || (!Settings.Hidden.Contains(kv.Key) && counts[kv.Key] > 0);
       kv.Value.BackColor = kv.Key == filter ? Theme.Accent : Theme.Panel; kv.Value.Invalidate();
     }
 
-    var shown = games.Where(g => !Settings.Hidden.Contains(g.Store) && (filter == "All" || g.Store == filter) && (driveFilter == null || g.Drive == driveFilter) &&
-      g.Name.IndexOf(search.Text.Trim(), StringComparison.OrdinalIgnoreCase) >= 0).ToList();
+    var shown = Sorted(games.Where(g => !Settings.Hidden.Contains(g.Store) && (filter == "All" || g.Store == filter || (filter == "Favorites" && Settings.Favorites.Contains(g.Key))) && (driveFilter == null || g.Drive == driveFilter) &&
+      g.Name.IndexOf(search.Text.Trim(), StringComparison.OrdinalIgnoreCase) >= 0)).ToList();
     grid.SuspendLayout();
     while (grid.Controls.Count > 0) grid.Controls[0].Dispose();
     foreach (var g in shown) {
@@ -291,8 +593,13 @@ class MainForm : Form {
       tile.Play += Play;
       var menu = TileMenu(g);
       tile.ContextMenuStrip = menu;
+      menu.Opening += delegate { hoverWait.Stop(); HoverCard.HideNow(); };
       tile.Disposed += delegate { menu.Dispose(); };
-      tips.SetToolTip(tile, TipFor(g));
+      if (Settings.HoverCard) {
+        tile.MouseEnter += delegate { hoverTile = tile; hoverWait.Stop(); hoverWait.Start(); };
+        tile.MouseLeave += delegate { if (hoverTile == tile) { hoverWait.Stop(); hoverTile = null; } };
+        tile.MouseDown += delegate { hoverWait.Stop(); HoverCard.HideNow(); };
+      } else tips.SetToolTip(tile, TipFor(g));
       grid.Controls.Add(tile);
     }
     grid.ResumeLayout();
@@ -310,6 +617,55 @@ class MainForm : Form {
   ContextMenuStrip TileMenu(Game g) {
     var m = new ContextMenuStrip { Renderer = new DarkMenu() };
     m.Items.Add("\u25B6  Play", null, delegate { BeginInvoke((Action)(() => Play(g))); });
+    bool fav = Settings.Favorites.Contains(g.Key);
+    m.Items.Add(fav ? "\u2661  Remove from favorites" : "\u2665  Add to favorites", null, delegate {
+      BeginInvoke((Action)(() => {
+        if (fav) Settings.Favorites.Remove(g.Key); else Settings.Favorites.Add(g.Key);
+        Settings.Save(); ShowGames();
+      }));
+    });
+    if (g.Store != "Emulators")
+      m.Items.Add("\uD83D\uDCBE  Back up saves now", null, delegate {
+        status.Text = "Backing up " + g.Name + "'s saves\u2026";
+        new Thread(() => {
+          string msg;
+          try {
+            var problem = SaveManifest.Update();
+            int n = 0; var zip = problem == null ? Saves.Backup(g, out n) : null;
+            msg = problem ?? (zip == null ? "No save files found for " + g.Name + " on this PC" : "Backed up " + n + " save files for " + g.Name);
+          } catch (Exception x) { msg = "Couldn't back up " + g.Name + ": " + x.Message; }
+          ui.Post(delegate { status.Text = msg; }, null);
+        }) { IsBackground = true }.Start();
+      });
+    // keyboard/mouse mapping through AntiMicroX
+    var map = new ToolStripMenuItem("\uD83C\uDFAE  Controller mapping (AntiMicroX)");
+    map.DropDownItems.Add("\u2026");                       // filled in when opened, so nothing is checked for every game up front
+    map.DropDownOpening += delegate {
+      map.DropDownItems.Clear();
+      var profile = AntiMicro.ProfileFor(g);
+      if (!AntiMicro.Installed) map.DropDownItems.Add("Get AntiMicroX (free) to map your controller to keys\u2026", null, delegate { Program.Try(() => Program.Open(AntiMicro.Releases)); });
+      else {
+        if (profile != null) map.DropDownItems.Add(new ToolStripMenuItem("Profile: " + Path.GetFileName(profile)) { Enabled = false });
+        map.DropDownItems.Add(profile == null ? "Choose a profile for this game\u2026" : "Choose a different profile\u2026", null, delegate {
+          BeginInvoke((Action)(() => {
+            using (var d = new OpenFileDialog { Title = "Choose an AntiMicroX profile for " + g.Name, Filter = "AntiMicroX profiles (*.amgp)|*.amgp|All files|*" }) {
+              if (d.ShowDialog(this) != DialogResult.OK) return;
+              Settings.Profiles[g.Key] = d.FileName; Settings.Save();
+              status.Text = g.Name + " will use " + Path.GetFileName(d.FileName) + " whenever you start it from Netbeast";
+            }
+          }));
+        });
+        if (profile != null) map.DropDownItems.Add("Remove the profile", null, delegate { Settings.Profiles.Remove(g.Key); Settings.Save(); status.Text = g.Name + " no longer loads a controller profile"; });
+        map.DropDownItems.Add("Open AntiMicroX to make or edit profiles", null, delegate { Program.Try(AntiMicro.OpenApp); });
+      }
+      foreach (ToolStripItem i in map.DropDownItems) { i.ForeColor = Color.White; i.BackColor = Theme.Panel; }
+    };
+    ((ToolStripDropDownMenu)map.DropDown).Renderer = new DarkMenu();
+    map.DropDown.BackColor = Theme.Panel;
+    m.Items.Add(map);
+    m.Items.Add("\u2139  Game info (IGDB)", null, delegate {
+      BeginInvoke((Action)(() => { if (GameInfoWindow.Open(this, g)) { SettingsWindow.NextPage = "Games"; OpenSettings(); } }));
+    });
     if (g.Store == "Steam")
       m.Items.Add("\uD83C\uDFC6  Achievements", null, delegate { BeginInvoke((Action)(() => AchievementsWindow.Open(this, g))); });
     if (g.Copies != null)
@@ -327,8 +683,10 @@ class MainForm : Form {
   }
 
   void Play(Game g) {
+    hoverWait.Stop(); HoverCard.HideNow();
     using (var a = new LaunchAnimation(g)) a.ShowDialog(this);
     if (EpicLaunch.CanTry(g)) { PlayEpic(g); return; }
+    if (PlayDirect(g)) return;
     try {
       var dir = File.Exists(g.Target) ? Path.GetDirectoryName(g.Target) : null;
       if (Program.Linux) {
@@ -483,6 +841,21 @@ class MainForm : Form {
   }
 
   // Starts an Epic game straight from its program file; falls back to the Epic launcher if that's not possible
+  // Starts the game's own program when Netbeast knows it (GOG games from Heroic, starred Steam games)
+  bool PlayDirect(Game g) {
+    if (Program.Linux || g.DirectExe == null || !File.Exists(g.DirectExe)) return false;
+    if (g.Store == "Steam" && !Settings.SteamDirect) return false;
+    try {
+      var p = new ProcessStartInfo(g.DirectExe, g.DirectArgs ?? "") { UseShellExecute = false,
+        WorkingDirectory = g.DirectDir != null && Directory.Exists(g.DirectDir) ? g.DirectDir : Path.GetDirectoryName(g.DirectExe) };
+      if (g.Store == "Steam") p.EnvironmentVariables["SteamAppId"] = g.AppId;   // lets a game that does look for Steam find its own entry
+      Process.Start(p);
+    } catch { return false; }                                                     // fall back to the launcher
+    status.Text = "Started " + g.Name + (g.Store == "Steam" ? " without Steam" : g.Target != null && g.Target.StartsWith("heroic://") ? " without a launcher" : "");
+    PlayTracker.Begin(g);
+    return true;
+  }
+
   void PlayEpic(Game g) {
     status.Text = "Starting " + g.Name + " without the Epic launcher\u2026";
     ThreadPool.QueueUserWorkItem(delegate {
@@ -499,7 +872,7 @@ class MainForm : Form {
         }
         try {
           Process.Start(new ProcessStartInfo(g.Target) { UseShellExecute = true });
-          status.Text = "Started " + g.Name + " with the Epic launcher" + (reason != null ? " \u2014 " + reason : "");
+          status.Text = "Started " + g.Name + (g.Target.StartsWith("heroic://") ? " through Heroic" : " with the Epic launcher") + (reason != null ? " \u2014 " + reason : "");
           PlayTracker.Begin(g);
           LauncherCloser.Watch(g);
         } catch (Exception x) { MessageBox.Show(this, x.Message, "Couldn't start " + g.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
@@ -529,6 +902,16 @@ class MainForm : Form {
 class GameGrid : FlowLayoutPanel {
   public GameGrid() {
     Dock = DockStyle.Fill; AutoScroll = true; Padding = new Padding(13, 4, 13, 10); DoubleBuffered = true;
+    Resize += delegate { FitRows(); };
+    ControlAdded += (o, e) => { var t = e.Control as GameTile; if (t != null && t.Row) t.Width = RowWidth; };
+  }
+  // list rows stretch across the whole width (leaving room for the scroll bar)
+  int RowWidth { get { return Math.Max(300, ClientSize.Width - Padding.Horizontal - 18 - (VerticalScroll.Visible ? 0 : SystemInformation.VerticalScrollBarWidth)); } }
+  public void FitRows() {
+    int w = RowWidth;
+    SuspendLayout();
+    foreach (Control c in Controls) { var t = c as GameTile; if (t != null && t.Row && t.Width != w) t.Width = w; }
+    ResumeLayout();
   }
   public void Repaint(Game g) {
     if (InvokeRequired) { BeginInvoke((Action)(() => Repaint(g))); return; }
@@ -541,7 +924,7 @@ class Logo : Control {
   string shown = "";
 
   public Logo() {
-    Size = new Size(192, 66); DoubleBuffered = true;
+    Size = new Size(186, 66); DoubleBuffered = true;
     clock.Tick += delegate { if (Now() != shown) Invalidate(); };
     clock.Start();
   }
@@ -583,5 +966,34 @@ class DarkMenu : ToolStripProfessionalRenderer {
     public override Color ImageMarginGradientMiddle { get { return Theme.Panel; } }
     public override Color ImageMarginGradientEnd { get { return Theme.Panel; } }
     public override Color SeparatorDark { get { return Theme.Line; } }
+  }
+}
+
+// "A new version is available" pop-up
+class UpdatePopup : Form {
+  UpdatePopup(string version) {
+    Text = "Netbeast update"; ClientSize = new Size(440, 196); FormBorderStyle = FormBorderStyle.FixedDialog;
+    StartPosition = FormStartPosition.CenterParent; MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false;
+    BackColor = Theme.Bg; ForeColor = Color.White; Font = Theme.Font(10);
+    Program.Try(() => Icon = Icon.ExtractAssociatedIcon(Updater.ExePath));
+    Native.BlackTitleBar(this);
+    Controls.Add(new Label { Text = "\u2B06", Location = new Point(24, 22), Size = new Size(44, 44), TextAlign = ContentAlignment.MiddleCenter,
+      BackColor = Color.FromArgb(46, 160, 90), Font = Theme.Font(18, FontStyle.Bold) });
+    Controls.Add(new Label { Text = "Netbeast " + version + " is available", UseMnemonic = false, Location = new Point(84, 22), AutoSize = true, Font = Theme.Font(14, FontStyle.Bold) });
+    Controls.Add(new Label { Text = "You have version " + Program.Version + ". Update now? It downloads in the background and Netbeast restarts on its own when it's done.",
+      UseMnemonic = false, Location = new Point(84, 56), Size = new Size(332, 60), ForeColor = Color.Gainsboro });
+    var now = Theme.FlatButton("Update now", 130, 38);
+    now.TextAlign = ContentAlignment.MiddleCenter; now.Padding = Padding.Empty; now.Font = Theme.Font(10, FontStyle.Bold);
+    now.BackColor = Color.FromArgb(46, 160, 90); now.FlatAppearance.MouseOverBackColor = Color.FromArgb(60, 190, 110);
+    now.Location = new Point(440 - 24 - 130 - 10 - 100, 134); now.DialogResult = DialogResult.OK;
+    var later = Theme.FlatButton("Later", 100, 38);
+    later.TextAlign = ContentAlignment.MiddleCenter; later.Padding = Padding.Empty; later.BackColor = Theme.PanelHi;
+    later.Location = new Point(440 - 24 - 100, 134); later.DialogResult = DialogResult.Cancel;
+    Controls.Add(now); Controls.Add(later);
+    AcceptButton = now; CancelButton = later;
+  }
+
+  public static bool Ask(IWin32Window owner, string version) {
+    using (var f = new UpdatePopup(version)) return f.ShowDialog(owner) == DialogResult.OK;
   }
 }

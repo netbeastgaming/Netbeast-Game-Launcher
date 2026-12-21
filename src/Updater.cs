@@ -30,8 +30,12 @@ static class Updater {
       if (r != null && r.StatusCode == HttpStatusCode.NotFound) return null; // no releases yet
       throw;
     }
+    return FromJson(json, Program.Version);
+  }
+
+  public static Release FromJson(string json, string myVersion) {
     var tag = Json.Text(json, "tag_name");
-    Version latest = Parse(tag), mine = Parse(Program.Version);
+    Version latest = Parse(tag), mine = Parse(myVersion);
     if (latest == null || mine == null || latest <= mine) return null;
     foreach (Match m in Regex.Matches(json, "\"browser_download_url\"\\s*:\\s*\"([^\"]+)\""))
       if (m.Groups[1].Value.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))

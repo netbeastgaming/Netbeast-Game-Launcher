@@ -9,138 +9,237 @@ using System.Windows.Forms;
 class Intro : Form {
   readonly Stopwatch clock = Stopwatch.StartNew();
   System.Media.SoundPlayer music;
+  SongPlayer song;
   readonly Timer timer = new Timer { Interval = 16 };
   public const float Length = 7f;
+  bool finished;
 
   public Intro() {
     FormBorderStyle = FormBorderStyle.None; ClientSize = new Size(800, 450);
     StartPosition = FormStartPosition.Manual; DoubleBuffered = true; KeyPreview = true; ShowInTaskbar = false;
     Program.Try(() => Location = Displays.CenterFor(Size));
     BackColor = Color.Black;
-    Click += delegate { Close(); };
-    KeyDown += delegate { Close(); };
-    timer.Tick += delegate { if (clock.Elapsed.TotalSeconds > Length) Close(); else Invalidate(); };
-    if (Settings.IntroMusic) Program.Try(() => {
-      music = new System.Media.SoundPlayer(new System.IO.MemoryStream(IntroMusic.Wav(Length)));
-      music.Load();
+    timer.Tick += delegate { if (clock.Elapsed.TotalSeconds > Length) { finished = true; Close(); } else Invalidate(); };
+    // the intro always plays to the end: Alt+F4 doesn't cut it short (Windows shutting down still closes it)
+    FormClosing += (o, e) => { if (!finished && e.CloseReason == CloseReason.UserClosing) e.Cancel = true; };
+    // the person's own song: chosen in Settings, or a file called intro.mp3 / intro.wav / intro.wma next to Netbeast.exe
+    string songFile = Settings.IntroSong != "" && System.IO.File.Exists(Settings.IntroSong) ? Settings.IntroSong : null;
+    if (songFile == null) Program.Try(() => {
+      var dir = System.IO.Path.GetDirectoryName(Updater.ExePath);
+      foreach (var name in new[] { "intro.mp3", "intro.wav", "intro.wma" })
+        if (songFile == null && System.IO.File.Exists(System.IO.Path.Combine(dir, name))) songFile = System.IO.Path.Combine(dir, name);
+    });
+    bool ownSong = Settings.IntroMusic && songFile != null;
+    if (ownSong && !Program.Linux) Program.Try(() => song = SongPlayer.Open(songFile));
+    else if (ownSong && songFile.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)) Program.Try(() => { music = new System.Media.SoundPlayer(songFile); music.Load(); });
+    // Netbeast's own track runs longer than the movie, so it can keep playing while the main window loads
+    if (Settings.IntroMusic && song == null && music == null) Program.Try(() => {
+      var wav = IntroMusic.Wav(IntroAudio.MaxSeconds);
+      if (!Program.Linux) Program.Try(() => {          // through the media service, so it can fade out smoothly
+        var tmp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "netbeast-intro.wav");
+        System.IO.File.WriteAllBytes(tmp, wav);
+        song = SongPlayer.Open(tmp);
+      });
+      if (song == null) { music = new System.Media.SoundPlayer(new System.IO.MemoryStream(wav)); music.Load(); }
     });
     Shown += delegate {
-      Program.Try(() => { if (music != null) music.Play(); });
+      Program.Try(() => { if (song != null) song.Play(); else if (music != null) music.Play(); });
       clock.Restart();          // keep the pictures in step with the music
       timer.Start();
     };
     FormClosed += delegate {
       timer.Dispose();
+      if (finished) { IntroAudio.Hold(music, song); return; }      // keep playing until the main window has loaded
       Program.Try(() => { if (music != null) { music.Stop(); music.Dispose(); } });
+      Program.Try(() => { if (song != null) song.Close(); });
     };
   }
 
   protected override void OnPaint(PaintEventArgs e) {
-    try { Scene(e.Graphics, (float)clock.Elapsed.TotalSeconds); } catch { }
+    float t = (float)clock.Elapsed.TotalSeconds;
+    try { Scene(e.Graphics, t); } catch { }
+    try { Progress(e.Graphics, t); } catch { }
+  }
+
+  // Loading bar along the bottom: how far through the intro Netbeast is, until the main window opens
+  public static void Progress(Graphics g, float t) {
+    g.ResetTransform();
+    g.SmoothingMode = SmoothingMode.AntiAlias;
+    float p = Math.Max(0, Math.Min(1, t / Length));
+    float fade = Math.Min(1, t / 0.4f);
+    var track = new RectangleF(150, 422, 500, 6);
+    using (var shape = Theme.Round(track, 3)) using (var b = new SolidBrush(Color.FromArgb((int)(70 * fade), 255, 255, 255))) g.FillPath(b, shape);
+    if (p > 0.005f) {
+      var fill = new RectangleF(track.X, track.Y, Math.Max(6, track.Width * p), track.Height);
+      using (var shape = Theme.Round(fill, 3))
+      using (var b = new LinearGradientBrush(new RectangleF(track.X - 1, track.Y, track.Width + 2, track.Height), Molten, Gold, 0f)) g.FillPath(b, shape);
+      // a soft glow at the leading edge
+      using (var glow = new SolidBrush(Color.FromArgb((int)(120 * fade), Gold))) g.FillEllipse(glow, fill.Right - 7, track.Y - 4, 14, 14);
+    }
+    using (var font = new Font("Segoe UI", 8.5f, FontStyle.Bold))
+    using (var dim = new SolidBrush(Color.FromArgb((int)(200 * fade), 205, 210, 230))) {
+      string stage = p < 0.3f ? "Starting up" : p < 0.6f ? "Loading your library" : p < 0.95f ? "Almost ready" : "Ready";
+      g.DrawString(stage + "\u2026", font, dim, track.X, track.Y - 20);
+      using (var right = new StringFormat { Alignment = StringAlignment.Far })
+        g.DrawString((int)Math.Round(p * 100) + "%", font, dim, new RectangleF(track.X, track.Y - 20, track.Width, 18), right);
+    }
   }
 
   // ---- fixed random layouts, made once ----
-  static float[] starAngle, starStart, starSpeed, sparkAngle, sparkSpeed, sparkSize, emberX, emberSpeed, emberPhase;
+  static float[] sparkAngle, sparkSpeed, sparkSize, emberX, emberSpeed, emberPhase, inAngle, inStart, inDist;
   static FontFamily titleFont;
   const float Cx = 400, Cy = 220, Hit = 3.0f; // centre of the screen, moment of impact
+  // the eight armour plates lock in on these beats (the music's anvil strikes land on the same times)
+  public static readonly float[] PlateTimes = { 1.55f, 1.75f, 1.95f, 2.15f, 2.35f, 2.5f, 2.65f, 2.8f };
 
   static void Setup() {
     var r = new Random(42);
-    starAngle = new float[220]; starStart = new float[220]; starSpeed = new float[220];
-    for (int i = 0; i < 220; i++) { starAngle[i] = (float)(r.NextDouble() * Math.PI * 2); starStart[i] = (float)r.NextDouble(); starSpeed[i] = 0.6f + (float)r.NextDouble(); }
-    sparkAngle = new float[110]; sparkSpeed = new float[110]; sparkSize = new float[110];
-    for (int i = 0; i < 110; i++) { sparkAngle[i] = (float)(r.NextDouble() * Math.PI * 2); sparkSpeed[i] = 160 + (float)r.NextDouble() * 520; sparkSize[i] = 1.5f + (float)r.NextDouble() * 3; }
-    emberX = new float[60]; emberSpeed = new float[60]; emberPhase = new float[60];
-    for (int i = 0; i < 60; i++) { emberX[i] = (float)r.NextDouble() * 800; emberSpeed[i] = 25 + (float)r.NextDouble() * 70; emberPhase[i] = (float)r.NextDouble() * 10; }
+    sparkAngle = new float[130]; sparkSpeed = new float[130]; sparkSize = new float[130];
+    for (int i = 0; i < 130; i++) { sparkAngle[i] = (float)(r.NextDouble() * Math.PI * 2); sparkSpeed[i] = 160 + (float)r.NextDouble() * 560; sparkSize[i] = 1.2f + (float)r.NextDouble() * 3; }
+    emberX = new float[70]; emberSpeed = new float[70]; emberPhase = new float[70];
+    for (int i = 0; i < 70; i++) { emberX[i] = (float)r.NextDouble() * 800; emberSpeed[i] = 25 + (float)r.NextDouble() * 80; emberPhase[i] = (float)r.NextDouble() * 10; }
+    inAngle = new float[160]; inStart = new float[160]; inDist = new float[160];
+    for (int i = 0; i < 160; i++) { inAngle[i] = (float)(r.NextDouble() * Math.PI * 2); inStart[i] = 1.0f + (float)r.NextDouble() * 1.8f; inDist[i] = 260 + (float)r.NextDouble() * 260; }
     try { titleFont = new FontFamily("Arial Black"); } catch { titleFont = new FontFamily("Arial"); }
   }
 
   static float Clamp(float x) { return Math.Max(0, Math.Min(1, x)); }
   static float EaseOut(float x) { x = Clamp(x); return 1 - (float)Math.Pow(1 - x, 3); }
+  static float EaseIn(float x) { x = Clamp(x); return x * x * x; }
   static float Back(float x) { x = Clamp(x); const float c = 2.2f; return 1 + (c + 1) * (float)Math.Pow(x - 1, 3) + c * (float)Math.Pow(x - 1, 2); }
   static Color A(int a, Color c) { return Color.FromArgb(Math.Max(0, Math.Min(255, a)), c); }
 
-  static readonly Color Purple = Color.FromArgb(140, 80, 255), Cyan = Color.FromArgb(0, 220, 255), Hot = Color.FromArgb(255, 60, 170), Gold = Color.FromArgb(255, 196, 40);
+  static readonly Color Purple = Color.FromArgb(140, 80, 255), Cyan = Color.FromArgb(0, 220, 255), Gold = Color.FromArgb(255, 196, 40),
+    Molten = Color.FromArgb(255, 110, 20), Steel = Color.FromArgb(150, 160, 180), HotWhite = Color.FromArgb(255, 240, 210);
 
+  // "The forge": a power core ignites, molten sparks rush in, armour plates slam around it, and NETBEAST is struck from steel
   public static void Scene(Graphics g, float t) {
-    if (starAngle == null) Setup();
+    if (sparkAngle == null) Setup();
     g.SmoothingMode = SmoothingMode.AntiAlias;
-    g.Clear(Color.Black);
+    g.Clear(Color.FromArgb(6, 7, 10));
 
-    // camera shake: builds during the warp, kicks hard on impact
-    float shake = t > 1.6f && t < Hit ? (t - 1.6f) / (Hit - 1.6f) * 5 : t >= Hit && t < Hit + 0.7f ? (Hit + 0.7f - t) / 0.7f * 16 : 0;
+    // camera shake: a knock on each plate, a big kick on impact
+    float shake = 0;
+    foreach (var pt in PlateTimes) if (t >= pt && t < pt + 0.12f) shake = Math.Max(shake, 4 * (1 - (t - pt) / 0.12f));
+    if (t >= Hit && t < Hit + 0.7f) shake = Math.Max(shake, (Hit + 0.7f - t) / 0.7f * 16);
     var jolt = new Random((int)(t * 60));
     g.TranslateTransform((float)(jolt.NextDouble() * 2 - 1) * shake, (float)(jolt.NextDouble() * 2 - 1) * shake);
 
-    // background glow that blooms after impact
-    float bloom = t < Hit ? 0.25f * Clamp((t - 1.2f) / 1.8f) : 1 - 0.5f * Clamp((t - Hit) / 2);
+    // furnace glow behind everything
+    float heat = t < Hit ? 0.15f + 0.6f * EaseIn((t - 0.4f) / (Hit - 0.4f)) : 1 - 0.45f * Clamp((t - Hit) / 2);
     using (var path = new GraphicsPath()) {
-      path.AddEllipse(Cx - 520, Cy - 340, 1040, 680);
-      using (var glow = new PathGradientBrush(path) { CenterColor = A((int)(150 * bloom), Color.FromArgb(70, 25, 140)), SurroundColors = new[] { Color.FromArgb(0, 0, 0, 0) } })
+      path.AddEllipse(Cx - 520, Cy - 330, 1040, 660);
+      using (var glow = new PathGradientBrush(path) { CenterColor = A((int)(160 * heat), Color.FromArgb(150, 50, 10)), SurroundColors = new[] { Color.FromArgb(0, 0, 0, 0) } })
         g.FillPath(glow, path);
     }
 
-    Eyes(g, t);
-    Warp(g, t);
+    Grid(g, t);
+    Core(g, t);
+    Inflow(g, t);
+    Plates(g, t);
     Impact(g, t);
     Embers(g, t);
     if (t >= Hit) Title(g, t);
     if (t > 4.3f) Tagline(g, t);
 
     g.ResetTransform();
-    // white flash on impact
-    if (t >= Hit && t < Hit + 0.4f) using (var b = new SolidBrush(A((int)(255 * (1 - (t - Hit) / 0.4f)), Color.White))) g.FillRectangle(b, 0, 0, 800, 450);
-    // letterbox bars and fade to black
+    // white-hot flash on impact
+    if (t >= Hit && t < Hit + 0.4f) using (var b = new SolidBrush(A((int)(255 * (1 - (t - Hit) / 0.4f)), HotWhite))) g.FillRectangle(b, 0, 0, 800, 450);
+    // letterbox bars and fades
     using (var bars = new SolidBrush(Color.Black)) { g.FillRectangle(bars, 0, 0, 800, 28); g.FillRectangle(bars, 0, 422, 800, 28); }
     float dark = Math.Max(Clamp(1 - t / 0.3f), Clamp((t - (Length - 0.6f)) / 0.6f));
     if (dark > 0) using (var b = new SolidBrush(A((int)(255 * dark), Color.Black))) g.FillRectangle(b, 0, 0, 800, 450);
   }
 
-  // Two glowing beast eyes open in the dark, blink once, then narrow as the warp starts
-  static void Eyes(Graphics g, float t) {
-    if (t < 0.25f || t > 2.4f) return;
-    float open = EaseOut((t - 0.25f) / 0.35f);
-    if (t > 0.95f && t < 1.15f) open = 1 - (float)Math.Sin((t - 0.95f) / 0.2f * Math.PI); // blink
-    if (t > 1.6f) open *= 1 - 0.6f * Clamp((t - 1.6f) / 0.5f);                           // narrow
-    float fade = 1 - Clamp((t - 2.0f) / 0.4f);
-    foreach (var side in new[] { -1, 1 }) {
-      float ex = Cx + side * 78, ey = Cy - 4, w = 58, h = 26 * open;
-      for (int i = 4; i >= 1; i--)
-        using (var halo = new SolidBrush(A((int)(26 * fade), Color.FromArgb(255, 90, 30)))) g.FillEllipse(halo, ex - w / 2 - i * 9, ey - h / 2 - i * 7, w + i * 18, h + i * 14);
-      if (h < 1) continue;
-      var eye = new RectangleF(ex - w / 2, ey - h / 2, w, h);
-      using (var path = new GraphicsPath()) {
-        path.AddArc(eye.X, eye.Y, eye.Width, eye.Height * 2, 180, 180);
-        path.AddArc(eye.X, eye.Y - eye.Height, eye.Width, eye.Height * 2, 0, 180);
-        using (var iris = new LinearGradientBrush(eye, A((int)(255 * fade), Color.FromArgb(255, 220, 80)), A((int)(255 * fade), Color.FromArgb(255, 70, 20)), 90f)) g.FillPath(iris, path);
+  static PointF[] Hexagon(float cx, float cy, float r, float turn) {
+    var pts = new PointF[6];
+    for (int i = 0; i < 6; i++) { double a = turn + i * Math.PI / 3; pts[i] = new PointF(cx + (float)Math.Cos(a) * r, cy + (float)Math.Sin(a) * r); }
+    return pts;
+  }
+
+  // A faint hexagon grid that fades in, then pulses away from the centre on impact
+  static void Grid(Graphics g, float t) {
+    float a = t < Hit ? Clamp((t - 0.2f) / 1.2f) * 0.5f : Math.Max(0.12f, 0.5f - (t - Hit) * 0.3f);
+    if (a <= 0) return;
+    float size = 34, w = size * 1.732f;
+    for (int row = -1; row < 16; row++)
+      for (int col = -1; col < 14; col++) {
+        float x = col * w + (row % 2 == 0 ? 0 : w / 2), y = row * size * 1.5f;
+        float d = (float)Math.Sqrt((x - Cx) * (x - Cx) + (y - Cy) * (y - Cy));
+        float wave = t >= Hit ? Math.Max(0, 1 - Math.Abs(d - (t - Hit) * 700) / 60) : 0;   // impact ring travelling outwards
+        int alpha = (int)(255 * a * (0.25f + 0.75f * Math.Max(0, 1 - d / 520)) * 0.35f + 200 * wave);
+        using (var pen = new Pen(A(alpha, wave > 0.05f ? Molten : Steel), 1))
+          g.DrawPolygon(pen, Hexagon(x, y, size, (float)Math.PI / 6));
       }
-      using (var pupil = new SolidBrush(A((int)(255 * fade), Color.Black))) g.FillEllipse(pupil, ex - 4, ey - h / 2 + 1, 8, Math.Max(1, h - 2));
+  }
+
+  // The power core: six segments light up one by one, rings turn around it, and it heats to white
+  static void Core(Graphics g, float t) {
+    if (t < 0.3f || t > Hit + 0.15f) return;
+    float lit = Clamp((t - 0.4f) / 1.0f) * 6;        // segments lit
+    float hot = EaseIn((t - 1.4f) / (Hit - 1.4f));    // orange to white-hot
+    var col = Color.FromArgb(255, (int)(110 + 140 * hot), (int)(20 + 200 * hot));
+    float r = 46;
+    // turning HUD rings
+    for (int i = 0; i < 3; i++) {
+      float rr = r + 26 + i * 18, spin = t * (i % 2 == 0 ? 70 : -50) + i * 40;
+      using (var pen = new Pen(A((int)(150 * Clamp((t - 0.3f) / 0.5f)), i == 1 ? Steel : col), i == 0 ? 3 : 1.5f))
+        for (int k = 0; k < 3; k++) g.DrawArc(pen, Cx - rr, Cy - rr, rr * 2, rr * 2, spin + k * 120, 70);
     }
-    // two heartbeat pulses
-    foreach (var beat in new[] { 0.35f, 0.7f, 1.35f, 1.7f }) {
-      float p = (t - beat) / 0.6f;
+    // segments
+    var outer = Hexagon(Cx, Cy, r, -(float)Math.PI / 2);
+    var inner = Hexagon(Cx, Cy, r * 0.55f, -(float)Math.PI / 2);
+    for (int i = 0; i < 6; i++) {
+      float on = Clamp(lit - i);
+      var seg = new[] { outer[i], outer[(i + 1) % 6], inner[(i + 1) % 6], inner[i] };
+      using (var b = new SolidBrush(on > 0 ? A((int)(80 + 175 * on), col) : Color.FromArgb(40, 44, 54))) g.FillPolygon(b, seg);
+      using (var pen = new Pen(Color.FromArgb(20, 22, 28), 3)) g.DrawPolygon(pen, seg);
+    }
+    // the centre glows hotter as the forge fills
+    float glow = 8 + 30 * hot;
+    using (var b = new SolidBrush(A((int)(120 + 135 * hot), HotWhite))) g.FillEllipse(b, Cx - glow / 2, Cy - glow / 2, glow, glow);
+    for (int i = 1; i <= 3; i++) using (var b = new SolidBrush(A((int)(40 * Clamp(lit / 6) + 30 * hot), Molten))) g.FillEllipse(b, Cx - r - i * 16, Cy - r - i * 16, (r + i * 16) * 2, (r + i * 16) * 2);
+  }
+
+  // Molten sparks streaming in towards the core, faster as the impact nears
+  static void Inflow(Graphics g, float t) {
+    if (t < 1.0f || t > Hit) return;
+    for (int i = 0; i < inAngle.Length; i++) {
+      float p = (t - inStart[i]) / 0.55f;
       if (p < 0 || p > 1) continue;
-      using (var pen = new Pen(A((int)(110 * (1 - p) * fade), Color.FromArgb(255, 90, 40)), 2)) { float r = 40 + p * 260; g.DrawEllipse(pen, Cx - r, Cy - r * 0.6f, r * 2, r * 1.2f); }
+      float d = inDist[i] * (1 - EaseIn(p)), tail = 18 + 40 * p;
+      float cos = (float)Math.Cos(inAngle[i]), sin = (float)Math.Sin(inAngle[i]) * 0.7f;
+      using (var pen = new Pen(A((int)(230 * Math.Min(1, p * 3)), i % 3 == 0 ? HotWhite : i % 3 == 1 ? Gold : Molten), 1.5f + p * 1.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+        g.DrawLine(pen, Cx + cos * d, Cy + sin * d, Cx + cos * (d + tail), Cy + sin * (d + tail));
     }
   }
 
-  // Hyperspace streaks that speed up into the impact, then drift slowly
-  static void Warp(Graphics g, float t) {
-    if (t < 1.3f) return;
-    float speed = t < Hit ? 0.15f + 2.6f * (float)Math.Pow(Clamp((t - 1.3f) / (Hit - 1.3f)), 2) : 0.12f;
-    float travel = t < Hit ? 0.15f * (t - 1.3f) + 0.87f * (float)Math.Pow(Clamp((t - 1.3f) / (Hit - 1.3f)), 3) : 1.02f + (t - Hit) * 0.12f;
-    float alpha = t < 1.6f ? Clamp((t - 1.3f) / 0.3f) : t < Hit ? 1 : 0.35f;
-    for (int i = 0; i < starAngle.Length; i++) {
-      float d = (starStart[i] + travel * starSpeed[i] * 1.6f) % 1f;
-      float r = 14 + d * d * 560, len = r * 0.06f + r * 0.5f * speed * d;
-      float cos = (float)Math.Cos(starAngle[i]), sin = (float)Math.Sin(starAngle[i]);
-      var col = i % 3 == 0 ? Color.White : i % 3 == 1 ? Cyan : Purple;
-      using (var pen = new Pen(A((int)(255 * alpha * Math.Min(1, d * 2.2f)), col), 1 + d * 2.2f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-        g.DrawLine(pen, Cx + cos * r, Cy + sin * r * 0.75f, Cx + cos * (r + len), Cy + sin * (r + len) * 0.75f);
+  // Eight steel plates fly in from the edges and lock around the core, each with a spark flash
+  static void Plates(Graphics g, float t) {
+    if (t < 1.25f || t > Hit + 0.05f) return;
+    for (int i = 0; i < PlateTimes.Length; i++) {
+      float lockAt = PlateTimes[i], p = (t - (lockAt - 0.3f)) / 0.3f;
+      if (p < 0) continue;
+      double a = i * Math.PI / 4 - Math.PI / 2;
+      float fly = (1 - EaseIn(Clamp(p))) * 420;
+      float r0 = 112 + fly, r1 = 150 + fly, half = 0.33f;
+      var plate = new[] {
+        new PointF(Cx + (float)Math.Cos(a - half) * r0, Cy + (float)Math.Sin(a - half) * r0),
+        new PointF(Cx + (float)Math.Cos(a - half * 0.8) * r1, Cy + (float)Math.Sin(a - half * 0.8) * r1),
+        new PointF(Cx + (float)Math.Cos(a + half * 0.8) * r1, Cy + (float)Math.Sin(a + half * 0.8) * r1),
+        new PointF(Cx + (float)Math.Cos(a + half) * r0, Cy + (float)Math.Sin(a + half) * r0) };
+      using (var b = new LinearGradientBrush(new RectangleF(Cx - r1, Cy - r1, r1 * 2, r1 * 2), Color.FromArgb(205, 212, 225), Color.FromArgb(70, 76, 92), (float)(a * 180 / Math.PI))) g.FillPolygon(b, plate);
+      using (var pen = new Pen(Color.FromArgb(230, 240, 250), 1.2f)) g.DrawPolygon(pen, plate);
+      float since = t - lockAt;
+      if (since >= 0 && since < 0.18f) {   // spark flash where it locks
+        float x = Cx + (float)Math.Cos(a) * 112, y = Cy + (float)Math.Sin(a) * 112, k = 1 - since / 0.18f;
+        using (var b = new SolidBrush(A((int)(120 * k), Gold))) g.FillEllipse(b, x - 14 * k, y - 14 * k, 28 * k, 28 * k);
+        using (var b = new SolidBrush(A((int)(255 * k), HotWhite))) g.FillEllipse(b, x - 5 * k, y - 5 * k, 10 * k, 10 * k);
+      }
     }
   }
 
-  // Shockwave rings and a burst of sparks on impact
+  // Shockwave rings and a burst of molten sparks on impact
   static void Impact(Graphics g, float t) {
     float p = t - Hit;
     if (p < 0) return;
@@ -148,14 +247,14 @@ class Intro : Form {
       float q = (p - i * 0.12f) / 0.9f;
       if (q < 0 || q > 1) continue;
       float r = 20 + EaseOut(q) * 620;
-      using (var pen = new Pen(A((int)(230 * (1 - q)), i == 1 ? Cyan : i == 2 ? Hot : Color.White), 6 * (1 - q) + 1)) g.DrawEllipse(pen, Cx - r, Cy - r * 0.42f, r * 2, r * 0.84f);
+      using (var pen = new Pen(A((int)(230 * (1 - q)), i == 1 ? Molten : i == 2 ? Steel : HotWhite), 6 * (1 - q) + 1)) g.DrawEllipse(pen, Cx - r, Cy - r * 0.42f, r * 2, r * 0.84f);
     }
     if (p > 1.8f) return;
     for (int i = 0; i < sparkAngle.Length; i++) {
-      float dist = sparkSpeed[i] * p * (1 - p * 0.3f), drop = 140 * p * p;
+      float dist = sparkSpeed[i] * p * (1 - p * 0.3f), drop = 160 * p * p;
       float x = Cx + (float)Math.Cos(sparkAngle[i]) * dist, y = Cy + (float)Math.Sin(sparkAngle[i]) * dist * 0.6f + drop;
       float fade = 1 - p / 1.8f;
-      var col = i % 4 == 0 ? Gold : i % 4 == 1 ? Cyan : i % 4 == 2 ? Hot : Color.White;
+      var col = i % 4 == 0 ? Gold : i % 4 == 1 ? Molten : i % 4 == 2 ? HotWhite : Color.FromArgb(255, 70, 30);
       using (var b = new SolidBrush(A((int)(255 * fade), col))) g.FillEllipse(b, x - sparkSize[i], y - sparkSize[i], sparkSize[i] * 2, sparkSize[i] * 2);
     }
   }
@@ -168,11 +267,11 @@ class Intro : Form {
       float y = 450 - ((t - Hit) * emberSpeed[i] + emberPhase[i] * 40) % 460;
       float x = emberX[i] + (float)Math.Sin(t * 1.5f + emberPhase[i]) * 12;
       float s = 1.5f + (i % 3);
-      using (var b = new SolidBrush(A((int)(170 * a * (y / 450f)), i % 2 == 0 ? Color.FromArgb(255, 120, 40) : Purple))) g.FillEllipse(b, x, y, s, s);
+      using (var b = new SolidBrush(A((int)(190 * a * (y / 450f)), i % 3 == 0 ? Gold : Molten))) g.FillEllipse(b, x, y, s, s);
     }
   }
 
-  // NETBEAST slams in, with glow, colour split, lightning and a shine sweep
+  // NETBEAST is struck from steel: slams in, glows molten at the edges, cools to chrome, and a shine sweeps across
   static void Title(Graphics g, float t) {
     float p = t - Hit;
     float scale = 3.4f - 2.4f * Back(p / 0.5f);
@@ -182,65 +281,52 @@ class Intro : Form {
       using (var m = new Matrix()) { m.Translate(Cx, Cy); m.Scale(scale, scale); m.Translate(-Cx, -Cy); path.Transform(m); }
       var bounds = path.GetBounds();
       float alpha = Clamp(p / 0.12f);
+      float cool = Clamp((p - 0.2f) / 1.4f);           // 0 = glowing hot, 1 = cooled steel
 
-      // colour split right after impact
-      float split = 14 * (1 - Clamp(p / 0.7f)) + (((int)(t * 14)) % 11 == 0 ? 6 : 0);
-      if (split > 0.5f)
-        foreach (var off in new[] { -split, split })
-          using (var m = new Matrix()) using (var copy = (GraphicsPath)path.Clone()) {
-            m.Translate(off, off * 0.2f); copy.Transform(m);
-            using (var b = new SolidBrush(A((int)(170 * alpha), off < 0 ? Cyan : Hot))) g.FillPath(b, copy);
-          }
+      // heat glow around the letters, fading as the metal cools
+      foreach (var w in new[] { 28f, 16f, 7f })
+        using (var pen = new Pen(A((int)((w > 20 ? 40 : w > 10 ? 70 : 130) * alpha * (1 - 0.6f * cool)), Molten), w) { LineJoin = LineJoin.Round }) g.DrawPath(pen, path);
 
-      // outer glow
-      foreach (var w in new[] { 26f, 14f, 6f })
-        using (var pen = new Pen(A((int)((w > 20 ? 30 : w > 10 ? 55 : 110) * alpha), Purple), w) { LineJoin = LineJoin.Round }) g.DrawPath(pen, path);
-
-      // metallic fill
-      using (var fill = new LinearGradientBrush(new RectangleF(bounds.X, bounds.Y - 1, bounds.Width, bounds.Height + 2), Color.White, Purple, 90f)) {
+      // steel fill: white-hot at first, cooling to brushed chrome
+      var top = Blend(HotWhite, Color.FromArgb(245, 248, 255), cool);
+      var mid = Blend(Color.FromArgb(255, 170, 60), Color.FromArgb(170, 180, 200), cool);
+      var low = Blend(Color.FromArgb(220, 70, 10), Color.FromArgb(70, 78, 98), cool);
+      using (var fill = new LinearGradientBrush(new RectangleF(bounds.X, bounds.Y - 1, bounds.Width, bounds.Height + 2), top, low, 90f)) {
         fill.InterpolationColors = new ColorBlend {
-          Colors = new[] { A((int)(255 * alpha), Color.White), A((int)(255 * alpha), Color.FromArgb(225, 215, 255)), A((int)(255 * alpha), Color.FromArgb(150, 110, 255)), A((int)(255 * alpha), Color.FromArgb(90, 50, 220)) },
-          Positions = new[] { 0f, 0.45f, 0.55f, 1f } };
+          Colors = new[] { A((int)(255 * alpha), top), A((int)(255 * alpha), mid), A((int)(255 * alpha), low), A((int)(255 * alpha), mid) },
+          Positions = new[] { 0f, 0.48f, 0.52f, 1f } };
         g.FillPath(fill, path);
       }
-      using (var edge = new Pen(A((int)(255 * alpha), Cyan), 2) { LineJoin = LineJoin.Round }) g.DrawPath(edge, path);
+      using (var edge = new Pen(A((int)(255 * alpha), Blend(Gold, Molten, cool)), 2) { LineJoin = LineJoin.Round }) g.DrawPath(edge, path);
 
       // shine sweeping across the letters
-      float sweep = (t - 3.9f) / 0.7f;
+      float sweep = (t - 4.0f) / 0.7f;
       if (sweep > 0 && sweep < 1) {
         var old = g.Clip; g.SetClip(path, CombineMode.Intersect);
         float x = bounds.X - 120 + sweep * (bounds.Width + 240);
         using (var band = new GraphicsPath()) {
           band.AddPolygon(new[] { new PointF(x, bounds.Y - 10), new PointF(x + 50, bounds.Y - 10), new PointF(x + 10, bounds.Bottom + 10), new PointF(x - 40, bounds.Bottom + 10) });
-          using (var b = new SolidBrush(Color.FromArgb(190, 255, 255, 255))) g.FillPath(b, band);
+          using (var b = new SolidBrush(Color.FromArgb(200, 255, 255, 255))) g.FillPath(b, band);
         }
         g.Clip = old;
       }
 
-      // lightning crackling off the letters
-      if (p > 0.15f && t < 5.6f) Lightning(g, t, bounds);
+      // molten drips falling from the bottom of the letters while they're still hot
+      if (p > 0.2f && p < 2.6f) {
+        var r = new Random(7);
+        for (int i = 0; i < 9; i++) {
+          float x = bounds.X + 20 + (float)r.NextDouble() * (bounds.Width - 40), start = 0.2f + (float)r.NextDouble() * 1.2f, q = p - start;
+          if (q < 0 || q > 1.1f) continue;
+          float y = bounds.Bottom - 6 + 180 * q * q;
+          using (var b = new SolidBrush(A((int)(230 * (1 - q / 1.1f)), i % 2 == 0 ? Gold : Molten))) g.FillEllipse(b, x - 2.5f, y, 5, 8);
+        }
+      }
     }
   }
 
-  static void Lightning(Graphics g, float t, RectangleF box) {
-    int frame = (int)(t * 9);
-    var r = new Random(frame * 7919);
-    if (r.NextDouble() < 0.35) return; // flicker
-    int bolts = 1 + r.Next(2);
-    for (int b = 0; b < bolts; b++) {
-      bool left = r.Next(2) == 0;
-      var start = new PointF(left ? box.Left + 10 : box.Right - 10, box.Top + (float)r.NextDouble() * box.Height);
-      float dir = left ? -1 : 1;
-      var pts = new List<PointF> { start };
-      var cur = start;
-      for (int i = 0; i < 8; i++) {
-        cur = new PointF(cur.X + dir * (12 + (float)r.NextDouble() * 22), cur.Y + ((float)r.NextDouble() * 2 - 1) * 26);
-        pts.Add(cur);
-      }
-      var arr = pts.ToArray();
-      using (var glow = new Pen(A(90, Cyan), 7) { LineJoin = LineJoin.Round }) g.DrawLines(glow, arr);
-      using (var core = new Pen(Color.White, 1.8f) { LineJoin = LineJoin.Round }) g.DrawLines(core, arr);
-    }
+  static Color Blend(Color a, Color b, float k) {
+    k = Clamp(k);
+    return Color.FromArgb((int)(a.R + (b.R - a.R) * k), (int)(a.G + (b.G - a.G) * k), (int)(a.B + (b.B - a.B) * k));
   }
 
   // Tagline typed out letter by letter with a blinking cursor
@@ -253,10 +339,9 @@ class Intro : Form {
       using (var b = new SolidBrush(Gold)) g.DrawString(text.Substring(0, n), f, b, x, y);
       if (((int)(t * 3)) % 2 == 0 || n < text.Length) {
         float w = g.MeasureString(text.Substring(0, n) + ".", f).Width - g.MeasureString(".", f).Width;
-        using (var b = new SolidBrush(Cyan)) g.FillRectangle(b, x + w + 4, y + 4, 10, 18);
+        using (var b = new SolidBrush(Molten)) g.FillRectangle(b, x + w + 4, y + 4, 10, 18);
       }
-      // thin underline that grows with the text
-      using (var pen = new Pen(A(160, Purple), 2)) g.DrawLine(pen, Cx - full.Width / 2 * n / text.Length, y + 30, Cx + full.Width / 2 * n / text.Length, y + 30);
+      using (var pen = new Pen(A(170, Molten), 2)) g.DrawLine(pen, Cx - full.Width / 2 * n / text.Length, y + 30, Cx + full.Width / 2 * n / text.Length, y + 30);
     }
   }
 }
@@ -315,4 +400,78 @@ class LaunchAnimation : Form {
     var fillBar = new RectangleF(60, 476, Math.Max(8, 300 * Math.Min(1, t / (Length - 0.3f))), 8);
     using (var p = Theme.Round(fillBar, 4)) using (var b = new LinearGradientBrush(track, Theme.Accent, Theme.Cyan, 0f)) g.FillPath(b, p);
   }
+}
+
+// Plays a music file the person chose (MP3, WAV or WMA) with Windows' own media player service
+class SongPlayer {
+  [System.Runtime.InteropServices.DllImport("winmm.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+  static extern int mciSendString(string command, System.Text.StringBuilder result, int length, IntPtr callback);
+  const string Alias = "netbeastintro";
+
+  public static SongPlayer Open(string file) {
+    mciSendString("close " + Alias, null, 0, IntPtr.Zero);
+    if (mciSendString("open \"" + file + "\" type mpegvideo alias " + Alias, null, 0, IntPtr.Zero) != 0) return null;
+    return new SongPlayer();
+  }
+  public void Play() { mciSendString("play " + Alias + " from 0", null, 0, IntPtr.Zero); }
+  public bool IsPlaying {
+    get {
+      var sb = new System.Text.StringBuilder(64);
+      return mciSendString("status " + Alias + " mode", sb, sb.Capacity, IntPtr.Zero) == 0 && sb.ToString().Trim().Equals("playing", StringComparison.OrdinalIgnoreCase);
+    }
+  }
+  public void Volume(int level) { mciSendString("setaudio " + Alias + " volume to " + Math.Max(0, Math.Min(1000, level)), null, 0, IntPtr.Zero); }
+  public void Close() { mciSendString("stop " + Alias, null, 0, IntPtr.Zero); mciSendString("close " + Alias, null, 0, IntPtr.Zero); }
+}
+
+// Keeps the intro music going after the movie ends, in the main window, until the song ends or you press the music button.
+// Windows' media service only answers the thread that opened the song, so everything here runs on the window thread (UI timers).
+static class IntroAudio {
+  public const double MaxSeconds = 40;        // the built-in track's length
+  static System.Media.SoundPlayer player;
+  static SongPlayer song;
+  static System.Windows.Forms.Timer watch, fade;
+  static DateTime started;
+  static int volume;
+  public static bool Playing { get; private set; }
+
+  public static void Hold(System.Media.SoundPlayer p, SongPlayer s) {
+    if (p == null && s == null) return;
+    player = p; song = s; Playing = true; started = DateTime.Now;
+    watch = new System.Windows.Forms.Timer { Interval = 500 };
+    watch.Tick += delegate {
+      if (!Playing) return;
+      // a song through the media service: notice when it has played to the end; the built-in fallback can't be asked, but its length is known
+      bool over = song != null ? (DateTime.Now - started).TotalSeconds > 2 && !song.IsPlaying : (DateTime.Now - started).TotalSeconds > MaxSeconds;
+      if (over) Stop(false);
+    };
+    watch.Start();
+  }
+
+  // Fades out over about a second (when called from the window)
+  public static void Finish() { Stop(true); }
+
+  static void Stop(bool smooth) {
+    if (!Playing) return;
+    Playing = false;
+    if (watch != null) { watch.Stop(); watch.Dispose(); watch = null; }
+    var p = player; player = null;
+    Program.Try(() => { if (p != null) { p.Stop(); p.Dispose(); } });
+    var s = song; song = null;
+    if (s == null) return;
+    if (!smooth) { Program.Try(s.Close); return; }
+    volume = 1000;
+    fade = new System.Windows.Forms.Timer { Interval = 40 };
+    fade.Tick += delegate {
+      volume -= 50;
+      Program.Try(() => s.Volume(volume));
+      if (volume > 0) return;
+      fade.Stop(); fade.Dispose();
+      Program.Try(s.Close);
+    };
+    fade.Start();
+  }
+
+  // Netbeast is closing: stop at once
+  public static void StopNow() { if (fade != null) Program.Try(fade.Stop); Stop(false); Program.Try(() => new SongPlayer().Close()); }
 }

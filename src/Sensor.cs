@@ -40,6 +40,45 @@ static class Sensor {
   }
   public static bool Running { get { return !Program.Linux && Fresh(TempFile); } }
 
+  // ---------- game FPS without any permission prompt ----------
+  // Windows lets members of its "Performance Log Users" group (and administrators) read frame events directly
+  const string PerfLogUsers = "S-1-5-32-559";
+  public static bool CanReadFpsDirectly {
+    get {
+      if (Program.Linux) return false;
+      try {
+        var me = new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent());
+        return me.IsInRole(new System.Security.Principal.SecurityIdentifier(PerfLogUsers)) || me.IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+      } catch { return false; }
+    }
+  }
+  static FpsCounter local; static bool localFailed;
+  static readonly object localGate = new object();
+  static Dictionary<int, int> LocalFps() {
+    lock (localGate) {
+      if (local == null) {
+        if (localFailed || !CanReadFpsDirectly) return null;
+        try { var c = new FpsCounter(); c.Start(); local = c; } catch { localFailed = true; return null; }
+      }
+      local.Flush();
+      return local.Snapshot().Where(kv => kv.Value > 0).ToDictionary(kv => kv.Key, kv => kv.Value);
+    }
+  }
+  public static void StopLocalFps() { lock (localGate) { if (local != null) Program.Try(local.Stop); local = null; } }
+
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct MemberInfo3 { public string DomainAndName; }
+  [DllImport("netapi32.dll", CharSet = CharSet.Unicode)] static extern int NetLocalGroupAddMembers(string server, string group, int level, ref MemberInfo3 members, int count);
+
+  // Run with administrator rights: adds the given account to Performance Log Users (0 = done, 1 = already in, else an error code)
+  public static int JoinPerfGroup(string account) {
+    if (!IsAdmin() || string.IsNullOrEmpty(account)) return 2;
+    var name = ((System.Security.Principal.NTAccount)new System.Security.Principal.SecurityIdentifier(PerfLogUsers).Translate(typeof(System.Security.Principal.NTAccount))).Value;
+    var group = name.Contains("\\") ? name.Substring(name.LastIndexOf('\\') + 1) : name;     // the group's name in this Windows language
+    var info = new MemberInfo3 { DomainAndName = account };
+    int r = NetLocalGroupAddMembers(null, group, 3, ref info, 1);
+    return r == 0 ? 0 : r == 1378 ? 1 : r;                       // 1378: already a member
+  }
+
   public static int CpuTemp() {
     if (!Running) return -1;
     try { int v; return int.TryParse(File.ReadAllText(TempFile).Trim(), out v) ? v : -1; } catch { return -1; }
@@ -49,7 +88,11 @@ static class Sensor {
   static Dictionary<int, int> lastFps = new Dictionary<int, int>();
   public static Dictionary<int, int> Fps() {
     var d = new Dictionary<int, int>();
-    if (Program.Linux || !Fresh(FpsFile)) return d;
+    if (Program.Linux) return d;
+    if (!Fresh(FpsFile)) {                       // no helper: read FPS in Netbeast itself when Windows lets this account
+      var own = LocalFps();
+      return own ?? d;
+    }
     try {
       foreach (var line in File.ReadAllLines(FpsFile)) {
         var p = line.Split(' '); int pid, fps;
@@ -60,23 +103,13 @@ static class Sensor {
     return new Dictionary<int, int>(d);
   }
 
-  // The helper is a copy of Netbeast made when CPU temperature was turned on. After Netbeast is updated
-  // that copy is still the old version, so it has to be copied again (with administrator rights).
-  static string Fingerprint(string path) {
-    using (var sha = System.Security.Cryptography.SHA256.Create())
-    using (var f = File.OpenRead(path)) return BitConverter.ToString(sha.ComputeHash(f));
+  static string VersionFile { get { return Path.Combine(Dir, "helper-version.txt"); } }
+
+  // Netbeast is closing: the helper has nothing to do without it
+  public static void RequestStop() {
+    if (Program.Linux) return;
+    Program.Try(() => { if (Directory.Exists(Dir) && Running) File.WriteAllText(StopFile, "stop"); });
   }
-  static string SkipFile { get { return Path.Combine(Program.DataDir, "helper-update-skipped.txt"); } }
-  public static bool HelperOutdated() {
-    if (Program.Linux) return false;
-    try {
-      if (!File.Exists(HelperExe) || !TaskExists()) return false;
-      var mine = Fingerprint(Updater.ExePath);
-      if (mine == Fingerprint(HelperExe)) return false;
-      return !(File.Exists(SkipFile) && File.ReadAllText(SkipFile).Trim() == mine);
-    } catch { return false; }
-  }
-  public static void SkipHelperUpdate() { Program.Try(() => File.WriteAllText(SkipFile, Fingerprint(Updater.ExePath))); }
 
   public static bool TaskExists() { return !Program.Linux && Program.Run("schtasks.exe", "/Query /TN \"" + TaskName + "\"") != null; }
   public static void StartTask() { if (!Program.Linux) Program.Run("schtasks.exe", "/Run /TN \"" + TaskName + "\""); }
@@ -104,43 +137,11 @@ static class Sensor {
     try { return new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator); } catch { return false; }
   }
 
-  // ---------- turning it on (run with administrator rights) ----------
-  // 0 everything ready, 3 helper ready but PawnIO isn't installed (FPS works, CPU temperature won't),
-  // 2 not administrator, 4 couldn't create the scheduled task, 1 something else failed
-  public static int Setup() {
-    if (!IsAdmin()) return 2;
-    try {
-      Directory.CreateDirectory(Dir);
-      if (!PawnInstalled()) {
-        var setup = Path.Combine(Path.GetTempPath(), "PawnIO_setup_" + Guid.NewGuid().ToString("N") + ".exe");
-        File.WriteAllBytes(setup, Resource("PawnIO_setup.exe"));
-        try { using (var p = Process.Start(new ProcessStartInfo(setup, "-install") { UseShellExecute = false })) p.WaitForExit(); }
-        finally { Program.Try(() => File.Delete(setup)); }
-        if (PawnInstalled()) File.WriteAllText(MarkerFile, DateTime.Now.ToString("o"));
-      }
-      StopHelper();
-      Directory.CreateDirectory(HelperDir);
-      for (int i = 0; ; i++) {
-        try { File.Copy(Updater.ExePath, HelperExe, true); break; }
-        catch { if (i >= 10) throw; Thread.Sleep(500); }
-      }
-      var xmlFile = Path.Combine(Path.GetTempPath(), "netbeast-helper-task.xml");
-      File.WriteAllText(xmlFile, TaskXml(), Encoding.Unicode);
-      bool created = Program.Run("schtasks.exe", "/Create /TN \"" + TaskName + "\" /XML \"" + xmlFile + "\" /F") != null;
-      Program.Try(() => File.Delete(xmlFile));
-      if (!created) return 4;
-      Program.Run("schtasks.exe", "/Run /TN \"" + TaskName + "\"");
-      return PawnInstalled() ? 0 : 3;
-    } catch { return 1; }
-  }
-
   // ---------- turning it off (run with administrator rights) ----------
   public static int Remove() {
     if (!IsAdmin()) return 2;
-    Program.Run("schtasks.exe", "/Delete /TN \"" + TaskName + "\" /F");
     StopHelper();
-    Program.Try(() => File.Delete(HelperExe));
-    Program.Try(() => Directory.Delete(HelperDir));
+    CleanOldSetup();
     Program.Try(() => File.Delete(TempFile));
     Program.Try(() => File.Delete(FpsFile));
     if (File.Exists(MarkerFile)) {          // only remove PawnIO if Netbeast installed it
@@ -148,6 +149,32 @@ static class Sensor {
       Program.Try(() => File.Delete(MarkerFile));
     }
     return 0;
+  }
+
+  // Earlier versions kept a copy in Program Files started by a scheduled task. Netbeast doesn't use that any more.
+  public static bool OldSetupExists { get { try { return !Program.Linux && File.Exists(HelperExe); } catch { return false; } } }
+  static void CleanOldSetup() {
+    if (!OldSetupExists && !TaskExists()) return;
+    Program.Run("schtasks.exe", "/Delete /TN \"" + TaskName + "\" /F");
+    for (int i = 0; i < 10 && File.Exists(HelperExe); i++) { Program.Try(() => File.Delete(HelperExe)); if (File.Exists(HelperExe)) Thread.Sleep(500); }
+    Program.Try(() => Directory.Delete(HelperDir));
+    Program.Try(() => File.Delete(VersionFile));
+  }
+
+  // Installs the PawnIO driver from the copy inside Netbeast, if it isn't there yet (run with administrator rights)
+  static void InstallPawn() {
+    if (PawnInstalled()) return;
+    var setup = Path.Combine(Path.GetTempPath(), "PawnIO_setup_" + Guid.NewGuid().ToString("N") + ".exe");
+    File.WriteAllBytes(setup, Resource("PawnIO_setup.exe"));
+    try { using (var p = Process.Start(new ProcessStartInfo(setup, "-install") { UseShellExecute = false })) p.WaitForExit(); }
+    finally { Program.Try(() => File.Delete(setup)); }
+    if (PawnInstalled()) File.WriteAllText(MarkerFile, DateTime.Now.ToString("o"));
+  }
+
+  // Starts the helper for this session: Windows asks permission each time. Throws Win32Exception 1223 when the person says no.
+  public static void StartHelper(bool install) {
+    var args = "/sensor " + Process.GetCurrentProcess().Id + (install ? " /install" : "");
+    Process.Start(new ProcessStartInfo(Updater.ExePath, args) { UseShellExecute = true, Verb = "runas" }).Dispose();
   }
 
   static void UninstallPawn() {
@@ -175,19 +202,6 @@ static class Sensor {
     Program.Try(() => File.Delete(StopFile));
   }
 
-  static string TaskXml() {
-    var user = SecurityElement.Escape(WindowsIdentity.GetCurrent().Name);
-    return "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n" +
-      "<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n" +
-      "  <RegistrationInfo><Description>Reads CPU temperature and game FPS for Netbeast.</Description></RegistrationInfo>\r\n" +
-      "  <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>" + user + "</UserId></LogonTrigger></Triggers>\r\n" +
-      "  <Principals><Principal id=\"Author\"><UserId>" + user + "</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>\r\n" +
-      "  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>" +
-      "<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>7</Priority>" +
-      "<AllowStartOnDemand>true</AllowStartOnDemand><Enabled>true</Enabled><Hidden>true</Hidden></Settings>\r\n" +
-      "  <Actions Context=\"Author\"><Exec><Command>" + SecurityElement.Escape(HelperExe) + "</Command><Arguments>/sensor</Arguments></Exec></Actions>\r\n" +
-      "</Task>\r\n";
-  }
 
   public static byte[] Resource(string name) {
     using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
@@ -206,17 +220,27 @@ static class Sensor {
   }
 
   // ---------- the helper itself (run with administrator rights by the scheduled task) ----------
-  public static void RunHelper() {
+  // Runs for one Netbeast session: it ends when that Netbeast closes (args: /sensor <Netbeast's process id> [/install])
+  public static void RunHelper(string[] args) {
+    if (!IsAdmin()) return;
+    int parentId = 0;
+    for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "/sensor") int.TryParse(args[i + 1], out parentId);
+    Process parent = null;
+    try { if (parentId > 0) parent = Process.GetProcessById(parentId); } catch { return; }   // Netbeast already gone
+    if (parent == null) return;
     bool first;
     using (var mutex = new Mutex(true, MutexName, out first)) {
       if (!first) return;
       Directory.CreateDirectory(Dir);
       Program.Try(() => File.Delete(StopFile));
+      Program.Try(CleanOldSetup);
+      if (args.Contains("/install")) Program.Try(InstallPawn);
       var fps = new FpsCounter();
       Program.Try(fps.Start);
       var cpu = new CpuReader();
       int failures = 0;
       for (int tick = 0; !File.Exists(StopFile); tick++) {
+        if (tick % 10 == 0) { bool gone = true; Program.Try(() => { parent.Refresh(); gone = parent.HasExited; }); if (gone) break; }
         if (tick % 10 == 0) {                         // CPU temperature once a second
           int t = -1;
           if (failures < 5 || failures % 30 == 0) {   // stop hammering a missing driver; try again every ~30 s
