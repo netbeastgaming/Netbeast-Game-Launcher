@@ -55,14 +55,7 @@ For cover art, put a `.png` or `.jpg` with the same name as the ROM next to it, 
 
 Netbeast doesn't include emulators, BIOS files or games. Use ROMs of games you own.
 
-## Publishing an update
 
-The updater looks at the newest release here. To publish one:
-
-1. Change `Version` in `src/Core.cs` (for example `1.1`) and build.
-2. Create a release with the tag `v1.1` and attach `Netbeast.exe`.
-
-Everyone on an older version will be offered the update in Settings.
 
 ## Controller
 
