@@ -14,11 +14,11 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Netbeast")]
 [assembly: AssemblyProduct("Netbeast")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 
 static class Program {
-  public const string Version = "1.0";
+  public const string Version = "1.1";
   public static readonly bool Linux = Environment.OSVersion.Platform == PlatformID.Unix || Environment.OSVersion.Platform == PlatformID.MacOSX;
   public static readonly bool OnMono = Type.GetType("Mono.Runtime") != null;
   // Hands work from background threads back to the window thread
@@ -27,6 +27,11 @@ static class Program {
 
   [STAThread]
   static void Main(string[] args) {
+    // the optional administrator helper (CPU temperature and FPS), and turning it on or off
+    if (args.Contains("/sensor")) { Sensor.RunHelper(); return; }
+    if (args.Contains("/setup-sensor")) { Environment.Exit(Sensor.Setup()); return; }
+    if (args.Contains("/remove-sensor")) { Environment.Exit(Sensor.Remove()); return; }
+
     // started by the updater: wait for the old copy to close first
     int oldPid = 0;
     bool updated = args.Contains("/updated");
@@ -97,7 +102,7 @@ static class Settings {
   public static volatile bool AutoClose = true;
   public static bool SkipIntro, IntroMusic = true;
   public static bool CheckUpdates = true;
-  public static bool ShowNews = true, DriveRescan = true, Controller = true;
+  public static bool ShowNews = true, DriveRescan = true, Controller = true, EpicDirect = true;
   public static string Theme = "Netbeast Purple", Accent = "";
   public static string Priority = "Normal";        // Normal, AboveNormal or High
   public static string Monitor = "main", LastBounds = "";
@@ -120,6 +125,7 @@ static class Settings {
         else if (k == "showNews") ShowNews = v != "0";
         else if (k == "driveRescan") DriveRescan = v != "0";
         else if (k == "controller") Controller = v != "0";
+        else if (k == "epicDirect") EpicDirect = v != "0";
         else if (k == "theme") Theme = v;
         else if (k == "priority") Priority = v;
         else if (k == "accent") Accent = v;
@@ -143,7 +149,7 @@ static class Settings {
 
   public static void Save() {
     try {
-      var lines = new List<string> { "city=" + City, "autoClose=" + (AutoClose ? "1" : "0"), "skipIntro=" + (SkipIntro ? "1" : "0"), "introMusic=" + (IntroMusic ? "1" : "0"), "checkUpdates=" + (CheckUpdates ? "1" : "0"), "showNews=" + (ShowNews ? "1" : "0"), "driveRescan=" + (DriveRescan ? "1" : "0"), "controller=" + (Controller ? "1" : "0"), "theme=" + Theme, "accent=" + Accent, "priority=" + Priority, "monitor=" + Monitor, "lastBounds=" + LastBounds, "hidden=" + string.Join(",", Hidden.ToArray()) };
+      var lines = new List<string> { "city=" + City, "autoClose=" + (AutoClose ? "1" : "0"), "skipIntro=" + (SkipIntro ? "1" : "0"), "introMusic=" + (IntroMusic ? "1" : "0"), "checkUpdates=" + (CheckUpdates ? "1" : "0"), "showNews=" + (ShowNews ? "1" : "0"), "driveRescan=" + (DriveRescan ? "1" : "0"), "controller=" + (Controller ? "1" : "0"), "epicDirect=" + (EpicDirect ? "1" : "0"), "theme=" + Theme, "accent=" + Accent, "priority=" + Priority, "monitor=" + Monitor, "lastBounds=" + LastBounds, "hidden=" + string.Join(",", Hidden.ToArray()) };
       lines.AddRange(Added.Distinct(StringComparer.OrdinalIgnoreCase).Select(a => "added=" + a));
       lines.AddRange(Emulators.Select(e => "emu=" + e.Save()));
       File.WriteAllLines(file, lines.ToArray());
@@ -253,6 +259,23 @@ static class Native {
   }
   [DllImport("kernel32.dll")]
   public static extern bool GlobalMemoryStatusEx([In, Out] MemoryStatus status);
+
+  [DllImport("dwmapi.dll")]
+  static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+  // Black title bar with white text (Windows 11); dark title bar on Windows 10
+  public static void BlackTitleBar(Form f) {
+    if (Program.Linux) return;                 // the desktop draws title bars on Linux
+    f.HandleCreated += delegate {
+      Program.Try(() => {
+        int on = 1;
+        if (DwmSetWindowAttribute(f.Handle, 20, ref on, 4) != 0) DwmSetWindowAttribute(f.Handle, 19, ref on, 4);   // dark mode
+        int black = 0x000000, white = 0xFFFFFF;
+        DwmSetWindowAttribute(f.Handle, 35, ref black, 4);     // caption colour
+        DwmSetWindowAttribute(f.Handle, 36, ref white, 4);     // caption text colour
+      });
+    };
+  }
 
   [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
   static extern int SHDefExtractIcon(string iconFile, int index, uint flags, out IntPtr large, out IntPtr small, uint size);

@@ -14,6 +14,10 @@ class Game {
   public string Drive;                 // drive or mount point the game is on
   public long Size;                    // bytes, when the launcher records it
   public List<Game> Copies;            // all installs of this game, when there is more than one
+  public string EpicExe, EpicCommand, EpicNs, EpicItem;   // Epic: program file and launch options from its install record
+  public bool EpicOffline, EpicOwnership;
+  public DateTime? LastPlayed;         // from Netbeast's own record or the launcher's
+  public double MinutesPlayed;         // time played when started from Netbeast
   public Image Cover, Logo;
   public bool NoLauncher;
   public string Key { get { return Store + ":" + (AppId ?? Target).ToLowerInvariant(); } }
@@ -53,6 +57,7 @@ static class Library {
     var unique = games.GroupBy(g => g.Key).Select(x => x.First()).OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase).ToList();
     foreach (var g in unique) Program.Try(() => g.NoLauncher = RunsAlone(g));
     Program.Try(() => Storage.Mark(unique));
+    Program.Try(() => PlayHistory.Apply(unique));
     return unique;
   }
 
@@ -61,6 +66,12 @@ static class Library {
   }
 
   static long ParseLong(string s) { long v; return long.TryParse(s, out v) ? v : 0; }
+  // Steam stores the last-played time as seconds since 1970
+  static DateTime? SteamDate(string s) {
+    long v = ParseLong(s);
+    if (v <= 0) return null;
+    return new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(v).ToLocalTime();
+  }
 
   static string VdfValue(string text, string key) {
     var m = Regex.Match(text, "\"" + key + "\"\\s+\"((?:\\\\.|[^\"\\\\])*)\"", RegexOptions.IgnoreCase);
@@ -98,14 +109,24 @@ static class Library {
           Target = Program.Linux ? "steam://rungameid/" + id : Path.Combine(root, "steam.exe"),
           Args = Program.Linux ? "" : "-silent -applaunch " + id,
           Folder = Path.Combine(lib, "steamapps", "common", VdfValue(t, "installdir") ?? ""),
-          Size = ParseLong(VdfValue(t, "SizeOnDisk"))
+          Size = ParseLong(VdfValue(t, "SizeOnDisk")),
+          LastPlayed = SteamDate(VdfValue(t, "LastPlayed"))
         });
       }
     });
   }
 
   // ---------- Epic ----------
-  class EpicApp { public string App, Name, Folder, Ns, Item; public long Size; }
+  class EpicApp { public string App, Name, Folder, Ns, Item, Exe, Command; public long Size; public bool Offline = true, Ownership; }
+
+  // How the Epic launcher would start the game, from its install record
+  static void LaunchInfo(string manifest, EpicApp e) {
+    var exe = Json.Text(manifest, "LaunchExecutable");
+    if (exe != "") e.Exe = exe.Replace('/', '\\').TrimStart('\\');
+    e.Command = Json.Text(manifest, "LaunchCommand");
+    e.Offline = !Regex.IsMatch(manifest, "\"bCanRunOffline\"\\s*:\\s*false", RegexOptions.IgnoreCase);
+    e.Ownership = Json.Text(manifest, "OwnershipToken").Equals("true", StringComparison.OrdinalIgnoreCase) || Json.True(manifest, "OwnershipToken");
+  }
 
   static string EpicUri(EpicApp e) {
     var id = string.IsNullOrEmpty(e.Ns) || string.IsNullOrEmpty(e.Item) ? e.App : e.Ns + "%3A" + e.Item + "%3A" + e.App;
@@ -143,6 +164,7 @@ static class Library {
         var e = slot(app);
         e.Name = Json.Text(t, "DisplayName");
         e.Size = ParseLong(Json.Number(t, "InstallSize"));
+        LaunchInfo(t, e);
         if (folder != "") e.Folder = folder;
         if (Json.Text(t, "CatalogNamespace") != "") e.Ns = Json.Text(t, "CatalogNamespace");
         if (Json.Text(t, "CatalogItemId") != "") e.Item = Json.Text(t, "CatalogItemId");
@@ -160,6 +182,8 @@ static class Library {
       games.Add(new Game {
         Name = fortnite ? "Fortnite" : (string.IsNullOrEmpty(e.Name) ? Path.GetFileName(e.Folder.TrimEnd('\\')) : e.Name),
         Store = "Epic", AppId = e.App, Folder = e.Folder, Size = e.Size,
+        EpicExe = e.Exe != null ? Path.Combine(e.Folder, e.Exe) : null, EpicCommand = e.Command, EpicNs = e.Ns, EpicItem = e.Item,
+        EpicOffline = e.Offline, EpicOwnership = e.Ownership,
         Target = fortnite ? "com.epicgames.launcher://apps/Fortnite?action=launch&silent=true" : EpicUri(e)
       });
     }

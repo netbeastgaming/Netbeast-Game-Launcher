@@ -59,6 +59,7 @@ class ThemeWindow : Form {
     StartPosition = FormStartPosition.CenterParent; MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false;
     BackColor = Theme.Bg; ForeColor = Color.White; Font = Theme.Font(10);
     Program.Try(() => Icon = Icon.ExtractAssociatedIcon(Updater.ExePath));
+    Native.BlackTitleBar(this);
 
     var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(22, 16, 10, 6), AutoScroll = true };
     flow.Controls.Add(new Label { Text = "Theme manager", AutoSize = false, Size = new Size(670, 40), Font = Theme.Font(18, FontStyle.Bold) });

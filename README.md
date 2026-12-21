@@ -19,6 +19,9 @@ A dark-themed game hub that puts all your games in one place. Runs on Windows an
 - **Now playing**: a banner shows the game you launched and how long you've been playing, and clears itself when the game closes.
 - **Drives and duplicates**: every game shows which drive it's on. The Drives & duplicates window shows free space and games per drive, lets you filter by drive, and lists games installed more than once. Netbeast rescans when a drive is plugged in or removed.
 - **Theme manager**: seven built-in themes plus any accent colour, with a live preview.
+- **Real CPU temperature** (Windows, optional): turn on "CPU temperature" in Settings. Netbeast installs the free, signed PawnIO driver it includes and a small helper that runs with administrator rights from Program Files; Netbeast itself stays a normal program. On Linux, CPU temperature comes from the system's own sensors.
+- **Game FPS**: while a game from your library is open, its frames per second show at the right of the bottom bar (Windows, needs CPU temperature turned on). FPS comes from the frame events Windows already reports, updated about five times a second, with nothing injected into games.
+- **Epic games without the Epic launcher** (Windows): Epic games that can run offline start directly. Games that need Epic's online sign-in start directly once you sign in to Epic in Settings. Fortnite, and any game that can't start this way, still opens through the Epic Games Launcher. The approach follows the open-source [Legendary](https://github.com/legendary-gl/legendary) project; your Epic sign-in is stored encrypted for your Windows account only.
 - **Game priority** (Windows): optionally run games you start from Netbeast at Above normal or High priority.
 - **Controller support**: move around Netbeast with an Xbox-style controller (XInput on Windows, standard gamepads on Linux). Netbeast only listens when it's the window in front.
 - **Extras**: animated intro with an original soundtrack made in code (music and intro can each be turned off), launch animation, tray mode, start at login.
@@ -74,6 +77,10 @@ Netbeast doesn't include emulators, BIOS files or games. Use ROMs of games you o
 
 - Twitch: [twitch.tv/netbeast](https://www.twitch.tv/netbeast)
 - Discord: [discord.gg/TypHTbM](https://discord.gg/TypHTbM)
+
+## Third-party components
+
+Netbeast includes PawnIO by namazso (GPL-2.0) and two PawnIO modules (LGPL-2.1), unmodified. Licenses and matching source code are in [`third_party/PawnIO`](third_party/PawnIO).
 
 ## Notes
 

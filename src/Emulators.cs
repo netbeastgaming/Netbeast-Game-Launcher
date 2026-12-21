@@ -84,6 +84,7 @@ class EmulatorsWindow : Form {
     StartPosition = FormStartPosition.CenterParent; MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false;
     BackColor = Theme.Bg; ForeColor = Color.White; Font = Theme.Font(10);
     Program.Try(() => Icon = Icon.ExtractAssociatedIcon(Updater.ExePath));
+    Native.BlackTitleBar(this);
     list.BackColor = Theme.Bg; list.ForeColor = Color.White;
     list.DrawItem += DrawRow;
     list.DoubleClick += delegate { Edit(); };
@@ -188,6 +189,7 @@ class EmulatorEditor : Form {
     StartPosition = FormStartPosition.CenterParent; MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false;
     BackColor = Theme.Bg; ForeColor = Color.White; Font = Theme.Font(10);
     Program.Try(() => Icon = Icon.ExtractAssociatedIcon(Updater.ExePath));
+    Native.BlackTitleBar(this);
     system.BackColor = Theme.PanelHi; system.ForeColor = Color.White; system.Font = Theme.Font(10.5f);
     foreach (var p in EmulatorSetup.Presets) system.Items.Add(p[0]);
     system.Text = e.Name; program.Text = e.Program; args.Text = e.Args; folder.Text = e.RomFolder; types.Text = e.Types;

@@ -1,0 +1,217 @@
+// Netbeast - starting Epic games without the Epic Games Launcher.
+// Games marked as playable offline start straight from their program file. Games that need online
+// sign-in get a one-time launch code from the person's own Epic account, the way the Epic launcher
+// (and open-source clients like Legendary) do. Anything that can't start this way falls back to the launcher.
+using System;
+using System.Collections.Generic;
+using System.Collections.Specialized;
+using System.Diagnostics;
+using System.Drawing;
+using System.Globalization;
+using System.IO;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Windows.Forms;
+
+static class EpicAccount {
+  // the Epic launcher's public client id and secret (the same ones open-source Epic clients use)
+  const string ClientId = "34a02cf8f4414e29b15921876da36f9a", ClientSecret = "daafbccc737745039dffe53d94fc76cf";
+  const string OAuth = "https://account-public-service-prod03.ol.epicgames.com/account/api/oauth/";
+  const string Ownership = "https://ecommerceintegration-public-service-ecomprod02.ol.epicgames.com/ecommerceintegration/api/public/platforms/EPIC/identities/";
+  const string Agent = "UELauncher/11.0.1-14907503+++Portal+Release-Live Windows/10.0.19041.1.256.64bit";
+  static readonly string file = Path.Combine(Program.DataDir, "epic-account.dat");
+  static readonly object gate = new object();
+  static string refresh;
+  static bool loaded;
+  public static string DisplayName = "", AccountId = "";
+
+  public static string LoginUrl {
+    get { return "https://www.epicgames.com/id/login?redirectUrl=" + Uri.EscapeDataString("https://www.epicgames.com/id/api/redirect?clientId=" + ClientId + "&responseType=code"); }
+  }
+
+  public static bool SignedIn { get { lock (gate) { Load(); return refresh != null; } } }
+
+  // The sign-in is stored encrypted for this Windows user only
+  static void Load() {
+    if (loaded) return;
+    loaded = true;
+    try {
+      if (!File.Exists(file)) return;
+      var p = Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(file), null, DataProtectionScope.CurrentUser)).Split('\n');
+      if (p.Length >= 3 && p[0] != "") { refresh = p[0]; AccountId = p[1]; DisplayName = p[2]; }
+    } catch { refresh = null; }
+  }
+
+  static void Save() {
+    var data = Encoding.UTF8.GetBytes(refresh + "\n" + AccountId + "\n" + DisplayName);
+    File.WriteAllBytes(file, ProtectedData.Protect(data, null, DataProtectionScope.CurrentUser));
+  }
+
+  public static void SignOut() {
+    lock (gate) { loaded = true; refresh = null; AccountId = DisplayName = ""; Program.Try(() => File.Delete(file)); }
+  }
+
+  static WebClient Client(string accessToken) {
+    var w = Web.Client();
+    w.Headers[HttpRequestHeader.UserAgent] = Agent;
+    w.Headers[HttpRequestHeader.Authorization] = accessToken != null ? "bearer " + accessToken
+      : "basic " + Convert.ToBase64String(Encoding.ASCII.GetBytes(ClientId + ":" + ClientSecret));
+    return w;
+  }
+
+  // Asks Epic for a session; returns the access token and stores the new refresh token
+  static string Token(string grant, string field, string value) {
+    var form = new NameValueCollection { { "grant_type", grant }, { field, value }, { "token_type", "eg1" } };
+    string json;
+    using (var w = Client(null)) json = Encoding.UTF8.GetString(w.UploadValues(OAuth + "token", form));
+    var access = Json.Text(json, "access_token");
+    if (access == "" || Json.Text(json, "refresh_token") == "") throw new Exception("Epic didn't accept the sign-in.");
+    refresh = Json.Text(json, "refresh_token");
+    AccountId = Json.Text(json, "account_id");
+    var name = Json.Text(json, "displayName");
+    if (name != "") DisplayName = name;
+    Save();
+    return access;
+  }
+
+  // Accepts the whole text from Epic's page, or just the code
+  public static string ExtractCode(string pasted) {
+    var t = (pasted ?? "").Trim();
+    var c = Json.Text(t, "authorizationCode");
+    if (c != "") return c;
+    var m = Regex.Match(t, "\\b[0-9a-fA-F]{32}\\b");
+    return m.Success ? m.Value : t.Trim('"', ' ');
+  }
+
+  public static void SignIn(string pasted) {
+    var code = ExtractCode(pasted);
+    if (code == "") throw new Exception("Paste the text from Epic's page first.");
+    lock (gate) {
+      loaded = true;
+      try { Token("authorization_code", "code", code); }
+      catch (WebException) { throw new Exception("Epic didn't accept that code. Codes only work once and expire after a few minutes, so open the sign-in page again and paste the new one."); }
+    }
+  }
+
+  // A one-time code that tells the game who's playing, and the ownership token file if the game needs one
+  public static string LaunchCode(string ns, string item, bool needsOwnership, out string ownershipFile) {
+    ownershipFile = null;
+    lock (gate) {
+      Load();
+      if (refresh == null) throw new InvalidOperationException("Not signed in to Epic.");
+      string access;
+      try { access = Token("refresh_token", "refresh_token", refresh); }
+      catch (WebException x) {
+        var r = x.Response as HttpWebResponse;
+        if (r != null && ((int)r.StatusCode == 400 || (int)r.StatusCode == 401)) {
+          refresh = null; Program.Try(() => File.Delete(file));
+          throw new Exception("Your Epic sign-in has expired. Sign in again in Settings > Epic Games.");
+        }
+        throw new Exception("Couldn't reach Epic (" + x.Message + ").");
+      }
+      string code;
+      using (var w = Client(access)) code = Json.Text(w.DownloadString(OAuth + "exchange"), "code");
+      if (code == "") throw new Exception("Epic didn't give a launch code.");
+      if (needsOwnership && !string.IsNullOrEmpty(ns) && !string.IsNullOrEmpty(item)) {
+        byte[] token;
+        using (var w = Client(access))
+          token = w.UploadValues(Ownership + AccountId + "/ownershipToken", new NameValueCollection { { "nsCatalogItemId", ns + ":" + item } });
+        ownershipFile = Path.Combine(Path.GetTempPath(), "netbeast-" + ns + item + ".ovt");
+        File.WriteAllBytes(ownershipFile, token);
+      }
+      return code;
+    }
+  }
+}
+
+static class EpicLaunch {
+  public static bool CanTry(Game g) {
+    return g.Store == "Epic" && !Program.Linux && Settings.EpicDirect && !string.IsNullOrEmpty(g.EpicExe)
+      && !g.AppId.Equals("Fortnite", StringComparison.OrdinalIgnoreCase) && File.Exists(g.EpicExe);
+  }
+
+  static string Arg(string a) { return a.IndexOf(' ') >= 0 ? "\"" + a + "\"" : a; }
+
+  // The program and options to start the game directly, or null (with a reason) to use the Epic launcher
+  public static ProcessStartInfo Prepare(Game g, out string reason) {
+    reason = null;
+    string code = "", ownershipFile = null;
+    bool online = false;
+    if (EpicAccount.SignedIn) {
+      try { code = EpicAccount.LaunchCode(g.EpicNs, g.EpicItem, g.EpicOwnership, out ownershipFile); online = true; }
+      catch (Exception x) { reason = x.Message; }
+    }
+    if (!online && (!g.EpicOffline || g.EpicOwnership)) {
+      if (reason == null) reason = g.Name + " needs online sign-in. Sign in to Epic in Settings to start it without the Epic launcher.";
+      return null;
+    }
+    var args = new List<string>();
+    if (!string.IsNullOrEmpty(g.EpicCommand)) args.Add(g.EpicCommand.Trim());
+    args.Add("-AUTH_LOGIN=unused");
+    args.Add("-AUTH_PASSWORD=" + code);
+    args.Add("-AUTH_TYPE=exchangecode");
+    args.Add(Arg("-epicapp=" + g.AppId));
+    args.Add("-epicenv=Prod");
+    if (ownershipFile != null) args.Add(Arg("-epicovt=" + ownershipFile));
+    args.Add("-EpicPortal");
+    if (online) { args.Add(Arg("-epicusername=" + EpicAccount.DisplayName)); args.Add("-epicuserid=" + EpicAccount.AccountId); }
+    string lang = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+    if (string.IsNullOrEmpty(lang) || lang == "iv") lang = "en";
+    args.Add("-epiclocale=" + lang);
+    if (!string.IsNullOrEmpty(g.EpicNs)) args.Add(Arg("-epicsandboxid=" + g.EpicNs));
+    return new ProcessStartInfo(g.EpicExe, string.Join(" ", args.ToArray())) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(g.EpicExe) };
+  }
+}
+
+// The window for signing in to Epic
+class EpicSignIn : Form {
+  readonly TextBox box = new TextBox { Multiline = true, BorderStyle = BorderStyle.FixedSingle, ScrollBars = ScrollBars.Vertical, Font = Theme.Font(10) };
+  readonly Label error = new Label { AutoSize = false, ForeColor = Color.FromArgb(255, 120, 120), Font = Theme.Font(9) };
+  readonly Button signIn;
+
+  EpicSignIn() {
+    Text = "Sign in to Epic Games"; ClientSize = new Size(560, 440); FormBorderStyle = FormBorderStyle.FixedDialog;
+    StartPosition = FormStartPosition.CenterParent; MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false;
+    BackColor = Theme.Bg; ForeColor = Color.White; Font = Theme.Font(10);
+    Program.Try(() => Icon = Icon.ExtractAssociatedIcon(Updater.ExePath));
+    Native.BlackTitleBar(this);
+    Controls.Add(new Label { Text = "Sign in to Epic Games", Location = new Point(24, 18), AutoSize = true, Font = Theme.Font(16, FontStyle.Bold) });
+    Controls.Add(new Label { Text = "1.  Open Epic's sign-in page and sign in.\n2.  Epic then shows a short page of text containing \u201CauthorizationCode\u201D.\n3.  Copy all of it, paste it below, and click Sign in.",
+      Location = new Point(24, 60), Size = new Size(512, 66), ForeColor = Color.Gainsboro });
+    var open = Theme.FlatButton("Open Epic's sign-in page", 220, 36);
+    open.TextAlign = ContentAlignment.MiddleCenter; open.Padding = Padding.Empty; open.BackColor = Theme.PanelHi; open.Location = new Point(24, 132);
+    open.Click += delegate { Program.Try(() => Program.Open(EpicAccount.LoginUrl)); };
+    Controls.Add(open);
+    box.Location = new Point(24, 184); box.Size = new Size(512, 120); box.BackColor = Theme.PanelHi; box.ForeColor = Color.White;
+    Controls.Add(box);
+    error.Location = new Point(24, 310); error.Size = new Size(512, 40);
+    Controls.Add(error);
+    Controls.Add(new Label { Text = "Netbeast keeps your sign-in encrypted for your Windows account only, and never sees your password.",
+      Location = new Point(24, 352), Size = new Size(512, 34), ForeColor = Theme.Dim, Font = Theme.Font(8.5f) });
+    signIn = Theme.FlatButton("Sign in", 110, 36);
+    signIn.TextAlign = ContentAlignment.MiddleCenter; signIn.Padding = Padding.Empty; signIn.BackColor = Theme.Accent; signIn.Location = new Point(560 - 24 - 110 - 8 - 100, 392);
+    var cancel = Theme.FlatButton("Cancel", 100, 36);
+    cancel.TextAlign = ContentAlignment.MiddleCenter; cancel.Padding = Padding.Empty; cancel.BackColor = Theme.PanelHi; cancel.Location = new Point(560 - 24 - 100, 392);
+    cancel.DialogResult = DialogResult.Cancel; CancelButton = cancel;
+    signIn.Click += delegate { Go(); };
+    Controls.Add(signIn); Controls.Add(cancel);
+  }
+
+  void Go() {
+    var text = box.Text;
+    signIn.Enabled = false; error.ForeColor = Theme.Dim; error.Text = "Signing in\u2026";
+    ThreadPool.QueueUserWorkItem(delegate {
+      string problem = null;
+      try { EpicAccount.SignIn(text); } catch (Exception x) { problem = x.Message; }
+      Program.Try(() => BeginInvoke((Action)(() => {
+        if (problem == null) { DialogResult = DialogResult.OK; return; }
+        signIn.Enabled = true; error.ForeColor = Color.FromArgb(255, 120, 120); error.Text = problem;
+      })));
+    });
+  }
+
+  public static bool Open(IWin32Window owner) { using (var f = new EpicSignIn()) return f.ShowDialog(owner) == DialogResult.OK; }
+}

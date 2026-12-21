@@ -47,8 +47,11 @@ class GameTile : Control {
             g.DrawString(Game.Name.Substring(0, 1).ToUpper(), Theme.Font(34, FontStyle.Bold), Brushes.White, new RectangleF((Width - 96) / 2, 58, 96, 96), mid);
         }
       }
-      using (var shade = new LinearGradientBrush(new RectangleF(0, Height - 96, Width, 97), Color.FromArgb(0, 8, 9, 14), Color.FromArgb(240, 8, 9, 14), 90f))
-        g.FillRectangle(shade, 0, Height - 96, Width, 96);
+      using (var shade = new LinearGradientBrush(new RectangleF(0, Height - 116, Width, 117), Color.FromArgb(0, 8, 9, 14), Color.FromArgb(240, 8, 9, 14), 90f))
+        g.FillRectangle(shade, 0, Height - 116, Width, 116);
+      if (Game.LastPlayed.HasValue)
+        using (var dim = new SolidBrush(Color.FromArgb(200, 205, 215)))
+          g.DrawString("\u25F7 " + PlayHistory.Relative(Game.LastPlayed.Value), Theme.Font(8, FontStyle.Bold), dim, 10, Height - 72);
       using (var fmt = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
         g.DrawString(Game.Name, Theme.Font(10, FontStyle.Bold), Brushes.White, new RectangleF(10, Height - 54, Width - 20, 20), fmt);
       // store chip

@@ -195,6 +195,7 @@ class CityPicker : Form {
     StartPosition = FormStartPosition.CenterParent; MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false;
     BackColor = Theme.Bg; ForeColor = Color.White; Font = Theme.Font(10); Padding = new Padding(18);
     Program.Try(() => Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath));
+    Native.BlackTitleBar(this);
     favorites.BackColor = box.BackColor = results.BackColor = Theme.PanelHi;
     favorites.ForeColor = box.ForeColor = results.ForeColor = Color.White;
     Theme.Placeholder(box, "e.g. London");

@@ -1,0 +1,56 @@
+// Netbeast - which library game is running right now, and its frames per second
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+
+static class FpsWatch {
+  // program name (lower case, no .exe) -> game, for every installed game in the library
+  static Dictionary<string, Game> index = new Dictionary<string, Game>();
+  static readonly string[] skip = { "setup", "unins", "crash", "redist", "prereq", "helper", "report", "anticheat", "launcher",
+    "vc_redist", "dxsetup", "ue4prereq", "easyanticheat", "battleye", "cefprocess", "webhelper", "updater", "unitycrashhandler" };
+
+  // Built in the background after each library scan
+  public static void Build(List<Game> games) {
+    var map = new Dictionary<string, Game>();
+    foreach (var g in games) {
+      if (g.Store == "Emulators" || g.Folder == null || !Directory.Exists(g.Folder)) continue;   // emulators are matched through Now Playing
+      Program.Try(() => {
+        foreach (var f in Directory.EnumerateFiles(g.Folder, "*.exe", SearchOption.AllDirectories)) {
+          var n = Path.GetFileNameWithoutExtension(f).ToLowerInvariant();
+          if (skip.Any(s => n.Contains(s)) || map.ContainsKey(n)) continue;
+          map[n] = g;
+        }
+      });
+    }
+    index = map;
+  }
+
+  // Picks the running library game with the highest frame rate.
+  // nameOf turns a process id into its program name (null if it has closed).
+  public static KeyValuePair<Game, int>? Match(Dictionary<int, int> fps, Func<int, string> nameOf, Game nowPlaying, HashSet<string> nowPlayingNames) {
+    Game best = null; int bestFps = -1;
+    foreach (var kv in fps) {
+      if (kv.Value <= 0) continue;
+      var name = nameOf(kv.Key);
+      if (name == null) continue;
+      name = name.ToLowerInvariant();
+      Game g = null;
+      if (nowPlaying != null && nowPlayingNames != null && (nowPlayingNames.Contains(name) || nowPlayingNames.Contains(name + ".exe"))) g = nowPlaying;
+      else index.TryGetValue(name, out g);
+      if (g != null && kv.Value > bestFps) { best = g; bestFps = kv.Value; }
+    }
+    return best == null ? (KeyValuePair<Game, int>?)null : new KeyValuePair<Game, int>(best, bestFps);
+  }
+
+  static string ProcessName(int pid) {
+    try { using (var p = Process.GetProcessById(pid)) return p.ProcessName; } catch { return null; }
+  }
+
+  // Called from the stats thread every couple of seconds
+  public static KeyValuePair<Game, int>? Current() {
+    if (Program.Linux) return null;
+    return Match(Sensor.Fps(), ProcessName, PlayTracker.Current, PlayTracker.GameNames);
+  }
+}

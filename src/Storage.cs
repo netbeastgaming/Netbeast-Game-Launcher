@@ -99,6 +99,7 @@ class StorageWindow : Form {
     StartPosition = FormStartPosition.CenterParent; MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false;
     BackColor = Theme.Bg; ForeColor = Color.White; Font = Theme.Font(10);
     Program.Try(() => Icon = Icon.ExtractAssociatedIcon(Updater.ExePath));
+    Native.BlackTitleBar(this);
 
     var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, AutoScroll = true, Padding = new Padding(22, 16, 10, 10) };
     flow.Controls.Add(new Label { Text = "Drives & duplicates", UseMnemonic = false, AutoSize = false, Size = new Size(660, 40), Font = Theme.Font(18, FontStyle.Bold) });

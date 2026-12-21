@@ -13,13 +13,16 @@ static class PlayTracker {
   public static Game Current;
   public static DateTime Started;
   public static volatile bool Detected;
+  public static volatile HashSet<string> GameNames = new HashSet<string>();   // program names of the game being played
   public static event Action Changed;
   static int session;
   static readonly string[] skip = { "setup", "crash", "redist", "unins", "prereq", "helper", "report", "anticheat", "launcher" };
 
   public static void Begin(Game g) {
     int mine = Interlocked.Increment(ref session);
-    Current = g; Started = DateTime.Now; Detected = false; Raise();
+    Current = g; Started = DateTime.Now; Detected = false;
+    PlayHistory.Started(g);
+    Raise();
     new Thread(() => Watch(g, mine)) { IsBackground = true }.Start();
   }
 
@@ -76,13 +79,16 @@ static class PlayTracker {
   static void Watch(Game g, int mine) {
     try {
       var names = Names(g);
+      PlayTracker.GameNames = names;
       // wait up to 3 minutes for the game to start (updates, sign-ins)
       for (int i = 0; i < 36 && !Running(names); i++) { if (session != mine) return; Thread.Sleep(5000); }
       if (session != mine) return;
       if (!Running(names)) { End(); return; }     // never saw it start
       Detected = true; Raise();
       // then until it has been closed for about 12 seconds
-      for (int gone = 0; session == mine && gone < 3; ) { Thread.Sleep(4000); if (Running(names)) gone = 0; else gone++; }
+      var seen = DateTime.Now;
+      for (int gone = 0; session == mine && gone < 3; ) { Thread.Sleep(4000); if (Running(names)) { gone = 0; seen = DateTime.Now; } else gone++; }
+      PlayHistory.Finished(g, seen - Started);          // record time played, even if the banner was closed early
       if (session == mine) End();
     } catch { }
   }
@@ -154,7 +160,7 @@ class NowPlayingBar : Control {
     using (var dot = new SolidBrush(green)) g.FillEllipse(dot, x + 1, card.Y + 17, 6, 6);
     using (var b = new SolidBrush(green)) g.DrawString(PlayTracker.Detected ? "NOW PLAYING" : "STARTING\u2026", Theme.Font(8.5f, FontStyle.Bold), b, x + 14, card.Y + 11);
     using (var fmt = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
-      g.DrawString(game.Name, Theme.Font(14, FontStyle.Bold), Brushes.White, new RectangleF(x - 2, card.Y + 28, card.Right - x - 170, 28), fmt);
+      g.DrawString(game.Name, Theme.Font(14, FontStyle.Bold), Brushes.White, new RectangleF(x - 2, card.Y + 28, card.Right - x - 240, 28), fmt);
 
     // right side: time played, store, close
     var span = DateTime.Now - PlayTracker.Started;
