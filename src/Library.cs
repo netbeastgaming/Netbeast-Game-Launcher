@@ -20,14 +20,16 @@ class Game {
   public double MinutesPlayed;         // time played when started from Netbeast
   public Image Cover, Logo;
   public bool NoLauncher;
-  public string Key { get { return Store + ":" + (AppId ?? Target).ToLowerInvariant(); } }
+  public string DirectExe, DirectArgs = "", DirectDir;
+  public string XboxLogo;                                  // Xbox / Microsoft Store: the game's own square logo   // starting the game's own program, skipping its launcher
+  public string Key { get { return Store + ":" + (AppId ?? Target ?? Name ?? "").ToLowerInvariant(); } }
 }
 
 static class Library {
   public const int CoverW = 176, CoverH = 256;
   public static string SteamRoot;
   public static string EpicNote = "";
-  public static readonly string[] Launchers = Program.Linux ? new[] { "Steam", "Epic", "GOG", "Emulators" } : new[] { "Steam", "Epic", "Rockstar", "GOG", "Ubisoft", "EA", "Battle.net", "Emulators" };
+  public static readonly string[] Launchers = Program.Linux ? new[] { "Steam", "Epic", "GOG", "Amazon", "Emulators" } : new[] { "Steam", "Epic", "Xbox", "Rockstar", "GOG", "Ubisoft", "EA", "Battle.net", "Amazon", "Emulators" };
   static bool On(string store) { return !Settings.Hidden.Contains(store); }
 
   public static List<Game> Scan() {
@@ -36,6 +38,7 @@ static class Library {
       if (On("Steam")) Program.Try(() => Steam(games));
       if (On("Epic")) Program.Try(() => HeroicEpic(games));
       if (On("GOG")) Program.Try(() => HeroicGog(games));
+      if (On("Amazon")) Program.Try(() => HeroicAmazon(games));
       EpicNote = "";
       if (On("Emulators")) Program.Try(() => Roms.Scan(games));
       Program.Try(() => Added(games));
@@ -48,6 +51,11 @@ static class Library {
     if (On("Ubisoft")) Program.Try(() => Ubisoft(games));
     if (On("EA")) Program.Try(() => Ea(games));
     if (On("Battle.net")) Program.Try(() => BattleNet(games));
+    if (On("Xbox")) Program.Try(() => Xbox(games));
+    // games installed with the Heroic Games Launcher (Epic, GOG and Amazon Prime Gaming)
+    if (On("Epic")) Program.Try(() => HeroicEpic(games));
+    if (On("GOG")) Program.Try(() => HeroicGog(games));
+    if (On("Amazon")) Program.Try(() => HeroicAmazon(games));
     if (On("Emulators")) Program.Try(() => Roms.Scan(games));
     Program.Try(() => Added(games));
     return Finish(games);
@@ -56,6 +64,7 @@ static class Library {
   static List<Game> Finish(List<Game> games) {
     var unique = games.GroupBy(g => g.Key).Select(x => x.First()).OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase).ToList();
     foreach (var g in unique) Program.Try(() => g.NoLauncher = RunsAlone(g));
+    if (!Program.Linux) Program.Try(() => SteamDirect(unique));
     Program.Try(() => Storage.Mark(unique));
     Program.Try(() => PlayHistory.Apply(unique));
     return unique;
@@ -221,39 +230,124 @@ static class Library {
   // ---------- Heroic Games Launcher (Epic and GOG on Linux) ----------
   static string HeroicFile(params string[] parts) {
     var home = Environment.GetFolderPath(Environment.SpecialFolder.Personal);
-    foreach (var root in new[] { ".config/heroic", ".var/app/com.heroicgameslauncher.hgl/config/heroic" }) {
-      var f = Path.Combine(new[] { home, root }.Concat(parts).ToArray());
+    var roots = Program.Linux
+      ? new[] { Path.Combine(home, ".config/heroic"), Path.Combine(home, ".var/app/com.heroicgameslauncher.hgl/config/heroic") }
+      : new[] { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "heroic") };
+    foreach (var root in roots) {
+      var f = Path.Combine(new[] { root }.Concat(parts).ToArray());
       if (File.Exists(f)) return f;
     }
     return null;
   }
 
+  static string HeroicLink(string app, string runner) { return "heroic://launch?appName=" + Uri.EscapeDataString(app) + "&runner=" + runner; }
+
+  static string Str(object node, string path) { var v = Json.At(node, path); return v == null ? "" : Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture); }
+  static bool Flag(object node, string path, bool otherwise) { var v = Json.At(node, path); return v is bool ? (bool)v : otherwise; }
+
   static void HeroicEpic(List<Game> games) {
     var file = HeroicFile("legendaryConfig", "legendary", "installed.json");
     if (file == null) return;
-    var json = File.ReadAllText(file);
-    var starts = Regex.Matches(json, "\"app_name\"").Cast<Match>().Select(m => m.Index).ToList();
-    for (int i = 0; i < starts.Count; i++) {
-      var part = json.Substring(starts[i], (i + 1 < starts.Count ? starts[i + 1] : json.Length) - starts[i]);
-      var app = Json.Text(part, "app_name"); var dir = Json.Text(part, "install_path");
-      if (app == "" || dir == "" || Json.True(part, "is_dlc") || !Directory.Exists(dir)) continue;
-      var title = Json.Text(part, "title");
-      games.Add(new Game { Name = title != "" ? title : Path.GetFileName(dir), Store = "Epic", AppId = app, Folder = dir, Size = ParseLong(Json.Number(part, "install_size")),
-        Target = "heroic://launch?appName=" + Uri.EscapeDataString(app) + "&runner=legendary" });
+    var all = Json.Parse(File.ReadAllText(file)) as Dictionary<string, object>;   // app name -> install record
+    if (all == null) return;
+    foreach (var entry in all.Values) {
+      var app = Str(entry, "app_name"); var dir = Str(entry, "install_path");
+      if (app == "" || dir == "" || Flag(entry, "is_dlc", false) || !Directory.Exists(dir)) continue;
+      var title = Str(entry, "title");
+      var size = Json.At(entry, "install_size");
+      var g = new Game { Name = title != "" ? title : Path.GetFileName(dir.TrimEnd('/', '\\')), Store = "Epic", AppId = app, Folder = dir,
+        Size = size is double ? (long)(double)size : 0, Target = HeroicLink(app, "legendary") };
+      if (!Program.Linux) {
+        // what Netbeast needs to start it without any launcher (the same details the Epic launcher's own records hold)
+        var exe = Str(entry, "executable");
+        if (exe != "") g.EpicExe = Path.Combine(dir, exe.Replace('/', '\\').TrimStart('\\'));
+        g.EpicCommand = Str(entry, "launch_parameters");
+        g.EpicOffline = Flag(entry, "can_run_offline", true);
+        g.EpicOwnership = Flag(entry, "requires_ot", false);
+        var meta = HeroicFile("legendaryConfig", "legendary", "metadata", app + ".json");
+        if (meta != null) Program.Try(() => {
+          var m = Json.Parse(File.ReadAllText(meta));
+          g.EpicNs = Str(m, "metadata.namespace");
+          g.EpicItem = Str(m, "metadata.id");
+        });
+      }
+      games.Add(g);
     }
   }
 
   static void HeroicGog(List<Game> games) {
     var file = HeroicFile("gog_store", "installed.json");
     if (file == null) return;
+    var list = Json.At(Json.Parse(File.ReadAllText(file)), "installed") as List<object>;
+    if (list == null) return;
+    foreach (var entry in list) {
+      var app = Str(entry, "appName"); var dir = Str(entry, "install_path");
+      if (app == "" || dir == "" || Flag(entry, "is_dlc", false) || !Directory.Exists(dir)) continue;
+      var g = new Game { Name = Path.GetFileName(dir.TrimEnd('/', '\\')), Store = "GOG", AppId = app, Folder = dir, Target = HeroicLink(app, "gog") };
+      Program.Try(() => GogPlayTask(g));
+      games.Add(g);
+    }
+  }
+
+  // GOG games are free of copy protection: their goggame-<id>.info file says which program to run
+  static void GogPlayTask(Game g) {
+    var info = Path.Combine(g.Folder, "goggame-" + g.AppId + ".info");
+    if (!File.Exists(info)) return;
+    var json = Json.Parse(File.ReadAllText(info));
+    var name = Str(json, "name");
+    if (name != "") g.Name = name;
+    if (Program.Linux) return;
+    var tasks = (Json.At(json, "playTasks") as List<object> ?? new List<object>()).Where(t => Str(t, "type") != "URLTask" && Str(t, "path") != "").ToList();
+    var task = tasks.FirstOrDefault(t => Flag(t, "isPrimary", false)) ?? tasks.FirstOrDefault(t => Str(t, "category") == "game");
+    if (task == null) return;
+    var exe = Path.Combine(g.Folder, Str(task, "path").Replace('/', '\\').TrimStart('\\'));
+    if (!File.Exists(exe) || !exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return;
+    g.DirectExe = exe;
+    g.DirectArgs = Str(task, "arguments");
+    var wd = Str(task, "workingDir");
+    g.DirectDir = wd != "" ? Path.Combine(g.Folder, wd.Replace('/', '\\').TrimStart('\\')) : Path.GetDirectoryName(exe);
+  }
+
+  // Amazon Prime Gaming games installed with Heroic. Heroic starts these (they need Amazon's sign-in kit).
+  static void HeroicAmazon(List<Game> games) {
+    var file = HeroicFile("nile_config", "nile", "installed.json");
+    if (file == null) return;
     var json = File.ReadAllText(file);
-    var starts = Regex.Matches(json, "\"appName\"").Cast<Match>().Select(m => m.Index).ToList();
-    for (int i = 0; i < starts.Count; i++) {
-      var part = json.Substring(starts[i], (i + 1 < starts.Count ? starts[i + 1] : json.Length) - starts[i]);
-      var app = Json.Text(part, "appName"); var dir = Json.Text(part, "install_path");
-      if (app == "" || dir == "" || !Directory.Exists(dir)) continue;
-      games.Add(new Game { Name = Path.GetFileName(dir.TrimEnd('/')), Store = "GOG", AppId = app, Folder = dir,
-        Target = "heroic://launch?appName=" + Uri.EscapeDataString(app) + "&runner=gog" });
+    var titles = new Dictionary<string, string>();
+    var lib = HeroicFile("nile_config", "nile", "library.json");
+    if (lib != null) Program.Try(() => {
+      var all = Json.Parse(File.ReadAllText(lib)) as List<object>;
+      if (all != null) foreach (var entry in all) {
+        var id = Json.At(entry, "product.id") as string; var title = Json.At(entry, "product.title") as string;
+        if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(title)) titles[id] = title;
+      }
+    });
+    var list = Json.Parse(json) as List<object>;
+    if (list == null) return;
+    foreach (var entry in list) {
+      var id = Str(entry, "id"); var dir = Str(entry, "path");
+      if (id == "" || dir == "" || !Directory.Exists(dir)) continue;
+      string title;
+      var size = Json.At(entry, "size");
+      games.Add(new Game { Name = titles.TryGetValue(id, out title) && title != "" ? title : Path.GetFileName(dir.TrimEnd('/', '\\')), Store = "Amazon", AppId = id, Folder = dir,
+        Size = size is double ? (long)(double)size : 0, Target = HeroicLink(id, "nile") });
+    }
+  }
+
+  // Steam games with no Steam library, copy protection or anti-cheat (the starred ones) can be started from their own program
+  static void SteamDirect(List<Game> games) {
+    var steam = games.Where(g => g.Store == "Steam" && g.NoLauncher && g.Folder != null).ToList();
+    if (steam.Count == 0 || SteamRoot == null) return;
+    var info = SteamInfo.Read(Path.Combine(SteamRoot, "appcache", "appinfo.vdf"), steam.Select(g => g.AppId).ToList());
+    foreach (var g in steam) {
+      SteamInfo.Launch l;
+      if (!info.TryGetValue(g.AppId, out l)) continue;     // Steam doesn't say: leave it to Steam
+      var exe = Path.Combine(g.Folder, l.Exe);
+      if (!File.Exists(exe)) continue;
+      if (launcherSigns.Any(sig => Path.GetFileName(exe).ToLowerInvariant().StartsWith(sig))) continue;
+      g.DirectExe = exe;
+      g.DirectArgs = l.Args;
+      g.DirectDir = l.Dir != "" ? Path.Combine(g.Folder, l.Dir) : Path.GetDirectoryName(exe);
     }
   }
 
@@ -344,6 +438,64 @@ static class Library {
       }
   }
 
+  // ---------- Xbox app and Microsoft Store (PC Game Pass and other Windows games) ----------
+  // Windows lists every installed app package for the user; games are the ones with a MicrosoftGame.config file
+  static void Xbox(List<Game> games) {
+    var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages")) {
+      if (k == null) return;
+      foreach (var full in k.GetSubKeyNames()) Program.Try(() => {
+        using (var p = k.OpenSubKey(full)) {
+          var root = p.GetValue("PackageRootFolder") as string;
+          if (string.IsNullOrEmpty(root)) return;
+          var g = XboxGame(full, root, p.GetValue("DisplayName") as string);
+          if (g != null && seen.Add(g.AppId)) games.Add(g);
+        }
+      });
+    }
+  }
+
+  // Package full name "Name_Version_Architecture_ResourceId_PublisherId" -> family name "Name_PublisherId"
+  public static string FamilyName(string fullName) {
+    var parts = fullName.Split('_');
+    return parts.Length >= 5 ? parts[0] + "_" + parts[parts.Length - 1] : null;
+  }
+
+  public static Game XboxGame(string fullName, string root, string displayName) {
+    var family = FamilyName(fullName);
+    if (family == null) return null;
+    var config = Path.Combine(root, "MicrosoftGame.config");
+    if (!File.Exists(config)) return null;                      // not a game (or a folder Windows keeps private)
+    var xml = System.Xml.Linq.XDocument.Load(config);
+    Func<string, System.Xml.Linq.XElement> el = n => xml.Descendants().FirstOrDefault(e => e.Name.LocalName == n);
+    Func<System.Xml.Linq.XElement, string, string> at = (e, n) => { if (e == null) return ""; var a = e.Attribute(n); return a == null ? "" : a.Value; };
+    var visuals = el("ShellVisuals");
+    var name = at(visuals, "DefaultDisplayName");
+    if (name == "" || name.StartsWith("ms-resource", StringComparison.OrdinalIgnoreCase)) name = displayName ?? "";
+    if (name == "" || name.StartsWith("ms-resource", StringComparison.OrdinalIgnoreCase) || name.StartsWith("@")) name = at(el("Identity"), "Name");
+    if (name == "") return null;
+    // the app id to start: from the package manifest, else the game's own executable entry
+    string app = "";
+    var manifest = Path.Combine(root, "AppxManifest.xml");
+    if (File.Exists(manifest)) Program.Try(() => {
+      var m = System.Xml.Linq.XDocument.Load(manifest);
+      var first = m.Descendants().FirstOrDefault(e => e.Name.LocalName == "Application" && e.Attribute("Id") != null);
+      if (first != null) app = first.Attribute("Id").Value;
+    });
+    var exeEntry = el("Executable");
+    if (app == "") app = at(exeEntry, "Id");
+    if (app == "") app = "Game";
+    var g = new Game { Name = name, Store = "Xbox", AppId = family, Folder = root.TrimEnd('\\'),
+      Target = "explorer.exe", Args = "shell:AppsFolder\\" + family + "!" + app };
+    var exeName = at(exeEntry, "Name");
+    if (exeName != "") g.WatchExe = Path.GetFileName(exeName);
+    // the square logo, when the game ships one
+    var logo = at(visuals, "Square150x150Logo");
+    if (logo == "") logo = at(visuals, "StoreLogo");
+    if (logo != "") g.XboxLogo = Path.Combine(root, logo.Replace('/', '\\'));
+    return g;
+  }
+
   // ---------- Added by hand ----------
   static void Added(List<Game> games) {
     foreach (var exe in Settings.Added)
@@ -358,7 +510,7 @@ static class Library {
     if (g.Store == "Emulators") return false;
     if (Program.Linux && g.Store != "Added") return false;
     if (g.Store == "GOG") return true;
-    if (g.Store == "Rockstar" || g.Store == "Ubisoft" || g.Store == "EA" || g.Store == "Battle.net" || g.Name == "Fortnite") return false;
+    if (g.Store == "Rockstar" || g.Store == "Ubisoft" || g.Store == "EA" || g.Store == "Battle.net" || g.Store == "Amazon" || g.Store == "Xbox" || g.Name == "Fortnite") return false;
     if (g.Folder == null || !Directory.Exists(g.Folder)) return false;
     bool exe = false;
     foreach (var f in Directory.EnumerateFiles(g.Folder, "*", SearchOption.AllDirectories)) {
@@ -387,7 +539,14 @@ static class Library {
       return;
     }
     if (g.Store == "Steam") Program.Try(() => g.Cover = SteamCover(g.AppId));
-    if (g.Cover == null) Program.Try(() => { var exe = MainExe(g); if (exe != null) g.Logo = Native.BigIcon(exe); });
+    if (g.Cover == null) Program.Try(() => g.Cover = Igdb.Cover(g.Name));          // when IGDB is set up in Settings
+    if (g.Cover == null && g.XboxLogo != null) Program.Try(() => {
+      // Windows keeps scaled copies beside the named file: Logo.scale-200.png and so on
+      var dir = Path.GetDirectoryName(g.XboxLogo); var stem = Path.GetFileNameWithoutExtension(g.XboxLogo);
+      var file = File.Exists(g.XboxLogo) ? g.XboxLogo : Directory.Exists(dir) ? Directory.GetFiles(dir, stem + "*.png").OrderByDescending(f => new FileInfo(f).Length).FirstOrDefault() : null;
+      if (file != null) using (var ms = new MemoryStream(File.ReadAllBytes(file))) g.Logo = new Bitmap(Image.FromStream(ms));
+    });
+    if (g.Cover == null && g.Logo == null) Program.Try(() => { var exe = MainExe(g); if (exe != null) g.Logo = Native.BigIcon(exe); });
   }
 
   public static Image FitCover(string file) {

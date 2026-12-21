@@ -249,6 +249,18 @@ class MonitorBar : Control {
   public void Display(Snapshot s) { if (InvokeRequired) { BeginInvoke((Action)(() => Display(s))); return; } var keep = snap; snap = s; snap.Fps = keep.Fps; snap.FpsGame = keep.FpsGame; snap.PlayingNoFps = keep.PlayingNoFps; Invalidate(); }
   public void SetSpecs(string text) { if (InvokeRequired) { BeginInvoke((Action)(() => SetSpecs(text))); return; } specs = text; Invalidate(); }
 
+  // Clicking CPU TEMP when the helper isn't running starts it (Windows asks permission)
+  public event Action CpuTempClicked;
+  RectangleF cpuTempArea;
+  protected override void OnMouseMove(MouseEventArgs e) {
+    base.OnMouseMove(e);
+    Cursor = cpuTempArea.Contains(e.Location) && !Program.Linux && Settings.CpuTemp && !Sensor.Running ? Cursors.Hand : Cursors.Default;
+  }
+  protected override void OnMouseClick(MouseEventArgs e) {
+    base.OnMouseClick(e);
+    if (cpuTempArea.Contains(e.Location) && !Program.Linux && Settings.CpuTemp && !Sensor.Running) { var c = CpuTempClicked; if (c != null) c(); }
+  }
+
   protected override void OnPaint(PaintEventArgs e) {
     try { Draw(e.Graphics); } catch { }
   }
@@ -262,7 +274,9 @@ class MonitorBar : Control {
     x = Gauge(g, x, "RAM", snap.Ram);
     x = Gauge(g, x, "GPU", snap.Gpu);
     Temperature(g, x, "GPU TEMP", snap.GpuTemp, 70, 83, "--");
-    Temperature(g, x + 146, "CPU TEMP", snap.CpuTemp, 70, 85, Program.Linux ? "--" : "N/A");
+    cpuTempArea = new RectangleF(x + 146, 0, 150, Height);
+    bool offerStart = !Program.Linux && snap.CpuTemp < 0 && Settings.CpuTemp && !Sensor.Running;
+    Temperature(g, x + 146, "CPU TEMP", snap.CpuTemp, 70, 85, Program.Linux ? "--" : offerStart ? "click to start" : "N/A");
     // the running game's FPS, at the right end (only while a game is open)
     if (snap.Fps >= 0 && snap.FpsGame != null) {
       var col = snap.Fps >= 60 ? Color.FromArgb(70, 230, 140) : snap.Fps >= 30 ? Theme.Gold : Color.FromArgb(255, 100, 100);

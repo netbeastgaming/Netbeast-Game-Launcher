@@ -28,8 +28,8 @@ static class Program {
   [STAThread]
   static void Main(string[] args) {
     // the optional administrator helper (CPU temperature and FPS), and turning it on or off
-    if (args.Contains("/sensor")) { Sensor.RunHelper(); return; }
-    if (args.Contains("/setup-sensor")) { Environment.Exit(Sensor.Setup()); return; }
+    if (args.Contains("/sensor")) { Sensor.RunHelper(args); return; }
+    if (args.Length == 2 && args[0] == "/perf-group") { Environment.Exit(Sensor.JoinPerfGroup(args[1])); return; }
     if (args.Contains("/remove-sensor")) { Environment.Exit(Sensor.Remove()); return; }
 
     // started by the updater: wait for the old copy to close first
@@ -40,7 +40,11 @@ static class Program {
 
     bool first;
     var wake = new EventWaitHandle(false, EventResetMode.AutoReset, "NetbeastWake", out first);
-    if (!first) { wake.Set(); return; } // already running: bring that window forward
+    if (!first) {                         // already running: bring that window forward, and pass on what was asked for
+      var ask = args.FirstOrDefault(a => a == "/settings" || a == "/upcoming" || a == "/tools" || a == "/rescan");
+      if (ask != null) Try(() => { Directory.CreateDirectory(DataDir); File.WriteAllText(Path.Combine(DataDir, "command.txt"), ask); });
+      wake.Set(); return;
+    }
 
     try { Directory.CreateDirectory(DataDir); } catch { }
     Application.EnableVisualStyles();
@@ -102,11 +106,25 @@ static class Settings {
   public static volatile bool AutoClose = true;
   public static bool SkipIntro, IntroMusic = true;
   public static bool CheckUpdates = true;
-  public static bool ShowNews = true, DriveRescan = true, Controller = true, EpicDirect = true;
+  public static bool ShowNews = true, DriveRescan = true, Controller = true, EpicDirect = true, SteamDirect = true, ListView, FullScreen, CpuTemp;
   public static string Theme = "Netbeast Purple", Accent = "";
   public static string Priority = "Normal";        // Normal, AboveNormal or High
   public static string Monitor = "main", LastBounds = "";
   public static HashSet<string> Hidden = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+  public static HashSet<string> Favorites = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // game keys
+  public static string Sort = "name";
+  public static string IntroSong = "";
+  public static string BackupDir = "";   // where save backups go; "" = Documents\Netbeast Save Backups
+  public static bool AutoBackup = true;
+  public static bool HoverCard = true;             // game details + achievements when the mouse rests on a game
+  public static bool Transparent;                  // see-through windows
+  public static int OpacityLevel = 88;
+  public static string HidusbfSetup = "";
+  public static bool HelperAtStartup;
+  public static bool PerfGroupJoined;        // asked Windows to add this account to Performance Log Users (counts after signing back in)        // ask for the CPU temperature helper each time Netbeast opens (off: start it from the bar)
+  public static bool StreamerMode, StreamTwitch = true, StreamKick, StreamYouTube, StreamOnlyLive, StreamChangeTitle;
+  public static string StreamPlayingTitle = "Playing {game}", StreamIdleTitle = "", StreamIdleCategory = "Just Chatting";
+  public static Dictionary<string, string> Profiles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // game key -> AntiMicroX profile        // the person's own copy of HIDUSBF's SETUP.EXE             // percent, when see-through windows are on   // back up a game's saves after you finish playing it   // a music file for the intro, chosen by the person; "" = Netbeast's own
   public static List<string> Added = new List<string>();
   public static List<EmulatorSetup> Emulators = new List<EmulatorSetup>();
 
@@ -126,11 +144,36 @@ static class Settings {
         else if (k == "driveRescan") DriveRescan = v != "0";
         else if (k == "controller") Controller = v != "0";
         else if (k == "epicDirect") EpicDirect = v != "0";
+        else if (k == "steamDirect") SteamDirect = v != "0";
+        else if (k == "listView") ListView = v == "1";
+        else if (k == "cpuTemp") CpuTemp = v == "1";
+        else if (k == "fullScreen") FullScreen = v == "1";
         else if (k == "theme") Theme = v;
         else if (k == "priority") Priority = v;
         else if (k == "accent") Accent = v;
         else if (k == "monitor") Monitor = v;
         else if (k == "lastBounds") LastBounds = v;
+        else if (k == "favorites") foreach (var h in v.Split('|')) { if (h.Trim() != "") Favorites.Add(h.Trim()); }
+        else if (k == "sort") Sort = v;
+        else if (k == "introSong") IntroSong = v;
+        else if (k == "backupDir") BackupDir = v;
+        else if (k == "autoBackup") AutoBackup = v != "0";
+        else if (k == "hoverCard") HoverCard = v != "0";
+        else if (k == "transparent") Transparent = v == "1";
+        else if (k == "hidusbf") HidusbfSetup = v;
+        else if (k == "streamerMode") StreamerMode = v == "1";
+        else if (k == "helperAtStartup") HelperAtStartup = v == "1";
+        else if (k == "perfGroup") PerfGroupJoined = v == "1";
+        else if (k == "streamTwitch") StreamTwitch = v != "0";
+        else if (k == "streamOnlyLive") StreamOnlyLive = v == "1";
+        else if (k == "streamPlaying") StreamPlayingTitle = v;
+        else if (k == "streamIdle") StreamIdleTitle = v;
+        else if (k == "streamKick") StreamKick = v == "1";
+        else if (k == "streamYouTube") StreamYouTube = v == "1";
+        else if (k == "streamChangeTitle") StreamChangeTitle = v == "1";
+        else if (k == "streamIdleCategory") StreamIdleCategory = v;
+        else if (k == "profiles") foreach (var entry in v.Split('\t')) { int bar = entry.LastIndexOf('|'); if (bar > 0) Profiles[entry.Substring(0, bar)] = entry.Substring(bar + 1); }
+        else if (k == "opacity") { int o; if (int.TryParse(v, out o)) OpacityLevel = Math.Max(50, Math.Min(100, o)); }
         else if (k == "hidden") foreach (var h in v.Split(',')) { if (h.Trim() != "") Hidden.Add(h.Trim()); }
         else if (k == "added" && v.Trim() != "") Added.Add(v.Trim());
         else if (k == "emu") { var e = EmulatorSetup.Parse(v); if (e != null) Emulators.Add(e); }
@@ -149,7 +192,9 @@ static class Settings {
 
   public static void Save() {
     try {
-      var lines = new List<string> { "city=" + City, "autoClose=" + (AutoClose ? "1" : "0"), "skipIntro=" + (SkipIntro ? "1" : "0"), "introMusic=" + (IntroMusic ? "1" : "0"), "checkUpdates=" + (CheckUpdates ? "1" : "0"), "showNews=" + (ShowNews ? "1" : "0"), "driveRescan=" + (DriveRescan ? "1" : "0"), "controller=" + (Controller ? "1" : "0"), "epicDirect=" + (EpicDirect ? "1" : "0"), "theme=" + Theme, "accent=" + Accent, "priority=" + Priority, "monitor=" + Monitor, "lastBounds=" + LastBounds, "hidden=" + string.Join(",", Hidden.ToArray()) };
+      var lines = new List<string> { "city=" + City, "autoClose=" + (AutoClose ? "1" : "0"), "skipIntro=" + (SkipIntro ? "1" : "0"), "introMusic=" + (IntroMusic ? "1" : "0"), "checkUpdates=" + (CheckUpdates ? "1" : "0"), "showNews=" + (ShowNews ? "1" : "0"), "driveRescan=" + (DriveRescan ? "1" : "0"), "controller=" + (Controller ? "1" : "0"), "epicDirect=" + (EpicDirect ? "1" : "0"), "steamDirect=" + (SteamDirect ? "1" : "0"), "listView=" + (ListView ? "1" : "0"), "cpuTemp=" + (CpuTemp ? "1" : "0"), "fullScreen=" + (FullScreen ? "1" : "0"), "theme=" + Theme, "accent=" + Accent, "priority=" + Priority, "monitor=" + Monitor, "lastBounds=" + LastBounds, "hidden=" + string.Join(",", Hidden.ToArray()), "favorites=" + string.Join("|", Favorites.ToArray()), "sort=" + Sort, "introSong=" + IntroSong, "backupDir=" + BackupDir, "autoBackup=" + (AutoBackup ? "1" : "0"), "hoverCard=" + (HoverCard ? "1" : "0"), "transparent=" + (Transparent ? "1" : "0"), "opacity=" + OpacityLevel, "hidusbf=" + HidusbfSetup, "streamerMode=" + (StreamerMode ? "1" : "0"), "helperAtStartup=" + (HelperAtStartup ? "1" : "0"), "perfGroup=" + (PerfGroupJoined ? "1" : "0"), "streamTwitch=" + (StreamTwitch ? "1" : "0"), "streamOnlyLive=" + (StreamOnlyLive ? "1" : "0"),
+      "streamPlaying=" + StreamPlayingTitle, "streamIdle=" + StreamIdleTitle, "streamKick=" + (StreamKick ? "1" : "0"), "streamYouTube=" + (StreamYouTube ? "1" : "0"),
+      "streamChangeTitle=" + (StreamChangeTitle ? "1" : "0"), "streamIdleCategory=" + StreamIdleCategory, "profiles=" + string.Join("\t", Profiles.Select(kv => kv.Key + "|" + kv.Value).ToArray()) };
       lines.AddRange(Added.Distinct(StringComparer.OrdinalIgnoreCase).Select(a => "added=" + a));
       lines.AddRange(Emulators.Select(e => "emu=" + e.Save()));
       File.WriteAllLines(file, lines.ToArray());
@@ -195,6 +240,8 @@ static class Theme {
       case "Ubisoft": return Color.FromArgb(40, 70, 190);
       case "EA": return Color.FromArgb(200, 45, 60);
       case "Battle.net": return Color.FromArgb(0, 135, 215);
+      case "Amazon": return Color.FromArgb(0, 168, 225);
+      case "Xbox": return Color.FromArgb(16, 124, 16);
       case "Emulators": return Color.FromArgb(0, 150, 136);
       default: return Accent;
     }
@@ -216,7 +263,10 @@ static class Theme {
 }
 
 static class Web {
-  static Web() { Program.Try(() => ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072); } // TLS 1.2
+  static Web() {
+    Program.Try(() => ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072);   // TLS 1.2
+    Program.Try(() => { if (ServicePointManager.DefaultConnectionLimit < 8) ServicePointManager.DefaultConnectionLimit = 8; });   // allow downloads side by side
+  }
 
   public static WebClient Client() {
     var w = new WebClient { Encoding = System.Text.Encoding.UTF8 };
@@ -240,6 +290,79 @@ static class Json {
     return Regex.IsMatch(json, "\"" + Regex.Escape(key) + "\"\\s*:\\s*true", RegexOptions.IgnoreCase);
   }
   // Flat objects (no nested braces) that contain the given key
+  // A full parse, for files whose layout isn't flat: objects become Dictionary<string, object>, arrays List<object>,
+  // strings string, numbers double, true/false bool, null null
+  public static object Parse(string json) { int i = 0; var v = Value(json, ref i); return v; }
+  static void Space(string s, ref int i) { while (i < s.Length && char.IsWhiteSpace(s[i])) i++; }
+  static object Value(string s, ref int i) {
+    Space(s, ref i);
+    if (i >= s.Length) throw new FormatException("JSON ended early");
+    char c = s[i];
+    if (c == '{') {
+      var d = new Dictionary<string, object>(); i++;
+      Space(s, ref i);
+      if (i < s.Length && s[i] == '}') { i++; return d; }
+      while (true) {
+        Space(s, ref i);
+        var key = (string)Value(s, ref i);
+        Space(s, ref i);
+        if (i >= s.Length || s[i] != ':') throw new FormatException("expected :");
+        i++;
+        d[key] = Value(s, ref i);
+        Space(s, ref i);
+        if (i < s.Length && s[i] == ',') { i++; continue; }
+        if (i < s.Length && s[i] == '}') { i++; return d; }
+        throw new FormatException("expected , or }");
+      }
+    }
+    if (c == '[') {
+      var l = new List<object>(); i++;
+      Space(s, ref i);
+      if (i < s.Length && s[i] == ']') { i++; return l; }
+      while (true) {
+        l.Add(Value(s, ref i));
+        Space(s, ref i);
+        if (i < s.Length && s[i] == ',') { i++; continue; }
+        if (i < s.Length && s[i] == ']') { i++; return l; }
+        throw new FormatException("expected , or ]");
+      }
+    }
+    if (c == '"') {
+      var sb = new System.Text.StringBuilder(); i++;
+      while (i < s.Length && s[i] != '"') {
+        if (s[i] == '\\' && i + 1 < s.Length) {
+          char e = s[++i];
+          switch (e) {
+            case 'n': sb.Append('\n'); break; case 't': sb.Append('\t'); break; case 'r': sb.Append('\r'); break;
+            case 'b': sb.Append('\b'); break; case 'f': sb.Append('\f'); break;
+            case 'u': sb.Append((char)Convert.ToInt32(s.Substring(i + 1, 4), 16)); i += 4; break;
+            default: sb.Append(e); break;
+          }
+          i++;
+        } else sb.Append(s[i++]);
+      }
+      i++;
+      return sb.ToString();
+    }
+    if (s.Length - i >= 4 && string.CompareOrdinal(s, i, "true", 0, 4) == 0) { i += 4; return true; }
+    if (s.Length - i >= 5 && string.CompareOrdinal(s, i, "false", 0, 5) == 0) { i += 5; return false; }
+    if (s.Length - i >= 4 && string.CompareOrdinal(s, i, "null", 0, 4) == 0) { i += 4; return null; }
+    int start = i;
+    while (i < s.Length && "+-0123456789.eE".IndexOf(s[i]) >= 0) i++;
+    if (i == start) throw new FormatException("unexpected " + c);
+    return double.Parse(s.Substring(start, i - start), System.Globalization.CultureInfo.InvariantCulture);
+  }
+  // Reads a path like "product.title" from a parsed object; null when missing
+  public static object At(object node, string path) {
+    foreach (var part in path.Split('.')) {
+      var d = node as Dictionary<string, object>;
+      object next;
+      if (d == null || !d.TryGetValue(part, out next)) return null;
+      node = next;
+    }
+    return node;
+  }
+
   public static IEnumerable<string> Objects(string json, string key) {
     foreach (Match m in Regex.Matches(json, "\\{(?:\"(?:\\\\.|[^\"\\\\])*\"|[^{}\"])*\\}"))
       if (m.Value.Contains("\"" + key + "\"")) yield return m.Value;
@@ -264,7 +387,12 @@ static class Native {
   static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
   // Black title bar with white text (Windows 11); dark title bar on Windows 10
+  // See-through windows (Settings > Appearance): every Netbeast window passes through here
+  public static void ApplyOpacity(Form f) { Program.Try(() => f.Opacity = Settings.Transparent ? Math.Max(50, Math.Min(100, Settings.OpacityLevel)) / 100.0 : 1.0); }
+  public static void ApplyOpacityToAll() { foreach (Form f in Application.OpenForms) if (!(f is Intro)) ApplyOpacity(f); }
+
   public static void BlackTitleBar(Form f) {
+    ApplyOpacity(f);
     if (Program.Linux) return;                 // the desktop draws title bars on Linux
     f.HandleCreated += delegate {
       Program.Try(() => {

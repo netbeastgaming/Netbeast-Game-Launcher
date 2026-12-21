@@ -11,6 +11,22 @@ static class FpsWatch {
   static readonly string[] skip = { "setup", "unins", "crash", "redist", "prereq", "helper", "report", "anticheat", "launcher",
     "vc_redist", "dxsetup", "ue4prereq", "easyanticheat", "battleye", "cefprocess", "webhelper", "updater", "unitycrashhandler" };
 
+  // A game from the library that's running right now (started any way: Netbeast, Steam, a desktop shortcut...), or null
+  public static Game RunningGame() {
+    var map = index;
+    if (map.Count == 0) return null;
+    Process[] all;
+    try { all = Process.GetProcesses(); } catch { return null; }
+    try {
+      foreach (var p in all) {
+        string name; try { name = p.ProcessName.ToLowerInvariant(); } catch { continue; }
+        Game g;
+        if (map.TryGetValue(name, out g)) return g;
+      }
+    } finally { foreach (var p in all) p.Dispose(); }
+    return null;
+  }
+
   // Built in the background after each library scan
   public static void Build(List<Game> games) {
     var map = new Dictionary<string, Game>();

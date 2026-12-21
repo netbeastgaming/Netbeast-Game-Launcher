@@ -1,6 +1,7 @@
-bin/
-obj/
+/bin/
+/obj/
 *.exe
+!third_party/**/*.exe
 *.pdb
 Netbeast-error.txt
-!third_party/**/*.exe
+src/BuiltInKeys.cs
