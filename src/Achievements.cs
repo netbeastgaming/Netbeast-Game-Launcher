@@ -64,7 +64,7 @@ class AchievementsWindow : Form {
     if (Library.SteamRoot == null || !Directory.Exists(Path.Combine(Library.SteamRoot, "userdata"))) { Say("Steam data folder not found."); return; }
     // Steam keeps one file per game for each account on this PC; use the newest
     var file = Directory.GetDirectories(Path.Combine(Library.SteamRoot, "userdata"))
-      .Select(d => Path.Combine(d, @"config\librarycache\" + appId + ".json"))
+      .Select(d => Path.Combine(d, "config", "librarycache", appId + ".json"))
       .Where(File.Exists).OrderByDescending(File.GetLastWriteTime).FirstOrDefault();
     var json = file == null ? "" : File.ReadAllText(file, System.Text.Encoding.UTF8);
     var found = Json.Objects(json, "strID").Select(o => new Achievement {

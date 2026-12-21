@@ -19,14 +19,31 @@ static class Library {
   public const int CoverW = 176, CoverH = 256;
   public static string SteamRoot;
   public static string EpicNote = "";
+  public static readonly string[] Launchers = Program.Linux ? new[] { "Steam", "Epic", "GOG" } : new[] { "Steam", "Epic", "Rockstar", "GOG", "Ubisoft", "EA", "Battle.net" };
+  static bool On(string store) { return !Settings.Hidden.Contains(store); }
 
   public static List<Game> Scan() {
     var games = new List<Game>();
-    Program.Try(() => Steam(games));
-    Program.Try(() => Epic(games));
-    Program.Try(() => Rockstar(games));
-    Program.Try(() => Gog(games));
+    if (Program.Linux) {
+      if (On("Steam")) Program.Try(() => Steam(games));
+      if (On("Epic")) Program.Try(() => HeroicEpic(games));
+      if (On("GOG")) Program.Try(() => HeroicGog(games));
+      EpicNote = "";
+      Program.Try(() => Added(games));
+      return Finish(games);
+    }
+    if (On("Steam")) Program.Try(() => Steam(games));
+    if (On("Epic")) Program.Try(() => Epic(games)); else EpicNote = "";
+    if (On("Rockstar")) Program.Try(() => Rockstar(games));
+    if (On("GOG")) Program.Try(() => Gog(games));
+    if (On("Ubisoft")) Program.Try(() => Ubisoft(games));
+    if (On("EA")) Program.Try(() => Ea(games));
+    if (On("Battle.net")) Program.Try(() => BattleNet(games));
     Program.Try(() => Added(games));
+    return Finish(games);
+  }
+
+  static List<Game> Finish(List<Game> games) {
     var unique = games.GroupBy(g => g.Key).Select(x => x.First()).OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase).ToList();
     foreach (var g in unique) Program.Try(() => g.NoLauncher = RunsAlone(g));
     return unique;
@@ -43,12 +60,20 @@ static class Library {
 
   // ---------- Steam ----------
   static void Steam(List<Game> games) {
-    var root = Reg(Registry.CurrentUser, @"Software\Valve\Steam", "SteamPath");
-    if (root == null) return;
-    root = root.Replace('/', '\\');
+    string root;
+    if (Program.Linux) {
+      var home = Environment.GetFolderPath(Environment.SpecialFolder.Personal);
+      root = new[] { ".local/share/Steam", ".steam/steam", ".steam/root", ".var/app/com.valvesoftware.Steam/.local/share/Steam" }
+        .Select(p => Path.Combine(home, p)).FirstOrDefault(p => Directory.Exists(Path.Combine(p, "steamapps")));
+      if (root == null) return;
+    } else {
+      root = Reg(Registry.CurrentUser, @"Software\Valve\Steam", "SteamPath");
+      if (root == null) return;
+      root = root.Replace('/', '\\');
+    }
     SteamRoot = root;
     var libs = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { root };
-    var vdf = Path.Combine(root, @"steamapps\libraryfolders.vdf");
+    var vdf = Path.Combine(root, "steamapps", "libraryfolders.vdf");
     if (File.Exists(vdf))
       foreach (Match m in Regex.Matches(File.ReadAllText(vdf), "\"path\"\\s+\"([^\"]+)\""))
         libs.Add(m.Groups[1].Value.Replace("\\\\", "\\"));
@@ -61,8 +86,9 @@ static class Library {
         if (name.StartsWith("Steamworks") || name.StartsWith("Steam Linux Runtime") || name.StartsWith("Proton")) continue;
         games.Add(new Game {
           Name = name, Store = "Steam", AppId = id,
-          Target = Path.Combine(root, "steam.exe"), Args = "-silent -applaunch " + id,
-          Folder = Path.Combine(lib, @"steamapps\common\" + (VdfValue(t, "installdir") ?? ""))
+          Target = Program.Linux ? "steam://rungameid/" + id : Path.Combine(root, "steam.exe"),
+          Args = Program.Linux ? "" : "-silent -applaunch " + id,
+          Folder = Path.Combine(lib, "steamapps", "common", VdfValue(t, "installdir") ?? "")
         });
       }
     });
@@ -157,6 +183,45 @@ static class Library {
     }
   }
 
+  // ---------- Heroic Games Launcher (Epic and GOG on Linux) ----------
+  static string HeroicFile(params string[] parts) {
+    var home = Environment.GetFolderPath(Environment.SpecialFolder.Personal);
+    foreach (var root in new[] { ".config/heroic", ".var/app/com.heroicgameslauncher.hgl/config/heroic" }) {
+      var f = Path.Combine(new[] { home, root }.Concat(parts).ToArray());
+      if (File.Exists(f)) return f;
+    }
+    return null;
+  }
+
+  static void HeroicEpic(List<Game> games) {
+    var file = HeroicFile("legendaryConfig", "legendary", "installed.json");
+    if (file == null) return;
+    var json = File.ReadAllText(file);
+    var starts = Regex.Matches(json, "\"app_name\"").Cast<Match>().Select(m => m.Index).ToList();
+    for (int i = 0; i < starts.Count; i++) {
+      var part = json.Substring(starts[i], (i + 1 < starts.Count ? starts[i + 1] : json.Length) - starts[i]);
+      var app = Json.Text(part, "app_name"); var dir = Json.Text(part, "install_path");
+      if (app == "" || dir == "" || Json.True(part, "is_dlc") || !Directory.Exists(dir)) continue;
+      var title = Json.Text(part, "title");
+      games.Add(new Game { Name = title != "" ? title : Path.GetFileName(dir), Store = "Epic", AppId = app, Folder = dir,
+        Target = "heroic://launch?appName=" + Uri.EscapeDataString(app) + "&runner=legendary" });
+    }
+  }
+
+  static void HeroicGog(List<Game> games) {
+    var file = HeroicFile("gog_store", "installed.json");
+    if (file == null) return;
+    var json = File.ReadAllText(file);
+    var starts = Regex.Matches(json, "\"appName\"").Cast<Match>().Select(m => m.Index).ToList();
+    for (int i = 0; i < starts.Count; i++) {
+      var part = json.Substring(starts[i], (i + 1 < starts.Count ? starts[i + 1] : json.Length) - starts[i]);
+      var app = Json.Text(part, "appName"); var dir = Json.Text(part, "install_path");
+      if (app == "" || dir == "" || !Directory.Exists(dir)) continue;
+      games.Add(new Game { Name = Path.GetFileName(dir.TrimEnd('/')), Store = "GOG", AppId = app, Folder = dir,
+        Target = "heroic://launch?appName=" + Uri.EscapeDataString(app) + "&runner=gog" });
+    }
+  }
+
   // ---------- Rockstar ----------
   static void Rockstar(List<Game> games) {
     var exes = new[] { "PlayGTAV.exe", "GTA5_Enhanced.exe", "PlayRDR2.exe", "PlayGTAIV.exe", "PlayMaxPayne3.exe", "PlayLANoire.exe", "PlayBully.exe", "RDR.exe" };
@@ -189,6 +254,61 @@ static class Library {
     }
   }
 
+  // ---------- Ubisoft Connect ----------
+  static void Ubisoft(List<Game> games) {
+    using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\WOW6432Node\Ubisoft\Launcher\Installs")) {
+      if (k == null) return;
+      foreach (var id in k.GetSubKeyNames()) Program.Try(() => {
+        using (var g = k.OpenSubKey(id)) {
+          var dir = g.GetValue("InstallDir") as string;
+          if (dir == null) return;
+          dir = dir.Replace('/', '\\').TrimEnd('\\');
+          if (!Directory.Exists(dir)) return;
+          games.Add(new Game { Name = Path.GetFileName(dir), Store = "Ubisoft", AppId = id, Folder = dir, Target = "uplay://launch/" + id + "/0" });
+        }
+      });
+    }
+  }
+
+  // ---------- EA app ----------
+  static void Ea(List<Game> games) {
+    foreach (var root in new[] { @"SOFTWARE\WOW6432Node\EA Games", @"SOFTWARE\WOW6432Node\Electronic Arts" })
+      using (var k = Registry.LocalMachine.OpenSubKey(root)) {
+        if (k == null) continue;
+        foreach (var name in k.GetSubKeyNames()) Program.Try(() => {
+          if (name.Contains("EA Desktop") || name.Contains("EA app") || name.Contains("Origin")) return;
+          using (var g = k.OpenSubKey(name)) {
+            var dir = g.GetValue("Install Dir") as string;
+            if (dir == null || !Directory.Exists(dir)) return;
+            var game = new Game { Name = name, Store = "EA", AppId = name, Folder = dir.TrimEnd('\\') };
+            game.Target = MainExe(game);
+            if (game.Target != null) games.Add(game);
+          }
+        });
+      }
+  }
+
+  // ---------- Battle.net (found through Windows' list of installed programs) ----------
+  static void BattleNet(List<Game> games) {
+    foreach (var root in new[] { @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall", @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall" })
+      using (var k = Registry.LocalMachine.OpenSubKey(root)) {
+        if (k == null) continue;
+        foreach (var id in k.GetSubKeyNames()) Program.Try(() => {
+          using (var g = k.OpenSubKey(id)) {
+            var uninstall = g.GetValue("UninstallString") as string ?? "";
+            var name = g.GetValue("DisplayName") as string;
+            var dir = g.GetValue("InstallLocation") as string;
+            if (name == null || dir == null || name == "Battle.net") return;
+            if (uninstall.IndexOf("Battle.net", StringComparison.OrdinalIgnoreCase) < 0 && uninstall.IndexOf("Blizzard Uninstaller", StringComparison.OrdinalIgnoreCase) < 0) return;
+            if (!Directory.Exists(dir)) return;
+            var game = new Game { Name = name, Store = "Battle.net", AppId = id, Folder = dir.TrimEnd('\\') };
+            game.Target = MainExe(game);
+            if (game.Target != null) games.Add(game);
+          }
+        });
+      }
+  }
+
   // ---------- Added by hand ----------
   static void Added(List<Game> games) {
     foreach (var exe in Settings.Added)
@@ -200,8 +320,9 @@ static class Library {
   static readonly string[] launcherSigns = { "steam_api", "eossdk", "easyanticheat", "beservice", "beclient", "battleye", "uplay_", "upc_r", "socialclub", "galaxy.dll", "galaxy64.dll" };
 
   static bool RunsAlone(Game g) {
+    if (Program.Linux && g.Store != "Added") return false;
     if (g.Store == "GOG") return true;
-    if (g.Store == "Rockstar" || g.Name == "Fortnite") return false;
+    if (g.Store == "Rockstar" || g.Store == "Ubisoft" || g.Store == "EA" || g.Store == "Battle.net" || g.Name == "Fortnite") return false;
     if (g.Folder == null || !Directory.Exists(g.Folder)) return false;
     bool exe = false;
     foreach (var f in Directory.EnumerateFiles(g.Folder, "*", SearchOption.AllDirectories)) {
@@ -216,7 +337,7 @@ static class Library {
   static readonly string[] skipExe = { "setup", "unins", "crash", "redist", "anticheat", "prereq", "helper", "report", "launcher", "vc_", "dxsetup", "ue4prereq", "eac" };
 
   public static string MainExe(Game g) {
-    if (g.Store != "Steam" && g.Store != "Epic" && File.Exists(g.Target) && g.Target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return g.Target;
+    if (g.Target != null && !g.Target.Contains("://") && g.Store != "Steam" && g.Store != "Epic" && File.Exists(g.Target) && g.Target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return g.Target;
     if (g.Folder == null || !Directory.Exists(g.Folder)) return null;
     var best = new DirectoryInfo(g.Folder).EnumerateFiles("*.exe", SearchOption.AllDirectories)
       .Where(f => !skipExe.Any(w => f.Name.ToLowerInvariant().Contains(w)))
@@ -232,7 +353,7 @@ static class Library {
   static Image SteamCover(string id) {
     string file = null;
     if (SteamRoot != null) {
-      var cache = Path.Combine(SteamRoot, @"appcache\librarycache");
+      var cache = Path.Combine(SteamRoot, "appcache", "librarycache");
       var flat = Path.Combine(cache, id + "_library_600x900.jpg");
       var nested = Path.Combine(cache, id);
       if (File.Exists(flat)) file = flat;

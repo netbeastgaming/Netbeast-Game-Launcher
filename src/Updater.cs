@@ -1,0 +1,74 @@
+// Netbeast - checking GitHub for a newer version, downloading it and swapping it in
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Reflection;
+using System.Text.RegularExpressions;
+using System.Windows.Forms;
+
+static class Updater {
+  public const string Repo = "netbeastgaming/netbeast";
+
+  public class Release { public string Version, Url, Page; }
+
+  public static string ExePath { get { return Assembly.GetEntryAssembly().Location; } }
+
+  static Version Parse(string tag) {
+    tag = (tag ?? "").Trim().TrimStart('v', 'V');
+    if (tag.IndexOf('.') < 0) tag += ".0";
+    Version v;
+    return Version.TryParse(tag, out v) ? v : null;
+  }
+
+  // The newest release if it's newer than this copy; null when up to date or nothing is published yet
+  public static Release CheckNewer() {
+    string json;
+    try { json = Web.Get("https://api.github.com/repos/" + Repo + "/releases/latest"); }
+    catch (WebException x) {
+      var r = x.Response as HttpWebResponse;
+      if (r != null && r.StatusCode == HttpStatusCode.NotFound) return null; // no releases yet
+      throw;
+    }
+    var tag = Json.Text(json, "tag_name");
+    Version latest = Parse(tag), mine = Parse(Program.Version);
+    if (latest == null || mine == null || latest <= mine) return null;
+    foreach (Match m in Regex.Matches(json, "\"browser_download_url\"\\s*:\\s*\"([^\"]+)\""))
+      if (m.Groups[1].Value.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        return new Release { Version = tag.TrimStart('v', 'V'), Url = m.Groups[1].Value, Page = Json.Text(json, "html_url") };
+    return null;
+  }
+
+  // Downloads in the background; progress and done are called on the window thread
+  public static void Download(Release r, Action<int> progress, Action<Exception, string> done) {
+    var file = Path.Combine(Path.GetTempPath(), "Netbeast-" + r.Version + ".exe");
+    var w = Web.Client();
+    w.DownloadProgressChanged += (o, e) => progress(e.ProgressPercentage);
+    w.DownloadFileCompleted += (o, e) => { w.Dispose(); done(e.Error, file); };
+    w.DownloadFileAsync(new Uri(r.Url), file);
+  }
+
+  // Swaps the running program for the downloaded one, starts it and closes this copy
+  public static void Install(string downloaded) {
+    var bytes = File.ReadAllBytes(downloaded);
+    if (bytes.Length < 20000 || bytes[0] != 'M' || bytes[1] != 'Z') throw new Exception("The download doesn't look like a Netbeast program file.");
+    var exe = ExePath; var old = exe + ".old";
+    if (File.Exists(old)) File.Delete(old);
+    File.Move(exe, old);                       // a running program can be renamed, not overwritten
+    try { File.Copy(downloaded, exe); }
+    catch { File.Move(old, exe); throw; }
+    Program.Try(() => File.Delete(downloaded));
+    var args = "/updated " + Process.GetCurrentProcess().Id;
+    if (Program.OnMono) Process.Start(new ProcessStartInfo("mono", "\"" + exe + "\" " + args) { UseShellExecute = false });
+    else Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false });
+    Application.Exit();
+  }
+
+  // Run by the new copy: remove the previous program file
+  public static void CleanUp() {
+    for (int i = 0; i < 10; i++) {
+      try { var old = ExePath + ".old"; if (File.Exists(old)) File.Delete(old); return; }
+      catch { System.Threading.Thread.Sleep(500); }
+    }
+  }
+}

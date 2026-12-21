@@ -12,7 +12,7 @@ static class LauncherCloser {
   static readonly string[] skip = { "setup", "crash", "redist", "unins", "prereq", "helper", "report", "anticheat" };
 
   public static void Watch(Game g) {
-    if (g.Store != "Steam" && g.Store != "Epic" && g.Store != "Rockstar") return;
+    if (Program.Linux || g.Store == "GOG" || g.Store == "Added") return; // Windows only
     var store = g.Store; var dir = g.Folder;
     var t = new Thread(() => Program.Try(() => {
       if (dir == null || !Directory.Exists(dir)) return;
@@ -44,6 +44,9 @@ static class LauncherCloser {
       }
     } else if (store == "Epic") {
       foreach (var p in Process.GetProcessesByName("EpicGamesLauncher")) Program.Try(p.Kill);
+    } else if (store == "Ubisoft" || store == "EA" || store == "Battle.net") {
+      var names = store == "Ubisoft" ? new[] { "upc", "UbisoftConnect" } : store == "EA" ? new[] { "EADesktop" } : new[] { "Battle.net" };
+      foreach (var n in names) foreach (var p in Process.GetProcessesByName(n)) Program.Try(p.Kill);
     } else if (store == "Rockstar") {
       foreach (var p in Process.GetProcessesByName("Launcher"))
         Program.Try(() => { if (p.MainModule.FileName.IndexOf("Rockstar", StringComparison.OrdinalIgnoreCase) >= 0) p.Kill(); });

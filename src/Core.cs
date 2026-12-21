@@ -6,18 +6,32 @@ using System.Drawing.Drawing2D;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
 
+[assembly: AssemblyTitle("Netbeast")]
+[assembly: AssemblyProduct("Netbeast")]
+[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyFileVersion("1.0.0.0")]
+
 static class Program {
+  public const string Version = "1.0";
+  public static readonly bool Linux = Environment.OSVersion.Platform == PlatformID.Unix || Environment.OSVersion.Platform == PlatformID.MacOSX;
+  public static readonly bool OnMono = Type.GetType("Mono.Runtime") != null;
   // Hands work from background threads back to the window thread
   public static SynchronizationContext Ui;
   public static readonly string DataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Netbeast");
 
   [STAThread]
   static void Main(string[] args) {
+    // started by the updater: wait for the old copy to close first
+    int oldPid = 0;
+    for (int i = 0; i < args.Length - 1; i++) if (args[i] == "/updated") int.TryParse(args[i + 1], out oldPid);
+    if (oldPid > 0) Try(() => System.Diagnostics.Process.GetProcessById(oldPid).WaitForExit(15000));
+
     bool first;
     var wake = new EventWaitHandle(false, EventResetMode.AutoReset, "NetbeastWake", out first);
     if (!first) { wake.Set(); return; } // already running: bring that window forward
@@ -32,8 +46,9 @@ static class Program {
 
     bool tray = args.Any(a => a.Equals("/tray", StringComparison.OrdinalIgnoreCase));
     Settings.Load();
-    if (!tray) Application.Run(new Intro());
-    Application.Run(new MainForm(tray, wake));
+    if (oldPid > 0) Updater.CleanUp();
+    if (!tray && !Settings.SkipIntro && oldPid == 0) Application.Run(new Intro());
+    Application.Run(new MainForm(tray, wake) { JustUpdated = oldPid > 0 });
   }
 
   public static void Report(Exception x) {
@@ -46,12 +61,31 @@ static class Program {
   }
 
   public static void Try(Action a) { try { a(); } catch { } }
+
+  // Opens a web link, folder or launch link with the system's default handler
+  public static void Open(string target) {
+    if (Linux) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("xdg-open", "\"" + target + "\"") { UseShellExecute = false });
+    else System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(target) { UseShellExecute = true });
+  }
+
+  // Runs a command-line tool and returns its output, or null
+  public static string Run(string tool, string args) {
+    try {
+      var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(tool, args) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true });
+      var text = p.StandardOutput.ReadToEnd();
+      p.WaitForExit(3000);
+      return p.ExitCode == 0 ? text : null;
+    } catch { return null; }
+  }
 }
 
 static class Settings {
   static readonly string file = Path.Combine(Program.DataDir, "settings.txt");
   public static string City = "";            // "label|lat|lon", or a plain city name
   public static volatile bool AutoClose = true;
+  public static bool SkipIntro;
+  public static bool CheckUpdates = true;
+  public static HashSet<string> Hidden = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
   public static List<string> Added = new List<string>();
 
   public static void Load() {
@@ -63,6 +97,9 @@ static class Settings {
         string k = line.Substring(0, i), v = line.Substring(i + 1);
         if (k == "city") City = v;
         else if (k == "autoClose") AutoClose = v != "0";
+        else if (k == "skipIntro") SkipIntro = v == "1";
+        else if (k == "checkUpdates") CheckUpdates = v != "0";
+        else if (k == "hidden") foreach (var h in v.Split(',')) { if (h.Trim() != "") Hidden.Add(h.Trim()); }
         else if (k == "added" && v.Trim() != "") Added.Add(v.Trim());
       }
     } catch { }
@@ -79,7 +116,7 @@ static class Settings {
 
   public static void Save() {
     try {
-      var lines = new List<string> { "city=" + City, "autoClose=" + (AutoClose ? "1" : "0") };
+      var lines = new List<string> { "city=" + City, "autoClose=" + (AutoClose ? "1" : "0"), "skipIntro=" + (SkipIntro ? "1" : "0"), "checkUpdates=" + (CheckUpdates ? "1" : "0"), "hidden=" + string.Join(",", Hidden.ToArray()) };
       lines.AddRange(Added.Distinct(StringComparer.OrdinalIgnoreCase).Select(a => "added=" + a));
       File.WriteAllLines(file, lines.ToArray());
     } catch { }
@@ -121,6 +158,9 @@ static class Theme {
       case "Epic": return Color.FromArgb(70, 72, 86);
       case "Rockstar": return Color.FromArgb(196, 130, 16);
       case "GOG": return Color.FromArgb(120, 40, 160);
+      case "Ubisoft": return Color.FromArgb(40, 70, 190);
+      case "EA": return Color.FromArgb(200, 45, 60);
+      case "Battle.net": return Color.FromArgb(0, 135, 215);
       default: return Accent;
     }
   }
@@ -143,7 +183,7 @@ static class Theme {
 static class Web {
   static Web() { Program.Try(() => ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072); } // TLS 1.2
 
-  static WebClient Client() {
+  public static WebClient Client() {
     var w = new WebClient { Encoding = System.Text.Encoding.UTF8 };
     w.Headers[HttpRequestHeader.UserAgent] = "Netbeast";
     return w;

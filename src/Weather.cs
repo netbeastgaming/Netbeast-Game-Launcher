@@ -29,12 +29,9 @@ class WeatherCard : Control {
     base.Dispose(disposing);
   }
 
-  protected override void OnClick(EventArgs e) {
-    base.OnClick(e);
-    var pick = CityPicker.Pick(FindForm());
-    if (pick == null) return;
-    Settings.City = pick; Settings.Save();
-    sky = "Loading..."; temp = "--"; wind = highLow = ""; Render();
+  // Called after the location is changed in Settings
+  public void CityChanged() {
+    sky = "Loading..."; temp = "--"; wind = highLow = place = ""; Render();
     RefreshWeather();
   }
 
@@ -72,7 +69,7 @@ class WeatherCard : Control {
       ui.Post(delegate {
         busy = 0;
         if (IsDisposed) return;
-        if (error != null) { temp = "--"; sky = "Weather unavailable"; wind = ""; highLow = "Click to choose a city"; place = ""; code = 3; day = true; }
+        if (error != null) { temp = "--"; sky = "Weather unavailable"; wind = ""; highLow = "Click to open settings"; place = ""; code = 3; day = true; }
         else { temp = t; sky = s; wind = w; highLow = hl; place = name; code = c; day = d; }
         Render();
       }, null);

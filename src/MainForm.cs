@@ -11,13 +11,13 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 class MainForm : Form {
-  const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-  static readonly string[] stores = { "All", "Steam", "Epic", "Rockstar", "GOG", "Added" };
+  static readonly string[] stores = new[] { "All" }.Concat(Library.Launchers).Concat(new[] { "Added" }).ToArray();
 
   readonly SynchronizationContext ui = Program.Ui ?? new WindowsFormsSynchronizationContext();
   readonly EventWaitHandle wake;
   readonly bool startHidden;
   bool firstShow = true, exiting, toldAboutTray;
+  public bool JustUpdated;
 
   List<Game> games = new List<Game>();
   string filter = "All";
@@ -32,8 +32,6 @@ class MainForm : Form {
   readonly Label empty = new Label { Dock = DockStyle.Fill, ForeColor = Theme.Dim, TextAlign = ContentAlignment.MiddleCenter, Font = Theme.Font(12), Visible = false };
   readonly MonitorBar monitor = new MonitorBar();
   readonly WeatherCard weather = new WeatherCard();
-  readonly CheckBox autoClose = new CheckBox { Text = "Close launchers after playing", AutoSize = true, ForeColor = Theme.Dim, Margin = new Padding(16, 9, 0, 0) };
-  readonly CheckBox autoStart = new CheckBox { Text = "Start with Windows", AutoSize = true, ForeColor = Theme.Dim, Margin = new Padding(16, 9, 0, 0) };
   readonly NotifyIcon tray = new NotifyIcon { Text = "Netbeast" };
   readonly ToolTip tips = new ToolTip();
   readonly System.Windows.Forms.Timer statsTimer = new System.Windows.Forms.Timer { Interval = 2000 };
@@ -41,7 +39,7 @@ class MainForm : Form {
 
   public MainForm(bool hidden, EventWaitHandle wakeHandle) {
     startHidden = hidden; wake = wakeHandle;
-    Text = "Netbeast"; Size = new Size(1200, 820); MinimumSize = new Size(860, 680);
+    Text = "Netbeast " + Program.Version; Size = new Size(1200, 820); MinimumSize = new Size(860, 680);
     StartPosition = FormStartPosition.CenterScreen; BackColor = Theme.Bg; ForeColor = Color.White;
     Font = Theme.Font(10); DoubleBuffered = true;
     Program.Try(() => Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath));
@@ -54,18 +52,19 @@ class MainForm : Form {
     Controls.Add(content); Controls.Add(top); Controls.Add(side); Controls.Add(monitor);
 
     BuildTray();
+    Startup.RefreshPath();
     statsTimer.Tick += delegate { ReadStats(); };
   }
 
   // ---------- layout ----------
   Control BuildSidebar() {
     var side = new Panel { Dock = DockStyle.Left, Width = 224, BackColor = Theme.Panel, Padding = new Padding(16, 16, 16, 16) };
-    var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false };
-    flow.Controls.Add(new Logo { Margin = new Padding(0, 0, 0, 22) });
+    var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true };
+    flow.Controls.Add(new Logo { Margin = new Padding(0, 0, 0, 18) });
     foreach (var s in stores) {
       var name = s;
-      var b = Theme.FlatButton(s == "All" ? "All games" : s, 192, 38);
-      b.Margin = new Padding(0, 0, 0, 4);
+      var b = Theme.FlatButton(s == "All" ? "All games" : s, 186, 34);
+      b.Margin = new Padding(0, 0, 0, 3);
       b.Click += delegate { filter = name; ShowGames(); };
       b.Paint += (o, e) => {
         int n; if (!counts.TryGetValue(name, out n)) return;
@@ -75,11 +74,13 @@ class MainForm : Form {
       };
       tabs[s] = b; flow.Controls.Add(b);
     }
-    var add = Theme.FlatButton("+  Add a game", 192, 38); add.Margin = new Padding(0, 22, 0, 4); add.Click += delegate { AddGame(); };
-    var rescan = Theme.FlatButton("\u21BB  Rescan library", 192, 38); rescan.Click += delegate { Rescan(); };
-    flow.Controls.Add(add); flow.Controls.Add(rescan);
+    var add = Theme.FlatButton("+  Add a game", 186, 34); add.Margin = new Padding(0, 18, 0, 3); add.Click += delegate { AddGame(); };
+    var rescan = Theme.FlatButton("\u21BB  Rescan library", 186, 34); rescan.Margin = new Padding(0, 0, 0, 3); rescan.Click += delegate { Rescan(); };
+    var settings = Theme.FlatButton("\u2699  Settings", 186, 34); settings.Click += delegate { OpenSettings(); };
+    flow.Controls.Add(add); flow.Controls.Add(rescan); flow.Controls.Add(settings);
     weather.Dock = DockStyle.Bottom;
-    tips.SetToolTip(weather, "Click to change city");
+    tips.SetToolTip(weather, "Click to open settings");
+    weather.Click += delegate { OpenSettings(); };
     side.Controls.Add(flow); side.Controls.Add(weather);
     return side;
   }
@@ -91,30 +92,11 @@ class MainForm : Form {
     Theme.Placeholder(search, "Search your games");
     search.TextChanged += delegate { ShowGames(); };
     box.Controls.Add(search);
-    var options = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 430, WrapContents = false, FlowDirection = FlowDirection.LeftToRight };
-    autoClose.Checked = Settings.AutoClose;
-    autoClose.CheckedChanged += delegate { Settings.AutoClose = autoClose.Checked; Settings.Save(); };
-    tips.SetToolTip(autoClose, "About a minute after you quit a game started here, its Steam, Epic or Rockstar launcher is closed.");
-    Program.Try(() => {
-      using (var run = Registry.CurrentUser.OpenSubKey(RunKey, true)) {
-        autoStart.Checked = run.GetValue("Netbeast") != null;
-        if (autoStart.Checked) run.SetValue("Netbeast", StartCommand()); // keep the path current if the exe moved
-      }
-    });
-    autoStart.CheckedChanged += delegate {
-      Program.Try(() => {
-        using (var run = Registry.CurrentUser.OpenSubKey(RunKey, true)) {
-          if (autoStart.Checked) run.SetValue("Netbeast", StartCommand()); else run.DeleteValue("Netbeast", false);
-        }
-      });
-    };
-    tips.SetToolTip(autoStart, "Starts Netbeast in the tray when you sign in to Windows.");
-    options.Controls.Add(autoClose); options.Controls.Add(autoStart);
-    top.Controls.Add(box); top.Controls.Add(options);
+    top.Controls.Add(box);
     return top;
   }
 
-  static string StartCommand() { return "\"" + Application.ExecutablePath + "\" /tray"; }
+  void OpenSettings() { SettingsWindow.Open(this, () => weather.CityChanged(), () => { ShowGames(); Rescan(true); }); }
 
   void BuildTray() {
     tray.Icon = Icon ?? SystemIcons.Application;
@@ -122,6 +104,7 @@ class MainForm : Form {
     tray.ContextMenuStrip.Items.Add("Open Netbeast", null, delegate { ShowFromTray(); });
     tray.ContextMenuStrip.Items.Add("Exit", null, delegate { exiting = true; Close(); });
     tray.MouseClick += (o, e) => { if (e.Button == MouseButtons.Left) ShowFromTray(); };
+    tray.BalloonTipClicked += delegate { ShowFromTray(); if (!JustUpdated) OpenSettings(); };
     tray.Visible = true;
   }
 
@@ -142,6 +125,16 @@ class MainForm : Form {
     ThreadPool.QueueUserWorkItem(delegate { var s = SystemInfo.Specs(); ui.Post(delegate { monitor.SetSpecs(s); }, null); });
     weather.RefreshWeather();
     Rescan();
+    if (JustUpdated) tray.ShowBalloonTip(4000, "Netbeast updated", "You're now on version " + Program.Version + ".", ToolTipIcon.Info);
+    else if (Settings.CheckUpdates && !sampleMode) ThreadPool.QueueUserWorkItem(delegate {
+      Thread.Sleep(5000);
+      Updater.Release r = null;
+      try { r = Updater.CheckNewer(); } catch { }
+      if (r != null) ui.Post(delegate {
+        status.Text = "Netbeast " + r.Version + " is available \u2014 open Settings to install it";
+        tray.ShowBalloonTip(6000, "Update available", "Netbeast " + r.Version + " is ready. Click here to open Settings and install it.", ToolTipIcon.Info);
+      }, null);
+    });
     var listener = new Thread(() => { while (true) { wake.WaitOne(); ui.Post(delegate { ShowFromTray(); }, null); } }) { IsBackground = true };
     listener.Start();
   }
@@ -180,8 +173,8 @@ class MainForm : Form {
   }
 
   // ---------- games ----------
-  void Rescan() {
-    if (scanning || sampleMode) return;
+  void Rescan(bool force = false) {
+    if ((scanning && !force) || sampleMode) return;
     scanning = true;
     int round = ++scanRound;
     status.Text = "Scanning your library...";
@@ -201,11 +194,15 @@ class MainForm : Form {
   void ShowGames() {
     if (InvokeRequired) { BeginInvoke((Action)ShowGames); return; }
     counts.Clear();
-    counts["All"] = games.Count;
+    counts["All"] = games.Count(g => !Settings.Hidden.Contains(g.Store));
     foreach (var s in stores.Skip(1)) counts[s] = games.Count(g => g.Store == s);
-    foreach (var kv in tabs) { kv.Value.BackColor = kv.Key == filter ? Theme.Accent : Theme.Panel; kv.Value.Invalidate(); }
+    if (filter != "All" && (Settings.Hidden.Contains(filter) || counts[filter] == 0) && !scanning) filter = "All";
+    foreach (var kv in tabs) {
+      kv.Value.Visible = kv.Key == "All" || (!Settings.Hidden.Contains(kv.Key) && counts[kv.Key] > 0);
+      kv.Value.BackColor = kv.Key == filter ? Theme.Accent : Theme.Panel; kv.Value.Invalidate();
+    }
 
-    var shown = games.Where(g => (filter == "All" || g.Store == filter) &&
+    var shown = games.Where(g => !Settings.Hidden.Contains(g.Store) && (filter == "All" || g.Store == filter) &&
       g.Name.IndexOf(search.Text.Trim(), StringComparison.OrdinalIgnoreCase) >= 0).ToList();
     grid.SuspendLayout();
     while (grid.Controls.Count > 0) grid.Controls[0].Dispose();
@@ -224,7 +221,7 @@ class MainForm : Form {
     grid.Visible = !empty.Visible;
     empty.Text = scanning ? "Scanning your library..." : games.Count == 0 ? "No games found yet.\nUse \u201C+ Add a game\u201D to add one." : "No games match.";
     if (!scanning)
-      status.Text = games.Count + " games   \u00B7   " + Library.EpicNote + "   \u00B7   \u2605 = likely runs without its launcher   \u00B7   right-click a game for more";
+      status.Text = games.Count + " games   \u00B7   " + (Library.EpicNote != "" ? Library.EpicNote + "   \u00B7   " : "") + "\u2605 = likely runs without its launcher   \u00B7   right-click a game for more";
   }
 
   ContextMenuStrip TileMenu(Game g) {
@@ -233,7 +230,7 @@ class MainForm : Form {
     if (g.Store == "Steam")
       m.Items.Add("\uD83C\uDFC6  Achievements", null, delegate { BeginInvoke((Action)(() => AchievementsWindow.Open(this, g))); });
     if (g.Folder != null)
-      m.Items.Add("\uD83D\uDCC1  Open install folder", null, delegate { Program.Try(() => Process.Start("explorer.exe", "\"" + g.Folder + "\"")); });
+      m.Items.Add("\uD83D\uDCC1  Open install folder", null, delegate { Program.Try(() => Program.Open(g.Folder)); });
     if (g.Store == "Added")
       m.Items.Add("\u2716  Remove from Netbeast", null, delegate {
         BeginInvoke((Action)(() => {
@@ -247,9 +244,17 @@ class MainForm : Form {
   void Play(Game g) {
     using (var a = new LaunchAnimation(g)) a.ShowDialog(this);
     try {
-      var p = new ProcessStartInfo(g.Target, g.Args) { UseShellExecute = true };
-      if (File.Exists(g.Target)) p.WorkingDirectory = Path.GetDirectoryName(g.Target);
-      Process.Start(p);
+      var dir = File.Exists(g.Target) ? Path.GetDirectoryName(g.Target) : null;
+      if (Program.Linux) {
+        if (g.Target.Contains("://")) Program.Open(g.Target);                       // steam:// and heroic:// links
+        else if (g.Target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))         // Windows game added by hand
+          Process.Start(new ProcessStartInfo("wine", "\"" + g.Target + "\" " + g.Args) { UseShellExecute = false, WorkingDirectory = dir ?? "" });
+        else Process.Start(new ProcessStartInfo(g.Target, g.Args) { UseShellExecute = false, WorkingDirectory = dir ?? "" });
+      } else {
+        var p = new ProcessStartInfo(g.Target, g.Args) { UseShellExecute = true };
+        if (dir != null) p.WorkingDirectory = dir;
+        Process.Start(p);
+      }
       status.Text = "Started " + g.Name;
       LauncherCloser.Watch(g);
     } catch (Exception x) {
@@ -258,7 +263,7 @@ class MainForm : Form {
   }
 
   void AddGame() {
-    using (var d = new OpenFileDialog { Title = "Choose a game's program file", Filter = "Programs (*.exe)|*.exe" }) {
+    using (var d = new OpenFileDialog { Title = "Choose a game's program file", Filter = Program.Linux ? "All files|*" : "Programs (*.exe)|*.exe" }) {
       if (d.ShowDialog(this) != DialogResult.OK) return;
       if (Settings.Added.Any(a => a.Equals(d.FileName, StringComparison.OrdinalIgnoreCase))) return;
       Settings.Added.Add(d.FileName); Settings.Save();
@@ -285,7 +290,7 @@ class GameGrid : FlowLayoutPanel {
 }
 
 class Logo : Control {
-  public Logo() { Size = new Size(192, 42); DoubleBuffered = true; }
+  public Logo() { Size = new Size(192, 48); DoubleBuffered = true; }
   protected override void OnPaint(PaintEventArgs e) {
     try {
       var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -294,7 +299,8 @@ class Logo : Control {
       using (var p = Theme.Round(badge, 9)) using (var b = new LinearGradientBrush(badge, Theme.Accent, Color.FromArgb(160, 80, 255), 45f)) g.FillPath(b, p);
       using (var mid = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
         g.DrawString("N", Theme.Font(17, FontStyle.Bold), Brushes.White, new RectangleF(badge.X, badge.Y + 1, badge.Width, badge.Height), mid);
-      g.DrawString("NETBEAST", Theme.Font(15, FontStyle.Bold), Brushes.White, 44, 6);
+      g.DrawString("NETBEAST", Theme.Font(15, FontStyle.Bold), Brushes.White, 44, 0);
+      using (var dim = new SolidBrush(Theme.Dim)) g.DrawString("Version " + Program.Version, Theme.Font(8.5f), dim, 46, 27);
     } catch { }
   }
 }

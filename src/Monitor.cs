@@ -1,6 +1,7 @@
 // Netbeast - live CPU / RAM / GPU readings and the system specs line
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Linq;
@@ -15,6 +16,7 @@ static class SystemInfo {
 
   // Called from one background thread at a time
   public static Snapshot Read() {
+    if (Program.Linux) return ReadLinux();
     var s = new Snapshot();
     Program.Try(() => {
       long idle, kernel, user;
@@ -36,7 +38,81 @@ static class SystemInfo {
     return s;
   }
 
+  // ---------- Linux: /proc, /sys and the NVIDIA tool ----------
+  static long lastIdleL, lastTotalL;
+
+  static Snapshot ReadLinux() {
+    var s = new Snapshot();
+    Program.Try(() => {
+      var f = File.ReadAllLines("/proc/stat")[0].Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+      long total = 0; for (int i = 1; i < f.Length; i++) total += long.Parse(f[i]);
+      long idle = long.Parse(f[4]) + (f.Length > 5 ? long.Parse(f[5]) : 0);
+      long span = total - lastTotalL;
+      if (lastTotalL != 0 && span > 0) s.Cpu = (int)Math.Max(0, Math.Min(100, 100 - 100 * (idle - lastIdleL) / span));
+      lastIdleL = idle; lastTotalL = total;
+    });
+    Program.Try(() => {
+      long total = MemInfo("MemTotal"), avail = MemInfo("MemAvailable");
+      if (total > 0) s.Ram = (int)(100 - avail * 100 / total);
+    });
+    var nv = Program.Run("nvidia-smi", "--query-gpu=utilization.gpu,temperature.gpu --format=csv,noheader,nounits");
+    if (nv != null) Program.Try(() => {
+      var v = nv.Trim().Split('\n')[0].Split(',');
+      s.Gpu = int.Parse(v[0].Trim()); s.GpuTemp = int.Parse(v[1].Trim());
+    });
+    else Program.Try(() => {                      // AMD and Intel cards
+      foreach (var card in Directory.GetDirectories("/sys/class/drm", "card*")) {
+        var busy = Path.Combine(card, "device", "gpu_busy_percent");
+        if (!File.Exists(busy)) continue;
+        s.Gpu = int.Parse(File.ReadAllText(busy).Trim());
+        var hw = Path.Combine(card, "device", "hwmon");
+        if (Directory.Exists(hw))
+          foreach (var d in Directory.GetDirectories(hw)) {
+            var t = Path.Combine(d, "temp1_input");
+            if (File.Exists(t)) { s.GpuTemp = int.Parse(File.ReadAllText(t).Trim()) / 1000; break; }
+          }
+        break;
+      }
+    });
+    return s;
+  }
+
+  static long MemInfo(string key) {
+    foreach (var line in File.ReadAllLines("/proc/meminfo"))
+      if (line.StartsWith(key + ":")) return long.Parse(line.Substring(key.Length + 1).Trim().Split(' ')[0]);
+    return 0;
+  }
+
+  static string SpecsLinux() {
+    string cpu = "", gpu = "", ram = "", os = "";
+    Program.Try(() => {
+      var lines = File.ReadAllLines("/proc/cpuinfo");
+      var model = lines.FirstOrDefault(l => l.StartsWith("model name"));
+      var cores = lines.FirstOrDefault(l => l.StartsWith("cpu cores"));
+      if (model != null) cpu = Regex.Replace(model.Substring(model.IndexOf(':') + 1).Replace("(R)", "").Replace("(TM)", ""), "\\s+", " ").Trim();
+      if (cpu != "") cpu += " (" + (cores != null ? cores.Substring(cores.IndexOf(':') + 1).Trim() + "C/" : "") + Environment.ProcessorCount + "T)";
+    });
+    var nv = Program.Run("nvidia-smi", "--query-gpu=name,memory.total --format=csv,noheader,nounits");
+    if (nv != null) Program.Try(() => {
+      var v = nv.Trim().Split('\n')[0].Split(',');
+      gpu = v[0].Trim() + " \u00B7 " + Math.Round(double.Parse(v[1].Trim(), System.Globalization.CultureInfo.InvariantCulture) / 1024) + " GB";
+    });
+    if (gpu == "") Program.Try(() => {
+      var pci = Program.Run("lspci", "");
+      var line = pci == null ? null : pci.Split('\n').FirstOrDefault(l => l.Contains("VGA") || l.Contains("3D controller"));
+      if (line != null) gpu = line.Substring(line.IndexOf(": ") + 2).Trim();
+    });
+    Program.Try(() => ram = Math.Round(MemInfo("MemTotal") / 1048576.0) + " GB RAM");
+    Program.Try(() => {
+      var line = File.ReadAllLines("/etc/os-release").FirstOrDefault(l => l.StartsWith("PRETTY_NAME="));
+      if (line != null) os = line.Substring(12).Trim('"');
+    });
+    var text = string.Join("     \u2502     ", new[] { cpu, gpu, ram, os }.Where(x => x != "").ToArray());
+    return text == "" ? "System info unavailable" : text;
+  }
+
   public static string Specs() {
+    if (Program.Linux) return SpecsLinux();
     string cpu = "", gpu = "", ram = "", os = "";
     Program.Try(() => {
       using (var q = new ManagementObjectSearcher("SELECT Name, NumberOfCores, NumberOfLogicalProcessors FROM Win32_Processor"))
