@@ -32,6 +32,15 @@ static class Gamepad {
   }
 
   public static bool Connected { get { return Program.Linux ? reader != null : slot >= 0; } }
+
+  // How many XInput controllers are plugged in right now (Windows). At least 1 if one is known to be in use.
+  public static int Count() {
+    if (Program.Linux) return reader != null ? 1 : 0;
+    int n = 0; XState s;
+    for (int i = 0; i < 4; i++) if (Get(i, out s)) n++;
+    if (n == 0 && slot >= 0) n = slot + 1;
+    return n;
+  }
   public static Pad Read() {
     if (Program.Linux) return LinuxRead();
     XState s;

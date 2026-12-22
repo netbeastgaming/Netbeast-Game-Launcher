@@ -70,10 +70,15 @@ static class AntiMicro {
     Program.Try(() => { Run("--tray --profile \"" + p + "\""); loadedFor = g; });
   }
 
-  // The game closed: take the mapping off again, so the controller is a controller
+  // The game closed: take the mapping off again, so the controller is a controller.
+  // AntiMicroX's --unload wants a controller after it ("missing value after --unload" without one), so unload each
+  // connected controller by its number. A number with no controller is simply ignored.
   public static void GameEnded(Game g) {
     if (loadedFor == null || (g != null && loadedFor != g)) return;
     loadedFor = null;
-    Program.Try(() => Run("--tray --unload"));
+    Program.Try(() => {
+      int n = Math.Max(1, Gamepad.Count());
+      for (int i = 1; i <= n; i++) Run("--tray --unload " + i);
+    });
   }
 }
