@@ -83,15 +83,15 @@ class Intro : Form {
     muteButton.Click += delegate { SetMuted(!muted); };
     ShowMute();
     Controls.Add(muteButton);
-    // a Spotify song: the Spotify app's icon beside it (from the Spotify app on this PC; the word "Spotify" when it isn't installed)
-    if (song is SpotifySong) {
-      var icon = StoreIcons.Spotify();
-      var badge = new Button { Size = new Size(icon != null ? 36 : 70, 32), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(28, 28, 34), Cursor = Cursors.Hand, TabStop = false,
+    // a Spotify song: Spotify's icon beside it (see StoreIcons.Spotify for where it comes from)
+    var icon = song is SpotifySong ? StoreIcons.Spotify() : null;
+    if (icon != null) {
+      var badge = new Button { Size = new Size(36, 32), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(28, 28, 34), Cursor = Cursors.Hand, TabStop = false,
                                ForeColor = Color.FromArgb(30, 215, 96), Font = new Font("Segoe UI", 9f, FontStyle.Bold), Padding = Padding.Empty };
       badge.Location = new Point(muteButton.Left - badge.Width - 6, 12);
       badge.FlatAppearance.BorderColor = Color.FromArgb(70, 70, 84);
       badge.FlatAppearance.MouseOverBackColor = Color.FromArgb(48, 48, 58);
-      if (icon != null) { badge.Image = icon; badge.ImageAlign = ContentAlignment.MiddleCenter; } else badge.Text = "Spotify";
+      badge.Image = icon; badge.ImageAlign = ContentAlignment.MiddleCenter;
       if (muteTip == null) muteTip = new ToolTip();
       muteTip.SetToolTip(badge, "Playing from Spotify. Click to open the song in Spotify.");
       var uri = Settings.IntroSpotify;

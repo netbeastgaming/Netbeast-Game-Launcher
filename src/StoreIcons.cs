@@ -101,12 +101,45 @@ static class StoreIcons {
   }
 
   // The Spotify app's own icon, when Spotify is installed on this PC (null otherwise)
+  // Spotify's icon: from the Spotify app on this PC (the download from spotify.com or the Microsoft Store version), or else the
+  // icon Spotify's own website gave the Spotify player in Netbeast's main window (kept in spotify-icon.png). Null when neither is here yet.
   internal static Bitmap Spotify() {
     if (Program.Linux) return null;
-    try {
+    Bitmap b = null;
+    Program.Try(() => {
       var exe = First(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Spotify", "Spotify.exe"), Path.Combine(Local, "Spotify", "Spotify.exe")) ?? FromLink("spotify");
-      return exe == null ? null : FromExe(exe);
-    } catch { return null; }
+      if (exe != null) b = FromExe(exe);
+    });
+    if (b == null) Program.Try(() => b = FromStoreApp("SpotifyAB.SpotifyMusic_", "Spotify.exe"));
+    if (b == null) Program.Try(() => { var f = SpotifyIconFile; if (File.Exists(f)) using (var img = Image.FromFile(f)) b = Fit(new Bitmap(img)); });
+    return b;
+  }
+  internal static string SpotifyIconFile { get { return Path.Combine(Program.DataDir, "spotify-icon.png"); } }
+
+  // A Microsoft Store app's icon: its program's icon, or the logo picture listed in its package
+  static Bitmap FromStoreApp(string packagePrefix, string exeName) {
+    using (var repo = Registry.CurrentUser.OpenSubKey(@"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages")) {
+      if (repo == null) return null;
+      foreach (var name in repo.GetSubKeyNames().Where(n => n.StartsWith(packagePrefix, StringComparison.OrdinalIgnoreCase)).OrderByDescending(n => n)) {
+        string root; using (var k = repo.OpenSubKey(name)) root = k == null ? null : k.GetValue("PackageRootFolder") as string;
+        if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) continue;
+        var exe = Path.Combine(root, exeName);
+        if (File.Exists(exe)) { var b = FromExe(exe); if (b != null) return b; }
+        var manifest = Path.Combine(root, "AppxManifest.xml");
+        if (!File.Exists(manifest)) continue;
+        var m = System.Text.RegularExpressions.Regex.Match(File.ReadAllText(manifest), "Square44x44Logo=\"([^\"]+)\"");
+        if (!m.Success) m = System.Text.RegularExpressions.Regex.Match(File.ReadAllText(manifest), "<Logo>([^<]+)</Logo>");
+        if (!m.Success) continue;
+        var logo = Path.Combine(root, m.Groups[1].Value);
+        var dir = Path.GetDirectoryName(logo); var stem = Path.GetFileNameWithoutExtension(logo);
+        if (!Directory.Exists(dir)) continue;
+        // the picture comes in several sizes (Logo.targetsize-32.png, Logo.scale-200.png...): take one near 32 pixels
+        var pick = Directory.GetFiles(dir, stem + "*.png").OrderBy(f => f.Contains("targetsize-32") && !f.Contains("unplated") ? 0 : f.Contains("targetsize-48") ? 1 : f.Contains("scale-200") ? 2 : f.Contains("targetsize") ? 3 : 4).FirstOrDefault();
+        if (pick == null && File.Exists(logo)) pick = logo;
+        if (pick != null) using (var img = Image.FromFile(pick)) return Fit(new Bitmap(img));
+      }
+    }
+    return null;
   }
 
   // The launcher's own icon at 32 px (scaled to the tile)

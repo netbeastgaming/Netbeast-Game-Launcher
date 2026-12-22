@@ -297,6 +297,13 @@ class SpotifyView : Panel {
   readonly Label note = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Color.Gainsboro, Visible = false, Font = Theme.Font(8.5f) };
   public event Action<string> TitleChanged;
   bool mutedForOther, starting;
+  // the narrowest width Spotify's player is laid out for: narrower and the page is shrunk to fit, so its buttons stay on screen
+  public int MinPageWidth;
+  void FitZoom() {
+    if (MinPageWidth <= 0 || view.CoreWebView2 == null || Width <= 0) return;
+    double z = Math.Min(1.0, Width / (double)MinPageWidth);
+    Program.Try(() => { if (Math.Abs(view.ZoomFactor - z) > 0.01) view.ZoomFactor = z; });
+  }
   Form owner;
   readonly Timer follow = new Timer { Interval = 400 };
 
@@ -314,6 +321,7 @@ class SpotifyView : Panel {
     // keep the player window over this spot: when Netbeast moves, resizes, hides or is minimized
     EventHandler place = delegate { Follow(); };
     SizeChanged += place; LocationChanged += place; VisibleChanged += place;
+    SizeChanged += delegate { FitZoom(); };
     follow.Tick += place;
     Action hook = () => {
       var f = FindForm();
@@ -340,11 +348,14 @@ class SpotifyView : Panel {
           await view.EnsureCoreWebView2Async(await SpotifyHost.Env());
         }
         view.CoreWebView2.Settings.AreDevToolsEnabled = false;
+        view.CoreWebView2.Settings.IsZoomControlEnabled = false;
+        FitZoom();
         // links in the player (an artist, "Open in Spotify") open in the browser instead of inside Netbeast
         view.CoreWebView2.NewWindowRequested += (o, e) => { e.Handled = true; OpenOutside(e.Uri); };
         view.CoreWebView2.NavigationStarting += (o, e) => {
           Uri at; if (Uri.TryCreate(e.Uri, UriKind.Absolute, out at) && !(at.Host == "open.spotify.com" && at.AbsolutePath.StartsWith("/embed/"))) { e.Cancel = true; OpenOutside(e.Uri); }
         };
+        view.CoreWebView2.FaviconChanged += async delegate { await KeepIcon(view.CoreWebView2); };
         view.CoreWebView2.IsDocumentPlayingAudioChanged += delegate {
           if (view.CoreWebView2.IsDocumentPlayingAudio && !mutedForOther) foreach (var other in all.ToArray()) if (other != this) other.PauseForOther();
           if (!view.CoreWebView2.IsDocumentPlayingAudio) foreach (var other in all.ToArray()) if (other != this && other.mutedForOther) other.Unmute();
@@ -353,6 +364,21 @@ class SpotifyView : Panel {
       } catch (WebView2RuntimeNotFoundException) { Show("Needs Microsoft Edge WebView2, which isn't installed on this PC."); }
       catch (Exception x) { SpotifyHost.Log("Spotify player in the main window couldn't open: " + x.GetType().Name + " " + x.HResult.ToString("X8") + ": " + x.Message); Show("The Spotify player couldn't open: " + x.Message); }
     };
+  }
+
+  // Spotify's own icon, as its website gives it to this player: kept for the intro when the Spotify app isn't installed
+  static async System.Threading.Tasks.Task KeepIcon(CoreWebView2 core) {
+    try {
+      Uri at; if (!Uri.TryCreate(core.Source, UriKind.Absolute, out at) || at.Host != "open.spotify.com") return;
+      var file = StoreIcons.SpotifyIconFile;
+      if (File.Exists(file) && (DateTime.Now - File.GetLastWriteTime(file)).TotalDays < 7) return;
+      using (var stream = await core.GetFaviconAsync(CoreWebView2FaviconImageFormat.Png)) {
+        if (stream == null) return;
+        using (var img = Image.FromStream(stream)) { if (img.Width < 16) return; img.Save(file + ".new", System.Drawing.Imaging.ImageFormat.Png); }
+      }
+      if (File.Exists(file)) File.Delete(file);
+      File.Move(file + ".new", file);
+    } catch { }
   }
 
   public static string Current() { return SpotifyLinks.TrackUri(Settings.PlayerSpotify) ?? Settings.DefaultPlayerSpotify; }
@@ -444,13 +470,13 @@ class SpotifyMiniPlayer : Panel {
   public static Control Make(Action hide) { return new SpotifyMiniPlayer(hide); }
 
   SpotifyMiniPlayer(Action hide) {
-    Dock = DockStyle.Bottom; Height = 112; Padding = new Padding(0, 8, 12, 0);
+    Dock = DockStyle.Bottom; Height = 110; Padding = new Padding(0, 8, 8, 0);
     var head = new Panel { Dock = DockStyle.Top, Height = 22 };
     var title = new Label { AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Theme.Dim, UseMnemonic = false, AutoEllipsis = true, Font = Theme.Font(8.5f, FontStyle.Bold), Text = "\u266B  Spotify" };
     var change = SpotifyView.Link("Change"); change.Font = Theme.Font(8.5f); change.Dock = DockStyle.Right; change.TextAlign = ContentAlignment.MiddleRight; change.AutoSize = false; change.Width = 52;
     var close = SpotifyView.Link("\u2715"); close.Font = Theme.Font(8.5f); close.Dock = DockStyle.Right; close.TextAlign = ContentAlignment.MiddleRight; close.AutoSize = false; close.Width = 20;
     head.Controls.Add(title); head.Controls.Add(change); head.Controls.Add(close);
-    var player = new SpotifyView { Dock = DockStyle.Fill };
+    var player = new SpotifyView { Dock = DockStyle.Fill, MinPageWidth = 288 };
     player.TitleChanged += t => title.Text = "\u266B  " + t;
     Controls.Add(player); Controls.Add(head);
     var tip = new ToolTip();

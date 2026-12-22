@@ -129,7 +129,7 @@ class MainForm : Form {
   // ---------- layout ----------
   Control BuildSidebar() {
     // right padding leaves room for a scroll bar when there are many stores, so no sideways scroll bar appears
-    var side = new Panel { Dock = DockStyle.Left, Width = 224, BackColor = Theme.Panel, Padding = new Padding(16, 16, 4, 16) };
+    var side = sidePanel = new Panel { Dock = DockStyle.Left, Width = 224, BackColor = Theme.Panel, Padding = new Padding(16, 16, 4, 16) };
     var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true };
     // scroll up and down only
     flow.AutoScroll = false; flow.HorizontalScroll.Maximum = 0; flow.HorizontalScroll.Visible = false; flow.HorizontalScroll.Enabled = false; flow.AutoScroll = true;
@@ -296,7 +296,7 @@ class MainForm : Form {
     });
   }
   Control player, mini;
-  Panel miniHolder;
+  Panel miniHolder, sidePanel;
 
   // the mini Spotify player in the left menu (Windows)
   void ShowMini() {
@@ -306,7 +306,9 @@ class MainForm : Form {
       mini.Dock = DockStyle.Fill; miniHolder.Controls.Add(mini);
     });
     bool on = Settings.MiniPlayer && mini != null;
-    miniHolder.Height = on ? 112 : 0;
+    // Spotify's small player needs about 290 pixels across for its play button, so the left menu widens while it shows
+    sidePanel.Width = on ? 304 : 224;
+    miniHolder.Height = on ? 30 + 80 : 0;
     if (mini != null) mini.Visible = on;
   }
   Panel contentPanel;
