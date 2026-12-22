@@ -1,7 +1,9 @@
 // Netbeast - checking GitHub for a newer version, downloading it and swapping it in
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Reflection;
 using System.Text.RegularExpressions;
@@ -37,10 +39,21 @@ static class Updater {
     var tag = Json.Text(json, "tag_name");
     Version latest = Parse(tag), mine = Parse(myVersion);
     if (latest == null || mine == null || latest <= mine) return null;
+    var exes = new List<string>();
     foreach (Match m in Regex.Matches(json, "\"browser_download_url\"\\s*:\\s*\"([^\"]+)\""))
-      if (m.Groups[1].Value.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-        return new Release { Version = tag.TrimStart('v', 'V'), Url = m.Groups[1].Value, Page = Json.Text(json, "html_url") };
-    return null;
+      if (m.Groups[1].Value.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) exes.Add(m.Groups[1].Value);
+    if (exes.Count == 0) return null;
+    // the update swaps the program in place, so pick the standalone Netbeast.exe, never the installer — whatever order the release lists its files in
+    string url = exes.FirstOrDefault(u => AssetName(u).Equals("Netbeast.exe", StringComparison.OrdinalIgnoreCase))
+              ?? exes.FirstOrDefault(u => AssetName(u).IndexOf("setup", StringComparison.OrdinalIgnoreCase) < 0)
+              ?? exes[0];
+    return new Release { Version = tag.TrimStart('v', 'V'), Url = url, Page = Json.Text(json, "html_url") };
+  }
+
+  static string AssetName(string url) {
+    int q = url.IndexOf('?'); if (q >= 0) url = url.Substring(0, q);
+    int s = url.LastIndexOf('/');
+    return s >= 0 ? url.Substring(s + 1) : url;
   }
 
   // Downloads in the background; progress and done are called on the window thread
