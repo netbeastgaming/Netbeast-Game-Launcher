@@ -112,7 +112,12 @@ static class SELiveTikTok {
     var d = new Dictionary<string, string>();
     foreach (var part in (Settings.TikTokCategories ?? "").Split('&')) {
       int eq = part.IndexOf('=');
-      if (eq > 0) try { d[Uri.UnescapeDataString(part.Substring(0, eq))] = Uri.UnescapeDataString(part.Substring(eq + 1)); } catch { }
+      if (eq <= 0) continue;
+      try {
+        var k = Uri.UnescapeDataString(part.Substring(0, eq));
+        if (k.StartsWith("twitch:")) continue;      // matches learned by version 1.2's first TikTok build could be wrong: dropped
+        d[k] = Uri.UnescapeDataString(part.Substring(eq + 1));
+      } catch { }
     }
     return d;
   }
@@ -123,35 +128,30 @@ static class SELiveTikTok {
   }
   internal static string KnownFor(Game g, string idle) { string c; return Known().TryGetValue(g != null ? g.Key : IdleKey(idle), out c) ? c : null; }
 
-  // Called every few seconds: when you pick a TikTok category in SE.Live yourself, remember it for what's running now,
-  // and for the Twitch category SE.Live saved with it (so other games you've streamed before are known too)
+  // Called every few seconds. Netbeast only learns when YOU change the TikTok category in SE.Live: never from its own
+  // changes and never from an old value left over. The pick is remembered for what's running now, and for the Twitch
+  // category SE.Live has with it (Netbeast keeps that one matching the game), so other copies of the game are known too.
   public static void Learn(Game playing, string idle) {
     try {
       var now = Read();
       if (now == null || string.IsNullOrEmpty(now.Category)) return;
-      bool mine = now.Category == lastWritten || now.Category == KnownKey("_written");
-      if (!mine && !string.IsNullOrEmpty(now.TwitchCategory) && KnownKey("twitch:" + now.TwitchCategory) != now.Category)
-        Remember("twitch:" + now.TwitchCategory, now.Category);
-      if (lastSeen == null) { lastSeen = now.Category; return; }        // first look: just note it
+      if (lastSeen == null) { lastSeen = now.Category; return; }        // first look: just note it, learn nothing
       if (now.Category == lastSeen) return;
       lastSeen = now.Category;
-      if (mine) return;                                                 // that's Netbeast's own change
+      if (now.Category == lastWritten || now.Category == KnownKey("_written")) return;   // Netbeast's own change
       Remember(playing != null ? playing.Key : IdleKey(idle), now.Category);
+      if (!string.IsNullOrEmpty(now.TwitchCategory)) Remember("tw:" + now.TwitchCategory, now.Category);
     } catch { }
   }
   static string KnownKey(string key) { string c; return Known().TryGetValue(key, out c) ? c : null; }
 
   // Streamer mode: set TikTok's category (when known) and title for the game, or for "not playing".
-  // twitchCategory: the game's Twitch category ID when Twitch is connected (links to TikTok codes learned from SE.Live).
+  // twitchCategory: the game's Twitch category ID when Twitch is connected (links to TikTok picks learned from SE.Live).
   public static string Switch(Game g, string idle, string title, string twitchCategory = null) {
-    var code = KnownFor(g, idle) ?? (twitchCategory != null ? KnownKey("twitch:" + twitchCategory) : null);
+    var code = KnownFor(g, idle) ?? (twitchCategory != null ? KnownKey("tw:" + twitchCategory) : null);
     var what = g != null ? g.Name : idle;
-    if (code == null && title == null && twitchCategory == null) {
-      var now = Read(); lastSeen = now != null ? now.Category : null;     // so your next pick in SE.Live is learned for this game
-      return "pick the TikTok category for " + what + " in SE.Live once and Netbeast will remember it";
-    }
-    if (code == null) { var now = Read(); lastSeen = now != null ? now.Category : null; }
-    Write(code, title, twitchCategory);
+    if (code != null || title != null || twitchCategory != null) Write(code, title, twitchCategory);
+    var now = Read(); lastSeen = now != null ? now.Category : null;      // only a change after this counts as your pick
     return code != null ? "category set for " + what + " in SE.Live (used at your next Go Live)"
       : "Netbeast doesn't know TikTok's category for " + what + " yet: pick it in SE.Live once and Netbeast will remember it";
   }
