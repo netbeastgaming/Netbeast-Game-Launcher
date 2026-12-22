@@ -6,11 +6,17 @@ A dark-themed game hub that puts all your games in one place. Runs on Windows an
 
 ![Netbeast home screen](media/home.png)
 
+| Spotify player | Steam friends |
+|---|---|
+| ![Built-in Spotify player](media/spotify-player.png) | ![Steam friends list](media/steam-friends.png) |
+| **Minimal mode** | **Settings** |
+| ![Minimal mode](media/minimal-mode.png) | ![Settings](media/settings.png) |
+
 ### The "forge" intro
 
 ![Netbeast intro animation](media/netbeast-intro.gif)
 
-<sub>The intro preview is rendered from the animation; on Windows the text uses the system fonts. A full-quality version is in [media/netbeast-intro.mp4](media/netbeast-intro.mp4).</sub>
+<sub>The intro preview is rendered from the animation; a full-quality version is in [media/netbeast-intro.mp4](media/netbeast-intro.mp4). Friend names/avatars and the weather location are blurred for privacy.</sub>
 
 ## Features
 
