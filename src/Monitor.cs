@@ -324,25 +324,8 @@ class MonitorBar : Control {
       using (var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
         g.DrawString("\u23FB", icon, Brushes.White, new RectangleF(closeArea.X, closeArea.Y, closeArea.Width, closeArea.Height), fmt);
     }
-    x = Math.Max(x, (Program.Linux ? friendsArea.Right : closeArea.Right) + 16 - 290);       // what follows (the playing game) starts after the buttons
-    // the running game's FPS, at the right end (only while a game is open)
-    if (snap.Fps >= 0 && snap.FpsGame != null) {
-      var col = snap.Fps >= 60 ? Color.FromArgb(70, 230, 140) : snap.Fps >= 30 ? Theme.Gold : Color.FromArgb(255, 100, 100);
-      var num = snap.Fps.ToString();
-      var big = Theme.Font(15, FontStyle.Bold);
-      float numW = g.MeasureString(num, big).Width, fpsW = g.MeasureString("FPS", Theme.Font(8.5f, FontStyle.Bold)).Width;
-      float right = Width - 24, left = right - fpsW - numW - 2;
-      var pill = new RectangleF(left - 10 - 0, 4, right - left + 18, 28);
-      using (var p = Theme.Round(pill, 14)) using (var b = new SolidBrush(Color.FromArgb(40, col))) g.FillPath(b, p);
-      using (var b = new SolidBrush(col)) g.DrawString(num, big, b, left, 4);
-      using (var b = new SolidBrush(Theme.Dim)) g.DrawString("FPS", Theme.Font(8.5f, FontStyle.Bold), b, right - fpsW + 4, 12);
-      using (var fmt = new StringFormat { Alignment = StringAlignment.Far, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
-        g.DrawString("\u25B6 " + snap.FpsGame, Theme.Font(9, FontStyle.Bold), Brushes.White, new RectangleF(x + 290, 11, Math.Max(0, pill.X - 10 - (x + 290)), 18), fmt);
-    } else if (snap.PlayingNoFps != null) {
-      using (var fmt = new StringFormat { Alignment = StringAlignment.Far, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
-      using (var b = new SolidBrush(Theme.Dim))
-        g.DrawString("FPS: turn on CPU temp in Settings", Theme.Font(8.5f), b, new RectangleF(x + 290, 12, Math.Max(0, Width - 24 - (x + 290)), 18), fmt);
-    }
+    x = Math.Max(x, (Program.Linux ? friendsArea.Right : closeArea.Right) + 16 - 290);       // keeps spacing after the buttons
+    // (the running game's FPS now shows in the sidebar, under the star legend, instead of here)
     // the bottom row: PC specs on the left, the status line filling to the right edge (Close-launchers now sits up top by the friends button)
     float specsRight = Width - 48;
     float rowRight = (float)Width - 24;

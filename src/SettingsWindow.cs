@@ -320,6 +320,8 @@ class SettingsWindow : Form {
     startup.Height = Math.Max(startup.Height, 284);
     Page("General", startup);
 
+    if (!Program.Linux) Page("General", DiscordSection());
+
     // Windows Defender exclusion (Windows)
     if (!Program.Linux) {
       var def = Section("\uD83D\uDEE1  Windows Defender", 128);
@@ -874,6 +876,23 @@ class SettingsWindow : Form {
       show(); launchersChanged = true;
     };
     box.Controls.Add(who); box.Controls.Add(button);
+    return box;
+  }
+
+  Control DiscordSection() {
+    var box = Section("\uD83C\uDFAE  Discord Rich Presence", 210);
+    var on = Check("Show the game I'm playing on my Discord profile", Settings.DiscordRpc, 42);
+    on.CheckedChanged += delegate { Settings.DiscordRpc = on.Checked; Settings.Save(); if (!on.Checked) Program.Try(Discord.Clear); };
+    box.Controls.Add(on);
+    box.Controls.Add(Note("While a game is open, Netbeast sets your Discord status to \u201CPlaying <game>\u201D. Needs the Discord desktop app running and a Discord Application ID (free, from the Discord Developer Portal).", 38, 68, 452));
+    var idLabel = new Label { Text = "Discord Application (client) ID:", AutoSize = true, Location = new Point(16, 134), ForeColor = Theme.Dim, Font = Theme.Font(8.5f) };
+    var id = new TextBox { Location = new Point(16, 156), Width = 230, BackColor = Theme.PanelHi, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
+    if (Settings.DiscordAppId != "") id.Text = Settings.DiscordAppId; else Theme.Placeholder(id, "e.g. 1234567890123456789");
+    id.Leave += delegate { Settings.DiscordAppId = id.Text.Trim(); Settings.Save(); };
+    var portal = Theme.FlatButton("Open Developer Portal", 180, 30);
+    portal.TextAlign = ContentAlignment.MiddleCenter; portal.Padding = Padding.Empty; portal.BackColor = Theme.PanelHi; portal.Location = new Point(258, 155);
+    portal.Click += delegate { Program.Try(() => Program.Open("https://discord.com/developers/applications")); };
+    box.Controls.AddRange(new Control[] { idLabel, id, portal });
     return box;
   }
 

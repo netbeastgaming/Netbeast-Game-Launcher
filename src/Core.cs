@@ -18,7 +18,7 @@ using System.Windows.Forms;
 [assembly: AssemblyFileVersion("1.2.0.0")]
 
 static class Program {
-  public const string Version = "1.6";
+  public const string Version = "1.7";
   public const string AppName = "Netbeast Gaming Launcher";   // display name; the data folder, exe name etc. keep the short identity where needed
   public static readonly bool Linux = Environment.OSVersion.Platform == PlatformID.Unix || Environment.OSVersion.Platform == PlatformID.MacOSX;
   public static readonly bool OnMono = Type.GetType("Mono.Runtime") != null;
@@ -125,6 +125,10 @@ static class Settings {
   public static string Monitor = "main", LastBounds = "";
   public static HashSet<string> Hidden = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
   public static HashSet<string> Favorites = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // game keys
+  public static HashSet<string> Wishlist = new HashSet<string>(StringComparer.OrdinalIgnoreCase);    // game keys marked as wishlist
+  public static List<string> WishlistExtra = new List<string>();                                     // free-text wishlist entries (games not in the library)
+  public static bool DiscordRpc = false;                                                             // show the game you're playing on your Discord profile
+  public static string DiscordAppId = "";                                                            // your Discord application (client) ID for Rich Presence
   public static string Sort = "name";
   public static string IntroSong = "";
   public static string BackupDir = "";   // where save backups go; "" = Documents\Netbeast Save Backups
@@ -192,6 +196,10 @@ static class Settings {
         else if (k == "monitor") Monitor = v;
         else if (k == "lastBounds") LastBounds = v;
         else if (k == "favorites") foreach (var h in v.Split('|')) { if (h.Trim() != "") Favorites.Add(h.Trim()); }
+        else if (k == "wishlist") foreach (var h in v.Split('|')) { if (h.Trim() != "") Wishlist.Add(h.Trim()); }
+        else if (k == "wishlistExtra" && v.Trim() != "") WishlistExtra.Add(v.Trim());
+        else if (k == "discordRpc") DiscordRpc = v == "1";
+        else if (k == "discordAppId") DiscordAppId = v.Trim();
         else if (k == "sort") Sort = v;
         else if (k == "introSong") IntroSong = v;
         else if (k == "backupDir") BackupDir = v;
@@ -247,10 +255,11 @@ static class Settings {
 
   public static void Save() {
     try {
-      var lines = new List<string> { "city=" + City, "autoClose=" + (AutoClose ? "1" : "0"), "skipIntro=" + (SkipIntro ? "1" : "0"), "introMusic=" + (IntroMusic ? "1" : "0"), "checkUpdates=" + (CheckUpdates ? "1" : "0"), "showNews=" + (ShowNews ? "1" : "0"), "driveRescan=" + (DriveRescan ? "1" : "0"), "controller=" + (Controller ? "1" : "0"), "epicDirect=" + (EpicDirect ? "1" : "0"), "steamDirect=" + (SteamDirect ? "1" : "0"), "listView=" + (ListView ? "1" : "0"), "cpuTemp=" + (CpuTemp ? "1" : "0"), "fullScreen=" + (FullScreen ? "1" : "0"), "theme=" + Theme, "accent=" + Accent, "priority=" + Priority, "monitor=" + Monitor, "lastBounds=" + LastBounds, "hidden=" + string.Join(",", Hidden.ToArray()), "favorites=" + string.Join("|", Favorites.ToArray()), "sort=" + Sort, "introSong=" + IntroSong, "backupDir=" + BackupDir, "autoBackup=" + (AutoBackup ? "1" : "0"), "hoverCard=" + (HoverCard ? "1" : "0"), "transparent=" + (Transparent ? "1" : "0"), "opacity=" + OpacityLevel, "hidusbf=" + HidusbfSetup, "streamerMode=" + (StreamerMode ? "1" : "0"), "helperAtStartup=" + (HelperAtStartup ? "1" : "0"), "perfGroup=" + (PerfGroupJoined ? "1" : "0"), "streamTwitch=" + (StreamTwitch ? "1" : "0"), "streamOnlyLive=" + (StreamOnlyLive ? "1" : "0"),
+      var lines = new List<string> { "city=" + City, "autoClose=" + (AutoClose ? "1" : "0"), "skipIntro=" + (SkipIntro ? "1" : "0"), "introMusic=" + (IntroMusic ? "1" : "0"), "checkUpdates=" + (CheckUpdates ? "1" : "0"), "showNews=" + (ShowNews ? "1" : "0"), "driveRescan=" + (DriveRescan ? "1" : "0"), "controller=" + (Controller ? "1" : "0"), "epicDirect=" + (EpicDirect ? "1" : "0"), "steamDirect=" + (SteamDirect ? "1" : "0"), "listView=" + (ListView ? "1" : "0"), "cpuTemp=" + (CpuTemp ? "1" : "0"), "fullScreen=" + (FullScreen ? "1" : "0"), "theme=" + Theme, "accent=" + Accent, "priority=" + Priority, "monitor=" + Monitor, "lastBounds=" + LastBounds, "hidden=" + string.Join(",", Hidden.ToArray()), "favorites=" + string.Join("|", Favorites.ToArray()), "wishlist=" + string.Join("|", Wishlist.ToArray()), "discordRpc=" + (DiscordRpc ? "1" : "0"), "discordAppId=" + DiscordAppId, "sort=" + Sort, "introSong=" + IntroSong, "backupDir=" + BackupDir, "autoBackup=" + (AutoBackup ? "1" : "0"), "hoverCard=" + (HoverCard ? "1" : "0"), "transparent=" + (Transparent ? "1" : "0"), "opacity=" + OpacityLevel, "hidusbf=" + HidusbfSetup, "streamerMode=" + (StreamerMode ? "1" : "0"), "helperAtStartup=" + (HelperAtStartup ? "1" : "0"), "perfGroup=" + (PerfGroupJoined ? "1" : "0"), "streamTwitch=" + (StreamTwitch ? "1" : "0"), "streamOnlyLive=" + (StreamOnlyLive ? "1" : "0"),
       "streamPlaying=" + StreamPlayingTitle, "streamIdle=" + StreamIdleTitle, "streamKick=" + (StreamKick ? "1" : "0"), "streamYouTube=" + (StreamYouTube ? "1" : "0"), "streamRumble=" + (StreamRumble ? "1" : "0"), "streamTikTok=" + (StreamTikTok ? "1" : "0"), "tiktokCategories=" + TikTokCategories, "introSpotifySong=" + IntroSpotify, "playerSpotify=" + PlayerSpotify, "playerOpen=" + (PlayerOpen ? "1" : "0"), "miniPlayer=" + (MiniPlayer ? "1" : "0"), "menuSounds=" + (MenuSounds ? "1" : "0"), "sendCrashReports=" + (SendCrashReports ? "1" : "0"), "crashWebhook=" + CrashWebhook, "minimalMode=" + (Minimal ? "1" : "0"), "friendsOpen=" + (FriendsOpen ? "1" : "0"), "defenderAsked=" + (DefenderAsked ? "1" : "0"), "useAntiMicro=" + (UseAntiMicro ? "1" : "0"), "holidayThemes=" + (HolidayThemes ? "1" : "0"), "voiceCommands=" + (VoiceCommands ? "1" : "0"), "voiceWake=" + (VoiceWake ? "1" : "0"),
       "streamChangeTitle=" + (StreamChangeTitle ? "1" : "0"), "streamIdleCategory=" + StreamIdleCategory, "profiles=" + string.Join("\t", Profiles.Select(kv => kv.Key + "|" + kv.Value).ToArray()) };
       lines.AddRange(Added.Distinct(StringComparer.OrdinalIgnoreCase).Select(a => "added=" + a));
+      lines.AddRange(WishlistExtra.Distinct(StringComparer.OrdinalIgnoreCase).Select(w => "wishlistExtra=" + w));
       lines.AddRange(Emulators.Select(e => "emu=" + e.Save()));
       File.WriteAllLines(file, lines.ToArray());
     } catch { }

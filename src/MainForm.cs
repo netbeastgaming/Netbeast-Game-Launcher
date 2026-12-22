@@ -38,6 +38,8 @@ class MainForm : Form {
   readonly Label status = new Label { Dock = DockStyle.Bottom, Height = 30, ForeColor = Theme.Dim, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(22, 0, 0, 0) };
   // the summary bar under the games: the persistent "N games · …" line; the status line (bottom bar) is only for one-off task messages
   readonly Label summaryBar = new Label { Dock = DockStyle.Bottom, Height = 30, ForeColor = Theme.Dim, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(22, 0, 0, 0) };
+  // the running game's FPS, shown in the sidebar under the star legend (moved here from the bottom bar)
+  readonly Label sideFps = new Label { Dock = DockStyle.Bottom, AutoSize = false, Height = 26, Padding = new Padding(20, 0, 4, 0), ForeColor = Theme.Dim, Font = Theme.Font(9f, FontStyle.Bold), TextAlign = ContentAlignment.MiddleLeft, Visible = false };
   DateTime statusStamp;                   // when the status text last changed, so a finished task's message can time out
   string voicePrompt = "";                // the "Listening…" prompt text, which stays while voice is actually listening
   readonly System.Windows.Forms.Timer statusRevert = new System.Windows.Forms.Timer { Interval = 1000 };
@@ -130,10 +132,10 @@ class MainForm : Form {
           if (PlayTracker.Current == null && Environment.TickCount - gameCheckAt >= 0) { gameCheckAt = Environment.TickCount + 4000; outsideGame = FpsWatch.RunningGame() != null; }
           bool gameOn = PlayTracker.Current != null || outsideGame;
           Sensor.WantFps(gameOn);
-          if (!gameOn) { monitor.ShowFps(-1, null, null); fpsBusy = 0; return; }
+          if (!gameOn) { SideFps(-1, null, null); fpsBusy = 0; return; }
           var playing = FpsWatch.Current();
           string noFps = !playing.HasValue && PlayTracker.Current != null && PlayTracker.Detected && !Sensor.Running ? PlayTracker.Current.Name : null;
-          monitor.ShowFps(playing.HasValue ? playing.Value.Value : -1, playing.HasValue ? playing.Value.Key.Name : null, noFps);
+          SideFps(playing.HasValue ? playing.Value.Value : -1, playing.HasValue ? playing.Value.Key.Name : null, noFps);
         } catch { }
         fpsBusy = 0;
       });
@@ -196,9 +198,13 @@ class MainForm : Form {
     cheats.Click += delegate { CheatsWindow.Open(this, games, null); };
     var builtin = Theme.FlatButton("\uD83C\uDFAE  Built-in games", 186, 30); builtin.Margin = new Padding(0, 0, 0, 2); builtin.UseMnemonic = false;
     builtin.Click += delegate { GamesWindow.Open(this); };
+    var wishBtn = Theme.FlatButton("\uD83C\uDF81  Wishlist", 186, 30); wishBtn.Margin = new Padding(0, 0, 0, 2); wishBtn.UseMnemonic = false;
+    wishBtn.Click += delegate { WishlistWindow.Open(this, games); };
+    var surprise = Theme.FlatButton("\uD83C\uDFB2  Surprise me", 186, 30); surprise.Margin = new Padding(0, 0, 0, 2); surprise.UseMnemonic = false;
+    surprise.Click += delegate { SurpriseMe(); };
     // legend for the star badge on game tiles (shown here now that the status line clears when idle)
     var starNote = new Label { Text = "\u2605  = likely runs without its launcher", Width = 190, Height = 30, Margin = new Padding(4, 2, 0, 2), ForeColor = Theme.Dim, Font = Theme.Font(8.25f), TextAlign = ContentAlignment.MiddleLeft };
-    flow.Controls.Add(add); flow.Controls.Add(rescan); flow.Controls.Add(upcoming); flow.Controls.Add(drives); flow.Controls.Add(tools); flow.Controls.Add(cheats); flow.Controls.Add(builtin); flow.Controls.Add(starNote);    // Settings is on the bar at the bottom, beside CPU TEMP
+    flow.Controls.Add(add); flow.Controls.Add(rescan); flow.Controls.Add(upcoming); flow.Controls.Add(drives); flow.Controls.Add(tools); flow.Controls.Add(cheats); flow.Controls.Add(builtin); flow.Controls.Add(wishBtn); flow.Controls.Add(surprise); flow.Controls.Add(starNote);    // Settings is on the bar at the bottom, beside CPU TEMP; the FPS line is docked below the menu
     weather.Dock = DockStyle.Bottom;
     tips.SetToolTip(weather, "Click to open settings");
     string monitorTip = Program.Linux ? "" : "For your CPU\u2019s own temperature, turn on CPU temperature in Settings. While a game is open, its FPS shows here too.";
@@ -209,7 +215,7 @@ class MainForm : Form {
     weather.Dock = DockStyle.Fill;
     weatherHolder.Controls.Add(weather);
     miniHolder = new Panel { Dock = DockStyle.Bottom, Height = 0 };     // the mini Spotify player, above the weather
-    side.Controls.Add(flow); side.Controls.Add(miniHolder); side.Controls.Add(weatherHolder);
+    side.Controls.Add(flow); side.Controls.Add(sideFps); side.Controls.Add(miniHolder); side.Controls.Add(weatherHolder);
     return side;
   }
 
@@ -871,6 +877,28 @@ class MainForm : Form {
       summaryBar.Text = (driveFilter != null ? "Showing games on " + Storage.Short(driveFilter) + " \u2014 click here to show all drives   \u00B7   " : "") + games.Count + " games   \u00B7   " + (Library.EpicNote != "" ? Library.EpicNote + "   \u00B7   " : "") + "right-click a game for more";
   }
 
+  // Update the sidebar FPS readout (moved here from the bottom bar). Runs from a background thread, so marshal to the UI.
+  void SideFps(int fps, string game, string noFps) {
+    if (!IsHandleCreated) return;
+    BeginInvoke((Action)(() => {
+      if (fps >= 0 && game != null) {
+        sideFps.ForeColor = fps >= 60 ? Color.FromArgb(70, 230, 140) : fps >= 30 ? Theme.Gold : Color.FromArgb(255, 100, 100);
+        sideFps.Text = "\u25B6 " + game + "   \u2022   " + fps + " FPS"; sideFps.Visible = true;
+      } else if (noFps != null) {
+        sideFps.ForeColor = Theme.Dim; sideFps.Text = "\u25B6 " + noFps + "  \u2014  FPS off"; sideFps.Visible = true;
+      } else { sideFps.Visible = false; sideFps.Text = ""; }
+    }));
+  }
+
+  // "Surprise me": pick a random installed game from the current (non-hidden) library and play it.
+  void SurpriseMe() {
+    var pool = games.Where(g => g != null && !g.NotInstalled && !Settings.Hidden.Contains(g.Store)).ToList();
+    if (pool.Count == 0) { status.Text = "No installed games to pick from yet \u2014 scan or add a game first"; return; }
+    var pick = pool[new Random().Next(pool.Count)];
+    status.Text = "\uD83C\uDFB2  Surprise! Launching " + pick.Name;
+    Play(pick);
+  }
+
   ContextMenuStrip TileMenu(Game g) {
     var m = new ContextMenuStrip { Renderer = new DarkMenu() };
     m.Items.Add("\u25B6  Play", null, delegate { BeginInvoke((Action)(() => Play(g))); });
@@ -881,6 +909,11 @@ class MainForm : Form {
         Settings.Save(); ShowGames();
       }));
     });
+    bool wish = Settings.Wishlist.Contains(g.Key);
+    m.Items.Add(wish ? "\uD83C\uDF81  Remove from wishlist" : "\uD83C\uDF81  Add to wishlist", null, delegate {
+      BeginInvoke((Action)(() => { if (wish) Settings.Wishlist.Remove(g.Key); else Settings.Wishlist.Add(g.Key); Settings.Save(); status.Text = (wish ? "Removed " : "Added ") + g.Name + (wish ? " from" : " to") + " your wishlist"; }));
+    });
+    m.Items.Add((GameNotes.Has(g) ? "\uD83D\uDCDD  Notes (saved)\u2026" : "\uD83D\uDCDD  Notes\u2026"), null, delegate { BeginInvoke((Action)(() => NotesWindow.Open(this, g))); });
     if (g.Store != "Emulators")
       m.Items.Add("\uD83D\uDCBE  Back up saves now", null, delegate {
         status.Text = "Backing up " + g.Name + "'s saves\u2026";
