@@ -188,24 +188,41 @@ class SpotifyHost : Form {
     Controls.Add(view);
     Load += async delegate {
       try {
-        await view.EnsureCoreWebView2Async(await Env());
+        Log("starting (" + uri + ")");
+        var e0 = await Env();
+        Log("WebView2 " + e0.BrowserVersionString + " ready");
+        await view.EnsureCoreWebView2Async(e0);
         var dir = System.IO.Path.Combine(Program.DataDir, "spotify-player");
         System.IO.Directory.CreateDirectory(dir);
         System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "intro.html"), Page(uri));
         view.CoreWebView2.SetVirtualHostNameToFolderMapping("netbeast-intro.local", dir, CoreWebView2HostResourceAccessKind.Allow);
+        view.CoreWebView2.NavigationCompleted += (o, e) => Log("page " + (e.IsSuccess ? "loaded" : "failed: " + e.WebErrorStatus));
+        view.CoreWebView2.IsDocumentPlayingAudioChanged += (o, e) => Log(view.CoreWebView2.IsDocumentPlayingAudio ? "sound is playing" : "sound stopped");
         view.CoreWebView2.WebMessageReceived += (o, e) => {
           var m = e.TryGetWebMessageAsString() ?? "";
-          if (m.StartsWith("error")) { song.failed = true; return; }
+          if (m.StartsWith("log ")) { Log(m.Substring(4)); return; }
+          if (m.StartsWith("error")) { Log(m); song.failed = true; return; }
+          if (!song.started) Log("player: " + (m.Length > 160 ? m.Substring(0, 160) : m));
           if (song.ended) return;
           // only the first song plays: stop when it reaches its end, when a different song starts, or when it jumps back to the start
           bool started = song.started;
           bool done = FirstSongOver(m, ref started, ref firstSong, ref lastPos);
           song.started = started;
-          if (done) { song.ended = true; Program.Try(() => { view.CoreWebView2.IsMuted = true; var _ = view.CoreWebView2.ExecuteScriptAsync("window.nbc && window.nbc.pause()"); }); }
+          if (done) { Log("first song over"); song.ended = true; Program.Try(() => { view.CoreWebView2.IsMuted = true; var _ = view.CoreWebView2.ExecuteScriptAsync("window.nbc && window.nbc.pause()"); }); }
         };
         view.CoreWebView2.Navigate("https://netbeast-intro.local/intro.html");
-      } catch { song.failed = true; }
+      } catch (Exception x) { Log("couldn't start: " + x.GetType().Name + ": " + x.Message); song.failed = true; }
     };
+  }
+
+  // What happened, step by step: %AppData%\Netbeast\spotify-intro.log (replaced each time Netbeast starts)
+  static bool logStarted;
+  internal static void Log(string what) {
+    Program.Try(() => {
+      var f = System.IO.Path.Combine(Program.DataDir, "spotify-intro.log");
+      var line = DateTime.Now.ToString("HH:mm:ss.fff") + "  " + what + Environment.NewLine;
+      if (!logStarted) { logStarted = true; System.IO.File.WriteAllText(f, line); } else System.IO.File.AppendAllText(f, line);
+    });
   }
 
   // Reads one update from Spotify's player; true once the first song is over (end reached, a different song, or back to the start)
@@ -222,12 +239,19 @@ class SpotifyHost : Form {
   }
 
   static string Page(string uri) {
+    // Spotify's player is asked to play when it's ready, and asked again a few times if no sound has started
     return "<!doctype html><html><body style=\"margin:0;background:#000\"><div id=\"e\"></div><script>" +
-      "window.onSpotifyIframeApiReady=function(api){api.createController(document.getElementById('e'),{uri:'" + uri + "',width:300,height:380},function(c){" +
-      "window.nbc=c;c.addListener('ready',function(){c.play();});" +
-      "c.addListener('playback_update',function(e){window.chrome.webview.postMessage(JSON.stringify(e.data));});});};" +
+      "function nblog(m){try{window.chrome.webview.postMessage('log '+m);}catch(x){}}" +
+      "nblog('page script running');" +
+      "window.onSpotifyIframeApiReady=function(api){nblog('Spotify player code loaded');api.createController(document.getElementById('e'),{uri:'" + uri + "',width:300,height:380},function(c){" +
+      "window.nbc=c;nblog('Spotify player created');var playing=false;" +
+      "c.addListener('ready',function(){nblog('Spotify player ready: asking it to play');c.play();});" +
+      "c.addListener('playback_update',function(e){if(e.data&&!e.data.isPaused)playing=true;window.chrome.webview.postMessage(JSON.stringify(e.data));});" +
+      "var tries=0;var again=setInterval(function(){if(playing||tries>=5){clearInterval(again);return;}tries++;nblog('not playing yet: asking again ('+tries+')');try{c.resume();}catch(x){c.play();}},2500);" +
+      "});};" +
       "window.onerror=function(m){window.chrome.webview.postMessage('error '+m);};" +
-      "</script><script src=\"https://open.spotify.com/embed/iframe-api/v1\" async></script></body></html>";
+      "setTimeout(function(){if(!window.nbc)nblog('Spotify player code did not load after 10 seconds');},10000);" +
+      "</script><script src=\"https://open.spotify.com/embed/iframe-api/v1\" async onerror=\"nblog('could not download Spotify player code')\"></script></body></html>";
   }
 
   internal static Form Make(SpotifySong s, string uri) { var f = new SpotifyHost(s, uri); f.Show(); return f; }
