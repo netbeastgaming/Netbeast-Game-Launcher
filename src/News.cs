@@ -67,7 +67,13 @@ class NewsTicker : Control {
   public NewsTicker() {
     Dock = DockStyle.Bottom; Height = 36; DoubleBuffered = true;
     SetStyle(ControlStyles.ResizeRedraw, true);
-    tick.Tick += delegate { if (hovered == null && items.Count > 0 && Showing()) { offset += 2.2f; Invalidate(); } };
+    tick.Tick += delegate {
+      if (!Showing()) return;
+      // only the moving headlines are redrawn each step; the label on the left only when its red dot blinks
+      if (hovered == null && items.Count > 0 && message == null) { offset += 2.2f; Invalidate(new Rectangle((int)BadgeWidth, 0, Width - (int)BadgeWidth, Height)); }
+      bool blink = ((Environment.TickCount / 600) % 2) == 0;
+      if (blink != blinkShown) Invalidate(new Rectangle(0, 0, (int)BadgeWidth + 1, Height));
+    };
     refresh.Tick += delegate { Load(); };
   }
 
@@ -145,20 +151,22 @@ class NewsTicker : Control {
     if (hovered != null) { var link = hovered.Link; Program.Try(() => Program.Open(link)); }
   }
 
+  bool blinkShown;
   protected override void OnPaint(PaintEventArgs e) {
-    try { Draw(e.Graphics); } catch { }
+    try { Draw(e.Graphics, e.ClipRectangle); } catch { }
   }
 
-  void Draw(Graphics g) {
-    g.SmoothingMode = SmoothingMode.AntiAlias;
+  void Draw(Graphics g, Rectangle area) {
     g.Clear(Color.FromArgb(17, 18, 26));
     using (var line = new Pen(Theme.Line)) g.DrawLine(line, 0, 0, Width, 0);
-    spots.Clear();
     var titleFont = Theme.Font(9.5f);
 
-    if (message != null) {
+    if (area.Right <= BadgeWidth) { }          // only the label changed
+    else if (message != null) {
+      spots.Clear();
       using (var dim = new SolidBrush(Theme.Dim)) g.DrawString(message, titleFont, dim, BadgeWidth + 16, 9);
     } else if (items.Count > 0) {
+      spots.Clear();
       var picture = Strip(g);
       float total = items.Sum(n => n.Width);
       if (total > 0) offset %= total;
@@ -181,9 +189,11 @@ class NewsTicker : Control {
     }
 
     // label on the left
+    if (area.Left >= BadgeWidth) return;         // only the headlines moved
+    g.SmoothingMode = SmoothingMode.AntiAlias;
     var badge = new RectangleF(10, 6, BadgeWidth - 20, Height - 12);
     using (var p = Theme.Round(badge, 6)) using (var b = new LinearGradientBrush(badge, Theme.Accent, Color.FromArgb(170, 70, 255), 0f)) g.FillPath(b, p);
-    bool blink = ((Environment.TickCount / 600) % 2) == 0;
+    bool blink = ((Environment.TickCount / 600) % 2) == 0; blinkShown = blink;
     using (var red = new SolidBrush(blink ? Color.FromArgb(255, 80, 90) : Color.FromArgb(150, 255, 80, 90))) g.FillEllipse(red, badge.X + 9, badge.Y + 9, 7, 7);
     g.DrawString("GAME NEWS", Theme.Font(8.5f, FontStyle.Bold), Brushes.White, badge.X + 21, badge.Y + 4);
   }
