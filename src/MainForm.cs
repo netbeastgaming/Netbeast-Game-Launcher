@@ -57,6 +57,7 @@ class MainForm : Form {
     Native.BlackTitleBar(this);
 
     GameTile.ListMode = Settings.ListView;
+    monitor.SettingsClicked += () => OpenSettings();
     monitor.CpuTempClicked += () => { status.Text = "Starting the CPU temperature helper\u2026"; StartHelperNow(); };
     // Streamer mode: notice games started outside Netbeast too, and show Just Chatting while nothing is running
     if (!sampleMode) new Thread(() => {
@@ -161,17 +162,18 @@ class MainForm : Form {
     flow.Controls.Add(storeGrid);
     var add = Theme.FlatButton("+  Add a game", 186, 32); add.Margin = new Padding(0, 6, 0, 3); add.Click += delegate { AddGame(); };
     var rescan = Theme.FlatButton("\u21BB  Rescan library", 186, 32); rescan.Margin = new Padding(0, 0, 0, 3); rescan.Click += delegate { Rescan(); };
-    var settings = Theme.FlatButton("\u2699  Settings", 186, 32); settings.Click += delegate { OpenSettings(); }; settings.Margin = new Padding(0, 0, 0, 3);
     var drives = Theme.FlatButton("\uD83D\uDCBE  Drives & duplicates", 186, 32); drives.UseMnemonic = false; drives.Click += delegate { OpenStorage(); };
     drives.Margin = new Padding(0, 0, 0, 3);
     var upcoming = Theme.FlatButton("\uD83D\uDCC5  Upcoming games", 186, 32); upcoming.Margin = new Padding(0, 0, 0, 3);
     upcoming.Click += delegate { UpcomingWindow.Open(this); };
     var tools = Theme.FlatButton("\uD83D\uDCBE  Saves & shader cache", 186, 32); tools.Margin = new Padding(0, 0, 0, 3); tools.UseMnemonic = false;
     tools.Click += delegate { ToolsWindow.Open(this, games.Where(g => !Settings.Hidden.Contains(g.Store)).ToList()); };
-    flow.Controls.Add(add); flow.Controls.Add(rescan); flow.Controls.Add(upcoming); flow.Controls.Add(drives); flow.Controls.Add(tools); flow.Controls.Add(settings);
+    flow.Controls.Add(add); flow.Controls.Add(rescan); flow.Controls.Add(upcoming); flow.Controls.Add(drives); flow.Controls.Add(tools);    // Settings is on the bar at the bottom, beside CPU TEMP
     weather.Dock = DockStyle.Bottom;
     tips.SetToolTip(weather, "Click to open settings");
-    if (!Program.Linux) tips.SetToolTip(monitor, "For your CPU\u2019s own temperature, turn on CPU temperature in Settings. While a game is open, its FPS shows here too.");
+    string monitorTip = Program.Linux ? "" : "For your CPU\u2019s own temperature, turn on CPU temperature in Settings. While a game is open, its FPS shows here too.";
+    tips.SetToolTip(monitor, monitorTip);
+    monitor.SettingsHover += over => tips.SetToolTip(monitor, over ? "Settings" : monitorTip);
     weather.Click += delegate { OpenSettings(); };
     var weatherHolder = new Panel { Dock = DockStyle.Bottom, Height = weather.Height + 8, Padding = new Padding(0, 8, 12, 0) };
     weather.Dock = DockStyle.Fill;
