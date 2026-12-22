@@ -308,6 +308,16 @@ class SettingsWindow : Form {
     startup.Height = Math.Max(startup.Height, 284);
     Page("General", startup);
 
+    // Spotify player (Windows)
+    if (!Program.Linux) {
+      var sp = Section("\u266B  Spotify player", 108);
+      var miniOn = Check("Show the mini Spotify player above the weather", Settings.MiniPlayer, 44);
+      miniOn.CheckedChanged += delegate { Settings.MiniPlayer = miniOn.Checked; Settings.Save(); };
+      var spNote = Note("The \u266B button at the top opens the big player. Both play the same song, playlist or album.", 38, 72, 430);
+      sp.Controls.Add(miniOn); sp.Controls.Add(spNote);
+      Page("General", sp);
+    }
+
     // Voice commands (Windows)
     if (!Program.Linux) {
       var voice = Section("\uD83C\uDFA4  Voice commands", 186);
