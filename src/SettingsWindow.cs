@@ -308,6 +308,16 @@ class SettingsWindow : Form {
     startup.Height = Math.Max(startup.Height, 284);
     Page("General", startup);
 
+    // Minimal mode
+    var minimal = Section("\u25AD  Minimal mode", 104);
+    var minOn = Check("Use minimal mode", Settings.Minimal, 44);
+    minOn.CheckedChanged += delegate { Settings.Minimal = minOn.Checked; Settings.Save(); };
+    minimal.Controls.Add(minOn);
+    var minNote = Note("A small, light window with just the search box and your games. The intro, news, weather, Spotify, sound effects, voice commands and hover cards are switched off. The \u25AD button at the top switches it too.", 38, 70, 430);
+    minNote.Height = 30; minimal.Height = 116; minNote.Height = 44;
+    minimal.Controls.Add(minNote);
+    Page("General", minimal);
+
     // Sounds
     var sounds = Section("\uD83D\uDD0A  Sounds", 100);
     var sfx = Check("Play sound effects when choosing things in menus", Settings.MenuSounds, 44);

@@ -233,6 +233,10 @@ class MainForm : Form {
     listButton.Click += delegate { SetView(true); };
     fullButton.Click += delegate { ToggleFullScreen(); };
     views.Controls.Add(gridButton); views.Controls.Add(listButton); views.Controls.Add(fullButton);
+    // minimal mode: a small window with just your games
+    minimalButton = ViewButton("\u25AD", "");
+    minimalButton.Click += delegate { Settings.Minimal = !Settings.Minimal; Settings.Save(); ApplyMinimal(); };
+    views.Controls.Add(minimalButton);
     viewsPanel = views;
     // the Spotify player (Windows): opens a panel on the right
     if (!Program.Linux) {
@@ -257,7 +261,48 @@ class MainForm : Form {
   }
 
   // ---------- view: grid or list, and full screen ----------
-  Button gridButton, listButton, fullButton, playerButton, voiceButton;
+  Button gridButton, listButton, fullButton, playerButton, voiceButton, minimalButton;
+  bool minimalShown;
+  Rectangle fullBounds;
+  FormWindowState fullState;
+
+  // ---------- minimal mode: a small window with just the search box and your games, and the extras switched off
+  // (no intro, news, weather, Spotify, sound effects, voice commands or hover cards). Your settings for them are kept.
+  void ApplyMinimal() {
+    bool on = Settings.Minimal;
+    SuspendLayout();
+    if (on && fullScreen) ToggleFullScreen();
+    if (sidePanel != null) sidePanel.Visible = !on;
+    if (streamBadge != null) streamBadge.Visible = Settings.StreamerMode && !on;
+    foreach (var b in new[] { gridButton, listButton, fullButton, playerButton, voiceButton }) if (b != null) b.Visible = !on;
+    ApplyNews();
+    if (on) { if (player != null) player.Visible = false; }
+    else if (Settings.PlayerOpen) ShowPlayer(true);
+    ShowMini();
+    if (voiceButton != null) ApplyVoice(false);
+    MinimumSize = on ? new Size(720, 520) : new Size(940, 680);     // the full window needs room for the side menu
+    if (on && !minimalShown) {
+      fullState = WindowState == FormWindowState.Minimized ? FormWindowState.Normal : WindowState;
+      fullBounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+      WindowState = FormWindowState.Normal;
+      var area = Screen.FromControl(this).WorkingArea;
+      var size = new Size(Math.Min(720, area.Width), Math.Min(780, area.Height));
+      Bounds = new Rectangle(Math.Max(area.Left, Math.Min(Left, area.Right - size.Width)), Math.Max(area.Top, Math.Min(Top, area.Bottom - size.Height)), size.Width, size.Height);
+      GameTile.ListMode = true;
+    } else if (!on && minimalShown) {
+      if (fullBounds.Width > 0) Bounds = fullBounds;
+      WindowState = fullState;
+      GameTile.ListMode = Settings.ListView;
+    }
+    minimalShown = on;
+    if (minimalButton != null) {
+      minimalButton.BackColor = on ? Theme.Accent : Theme.PanelHi;
+      tips.SetToolTip(minimalButton, on ? "Leave minimal mode (back to the full window)" : "Minimal mode: a small, light window with just your games");
+    }
+    FitViews(); ShowViewButtons();
+    ResumeLayout();
+    ShowGames();
+  }
   bool voiceWakeWas;
 
   // ---------- voice commands: "Netbeast, open <game>" / "Netbeast, close the game" ----------
@@ -270,7 +315,7 @@ class MainForm : Form {
     };
     Voice.OnClose = g => CloseGame(g);
     Voice.OnHeard = t => status.Text = t;
-    if (Settings.VoiceCommands) {
+    if (Settings.VoiceCommands && !Settings.Minimal) {
       voiceWakeWas = Settings.VoiceWake;
       if (!Voice.Start(games.Where(g => !Settings.Hidden.Contains(g.Store)), Settings.VoiceWake)) {
         Settings.VoiceCommands = false; Settings.Save();
@@ -305,11 +350,11 @@ class MainForm : Form {
   // the mini Spotify player in the left menu (Windows)
   void ShowMini() {
     if (Program.Linux || miniHolder == null) return;
-    if (Settings.MiniPlayer && mini == null) Program.Try(() => {
+    if (Settings.MiniPlayer && !Settings.Minimal && mini == null) Program.Try(() => {
       mini = SpotifyMiniPlayer.Make(() => { Settings.MiniPlayer = false; Settings.Save(); ShowMini(); });
       mini.Dock = DockStyle.Fill; miniHolder.Controls.Add(mini);
     });
-    bool on = Settings.MiniPlayer && mini != null;
+    bool on = Settings.MiniPlayer && !Settings.Minimal && mini != null;
     // Spotify's small player needs about 290 pixels across for its play button, so the left menu widens while it shows
     sidePanel.Width = on ? 304 : 224;
     miniHolder.Height = on ? 30 + 80 : 0;
@@ -336,7 +381,7 @@ class MainForm : Form {
   bool badgeShown;
   void ShowStreamBadge() {
     badgeShown = Settings.StreamerMode;
-    streamBadge.Visible = Settings.StreamerMode;
+    streamBadge.Visible = Settings.StreamerMode && !Settings.Minimal;
     tips.SetToolTip(streamBadge, "Streamer mode is on" + (TwitchStream.Connected ? " (Twitch: " + TwitchStream.Login + ")" : " \u2014 Twitch isn't connected yet") +
       (streamNote != "" ? "\n" + streamNote : "") + "\nClick for settings.");
     FitViews();
@@ -345,10 +390,13 @@ class MainForm : Form {
   // the top bar's button row sizes itself to the buttons showing
   void FitViews() {
     if (viewsPanel == null) return;
-    int w = 12 + 4 * 46;                                     // sort, grid, list, full screen
-    if (playerButton != null) w += 46;                       // Spotify player
-    if (voiceButton != null) w += 46;                        // voice commands
-    if (streamBadge != null && Settings.StreamerMode) w += 156;
+    int w = 12 + 46 + 46;                                    // sort, minimal mode
+    if (!Settings.Minimal) {
+      w += 3 * 46;                                           // grid, list, full screen
+      if (playerButton != null) w += 46;                     // Spotify player
+      if (voiceButton != null) w += 46;                      // voice commands
+    }
+    if (streamBadge != null && Settings.StreamerMode && !Settings.Minimal) w += 156;
     if (viewsPanel.Width != w) viewsPanel.Width = w;
   }
   bool fullScreen;
@@ -393,6 +441,7 @@ class MainForm : Form {
   }
 
   void ToggleFullScreen() {
+    if (Settings.Minimal && !fullScreen) return;         // minimal mode is a small window
     SuspendLayout();
     if (!fullScreen) {
       normalState = WindowState == FormWindowState.Minimized ? FormWindowState.Normal : WindowState;
@@ -446,8 +495,9 @@ class MainForm : Form {
     base.OnShown(e);
     IntroAudio.Finish();          // the intro music ends as the main window opens
     Sfx.Hook(this);               // menu sounds for the buttons (game tiles get theirs as they're added)
-    if (Settings.PlayerOpen) ShowPlayer(true);
+    if (Settings.PlayerOpen && !Settings.Minimal) ShowPlayer(true);
     ShowMini();
+    if (Settings.Minimal) ApplyMinimal();
     ApplyVoice(false);
     if (Settings.FullScreen && !fullScreen) ToggleFullScreen();
     StartHelperIfOn();
@@ -505,17 +555,19 @@ class MainForm : Form {
   }
 
   void OpenSettings() {
-    var hoverWas = Settings.HoverCard; var voiceWas = Settings.VoiceCommands; var miniWas = Settings.MiniPlayer;
+    var hoverWas = Settings.HoverCard; var voiceWas = Settings.VoiceCommands; var miniWas = Settings.MiniPlayer; var minimalWas = Settings.Minimal;
     HoverCard.HideNow();
     SettingsWindow.Open(this, () => weather.CityChanged(), () => { ShowGames(); Rescan(true); }, ApplyNews, () => Program.Try(() => Displays.Place(this)));
     if (hoverWas != Settings.HoverCard && !IsDisposed) ShowGames();
     if (miniWas != Settings.MiniPlayer && !IsDisposed) ShowMini();
+    if (minimalWas != Settings.Minimal && !IsDisposed) ApplyMinimal();
     if (!IsDisposed && (voiceWas != Settings.VoiceCommands || (Settings.VoiceCommands && voiceWakeWas != Settings.VoiceWake))) ApplyVoice(true);
   }
 
   void ApplyNews() {
-    ticker.Visible = Settings.ShowNews;
-    if (Settings.ShowNews) ticker.Start(); else ticker.Stop();
+    bool news = Settings.ShowNews && !Settings.Minimal;
+    ticker.Visible = news;
+    if (news) ticker.Start(); else ticker.Stop();
   }
 
   // A second launch (from the taskbar's right-click menu) leaves a note of what to open
@@ -590,7 +642,7 @@ class MainForm : Form {
     ReadStats();
     ThreadPool.QueueUserWorkItem(delegate { var s = SystemInfo.Specs(); ui.Post(delegate { monitor.SetSpecs(s); }, null); });
     weather.RefreshWeather();
-    if (Settings.ShowNews) ticker.Start();
+    if (Settings.ShowNews && !Settings.Minimal) ticker.Start();
     Rescan();
     if (JustUpdated) tray.ShowBalloonTip(4000, "Netbeast updated", "You're now on version " + Program.Version + ".", ToolTipIcon.Info);
     if (!sampleMode) new Thread(() => {
@@ -700,7 +752,7 @@ class MainForm : Form {
       tile.ContextMenuStrip = menu;
       menu.Opening += delegate { hoverWait.Stop(); HoverCard.HideNow(); };
       tile.Disposed += delegate { menu.Dispose(); };
-      if (Settings.HoverCard) {
+      if (Settings.HoverCard && !Settings.Minimal) {
         tile.MouseEnter += delegate { hoverTile = tile; hoverWait.Stop(); hoverWait.Start(); };
         tile.MouseLeave += delegate { if (hoverTile == tile) { hoverWait.Stop(); hoverTile = null; } };
         tile.MouseDown += delegate { hoverWait.Stop(); HoverCard.HideNow(); };
