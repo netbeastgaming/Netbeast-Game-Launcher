@@ -24,11 +24,12 @@ static class PlayTracker {
     PlayHistory.Started(g);
     AntiMicro.GameStarted(g);                              // its keyboard/mouse mapping, if it has one
     StreamerMode.GameStarted(g);                           // stream title and category, when streamer mode is on
+    Discord.Playing(g);                                    // show "Playing <game>" on your Discord profile, if enabled
     Raise();
     new Thread(() => Watch(g, mine)) { IsBackground = true }.Start();
   }
 
-  public static void End() { Interlocked.Increment(ref session); var was = Current; Current = null; Detected = false; AntiMicro.GameEnded(was); if (was != null) StreamerMode.GameEnded(); Raise(); }
+  public static void End() { Interlocked.Increment(ref session); var was = Current; Current = null; Detected = false; AntiMicro.GameEnded(was); if (was != null) { StreamerMode.GameEnded(); Discord.Clear(); } Raise(); }
 
   static void Raise() { var c = Changed; if (c != null) Program.Try(() => c()); }
 
@@ -91,6 +92,7 @@ static class PlayTracker {
       var seen = DateTime.Now;
       for (int gone = 0; session == mine && gone < 3; ) { Thread.Sleep(4000); if (Running(names)) { gone = 0; seen = DateTime.Now; } else gone++; }
       PlayHistory.Finished(g, seen - Started);          // record time played, even if the banner was closed early
+      Discord.Clear();                                   // remove the Discord presence now the game has closed
       Saves.AfterPlaying(g);                             // back up its saves, when that's turned on
       if (session == mine) End();
     } catch { }

@@ -4,7 +4,7 @@ set -e
 cd "$(dirname "$0")"
 mkdir -p bin
 # The official release keeps its Google secret in src/BuiltInKeys.cs (not in the repo). Without it, YouTube uses your own keys.
-[ -f src/BuiltInKeys.cs ] || printf 'static class BuiltInKeys {\n  public const string GoogleSecret = "";\n  public const string CrashWebhook = "";\n}\n' > src/BuiltInKeys.cs
+[ -f src/BuiltInKeys.cs ] || printf 'static class BuiltInKeys {\n  public const string GoogleSecret = "";\n  public const string CrashWebhook = "";\n  public const string DiscordAppId = "";\n}\n' > src/BuiltInKeys.cs
 # Build against the .NET Framework 4.8 reference libraries, not Mono's own: Mono's have extra methods
 # (like newer string.Split overloads) that Windows doesn't, and using them crashes with "method not found".
 R=/usr/lib/mono/4.8-api

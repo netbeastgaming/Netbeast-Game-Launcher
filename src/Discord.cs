@@ -1,0 +1,96 @@
+// Netbeast - Discord Rich Presence: shows the game you're playing on your Discord profile while it runs.
+// Talks to the local Discord client over its IPC pipe. Needs a Discord application (client) ID, set in Settings
+// (or baked into BuiltInKeys for the official build). Entirely optional and off until an ID is provided.
+using System;
+using System.Diagnostics;
+using System.IO.Pipes;
+using System.Text;
+using System.Threading;
+
+static class Discord {
+  static NamedPipeClientStream pipe;
+  static Thread reader;
+  static readonly object gate = new object();
+
+  static string AppId { get { return !string.IsNullOrEmpty(Settings.DiscordAppId) ? Settings.DiscordAppId.Trim() : BuiltInKeys.DiscordAppId; } }
+  static bool Ready { get { return !Program.Linux && Settings.DiscordRpc && !string.IsNullOrEmpty(AppId); } }
+
+  // Call when a game starts: set the presence to "Playing <game>".
+  public static void Playing(Game g) {
+    if (!Ready || g == null) return;
+    Program.Try(() => {
+      lock (gate) {
+        if (!EnsureConnected()) return;
+        long start = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
+        string activity = "{\"details\":" + J("Playing " + Clip(g.Name, 110)) + ",\"state\":\"via Netbeast\",\"timestamps\":{\"start\":" + start + "},\"assets\":{\"large_text\":" + J(Program.AppName) + "}}";
+        Frame(1, "{\"cmd\":\"SET_ACTIVITY\",\"args\":{\"pid\":" + Process.GetCurrentProcess().Id + ",\"activity\":" + activity + "},\"nonce\":\"" + Guid.NewGuid() + "\"}");
+      }
+    });
+  }
+
+  // Call when the game ends (or on exit): remove the presence.
+  public static void Clear() {
+    if (Program.Linux) return;
+    Program.Try(() => {
+      lock (gate) {
+        if (pipe == null || !pipe.IsConnected) return;
+        Frame(1, "{\"cmd\":\"SET_ACTIVITY\",\"args\":{\"pid\":" + Process.GetCurrentProcess().Id + ",\"activity\":null},\"nonce\":\"" + Guid.NewGuid() + "\"}");
+      }
+    });
+  }
+
+  static bool EnsureConnected() {
+    if (pipe != null && pipe.IsConnected) return true;
+    Disconnect();
+    for (int i = 0; i < 10; i++) {
+      try {
+        var p = new NamedPipeClientStream(".", "discord-ipc-" + i, PipeDirection.InOut, PipeOptions.Asynchronous);
+        p.Connect(400);
+        pipe = p;
+        Frame(0, "{\"v\":1,\"client_id\":\"" + AppId + "\"}");   // handshake
+        StartReader();
+        return true;
+      } catch { try { } catch { } }
+    }
+    pipe = null; return false;
+  }
+
+  // A background reader just drains Discord's replies so the pipe never backs up; it ends when the pipe closes.
+  static void StartReader() {
+    var p = pipe;
+    reader = new Thread(() => {
+      try {
+        var hdr = new byte[8];
+        while (p != null && p.IsConnected) {
+          if (!ReadFull(p, hdr, 8)) break;
+          int len = BitConverter.ToInt32(hdr, 4);
+          if (len > 0 && len < 1 << 20) { var body = new byte[len]; if (!ReadFull(p, body, len)) break; }
+        }
+      } catch { }
+    }) { IsBackground = true };
+    reader.Start();
+  }
+  static bool ReadFull(NamedPipeClientStream s, byte[] buf, int n) {
+    int got = 0;
+    while (got < n) { int r; try { r = s.Read(buf, got, n - got); } catch { return false; } if (r <= 0) return false; got += r; }
+    return true;
+  }
+
+  static void Frame(int op, string json) {
+    if (pipe == null) return;
+    var data = Encoding.UTF8.GetBytes(json);
+    var hdr = new byte[8];
+    BitConverter.GetBytes(op).CopyTo(hdr, 0);
+    BitConverter.GetBytes(data.Length).CopyTo(hdr, 4);
+    pipe.Write(hdr, 0, 8); pipe.Write(data, 0, data.Length); pipe.Flush();
+  }
+
+  static void Disconnect() { try { if (pipe != null) pipe.Dispose(); } catch { } pipe = null; }
+
+  static string Clip(string s, int max) { s = s ?? ""; return s.Length > max ? s.Substring(0, max) : s; }
+  static string J(string s) {
+    var sb = new StringBuilder("\"");
+    foreach (char c in s ?? "") { if (c == '"' || c == '\\') sb.Append('\\').Append(c); else if (c < 32) sb.Append(' '); else sb.Append(c); }
+    sb.Append('"'); return sb.ToString();
+  }
+}
