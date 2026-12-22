@@ -209,7 +209,7 @@ static class StreamerMode {
   static string IdleTitle() { var t = (Settings.StreamIdleTitle ?? "").Trim(); if (t == "") t = IdleCategory; return t.Length > 140 ? t.Substring(0, 140) : t; }
 
   static bool AnyConnected {
-    get { return (Settings.StreamTwitch && TwitchStream.Connected) || (Settings.StreamKick && KickStream.Connected) || (Settings.StreamYouTube && YouTubeStream.Connected) || (Settings.StreamRumble && RumbleStream.Connected); }
+    get { return (Settings.StreamTwitch && TwitchStream.Connected) || (Settings.StreamKick && KickStream.Connected) || (Settings.StreamYouTube && YouTubeStream.Connected) || (Settings.StreamRumble && RumbleStream.Connected) || (Settings.StreamTikTok && SELiveTikTok.Found); }
   }
 
   // No game running: make sure every connected platform shows the not-playing category (Just Chatting by default)
@@ -251,6 +251,7 @@ static class StreamerMode {
         var set = RumbleStream.SetCategory(g != null ? g.Name : null, IdleCategory);
         return set ?? "not live, left alone";
       });
+      if (Settings.StreamTikTok && SELiveTikTok.Found) each("TikTok", () => SELiveTikTok.Switch(g, IdleCategory, title));
       if (done.Count > 0) Report(mine, "Streamer mode \u2014 " + string.Join("  \u00B7  ", done.ToArray()));
     }) { IsBackground = true }.Start();
   }

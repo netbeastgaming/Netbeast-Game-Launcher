@@ -65,6 +65,7 @@ class MainForm : Form {
       while (true) {
         Program.Try(() => {
           if (!Settings.StreamerMode) { idleSet = false; return; }
+          if (Settings.StreamTikTok) SELiveTikTok.Learn(PlayTracker.Current, StreamerMode.IdleCategory);   // remember TikTok categories you pick in SE.Live
           if (PlayTracker.Current != null) { idleSet = true; return; }
           var g = FpsWatch.RunningGame();
           if (g != null) ui.Post(delegate { if (PlayTracker.Current == null) PlayTracker.Begin(g); }, null);   // switches the category to it

@@ -117,13 +117,14 @@ static class Settings {
   public static string IntroSong = "";
   public static string BackupDir = "";   // where save backups go; "" = Documents\Netbeast Save Backups
   public static bool AutoBackup = true;
-  public static bool HoverCard = true;             // game details + achievements when the mouse rests on a game
+  public static bool HoverCard = true;
+  public static string TikTokCategories = "";      // TikTok category codes learned from SE.Live, per game             // game details + achievements when the mouse rests on a game
   public static bool Transparent;                  // see-through windows
   public static int OpacityLevel = 88;
   public static string HidusbfSetup = "";
   public static bool HelperAtStartup;
   public static bool PerfGroupJoined;        // asked Windows to add this account to Performance Log Users (counts after signing back in)        // ask for the CPU temperature helper each time Netbeast opens (off: start it from the bar)
-  public static bool StreamerMode, StreamTwitch = true, StreamKick, StreamYouTube, StreamRumble, StreamOnlyLive, StreamChangeTitle;
+  public static bool StreamerMode, StreamTwitch = true, StreamKick, StreamYouTube, StreamRumble, StreamTikTok, StreamOnlyLive, StreamChangeTitle;
   public static string StreamPlayingTitle = "Playing {game}", StreamIdleTitle = "", StreamIdleCategory = "Just Chatting";
   public static Dictionary<string, string> Profiles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // game key -> AntiMicroX profile        // the person's own copy of HIDUSBF's SETUP.EXE             // percent, when see-through windows are on   // back up a game's saves after you finish playing it   // a music file for the intro, chosen by the person; "" = Netbeast's own
   public static List<string> Added = new List<string>();
@@ -172,6 +173,8 @@ static class Settings {
         else if (k == "streamKick") StreamKick = v == "1";
         else if (k == "streamYouTube") StreamYouTube = v == "1";
         else if (k == "streamRumble") StreamRumble = v == "1";
+        else if (k == "streamTikTok") StreamTikTok = v == "1";
+        else if (k == "tiktokCategories") TikTokCategories = v;
         else if (k == "streamChangeTitle") StreamChangeTitle = v == "1";
         else if (k == "streamIdleCategory") StreamIdleCategory = v;
         else if (k == "profiles") foreach (var entry in v.Split('\t')) { int bar = entry.LastIndexOf('|'); if (bar > 0) Profiles[entry.Substring(0, bar)] = entry.Substring(bar + 1); }
@@ -195,7 +198,7 @@ static class Settings {
   public static void Save() {
     try {
       var lines = new List<string> { "city=" + City, "autoClose=" + (AutoClose ? "1" : "0"), "skipIntro=" + (SkipIntro ? "1" : "0"), "introMusic=" + (IntroMusic ? "1" : "0"), "checkUpdates=" + (CheckUpdates ? "1" : "0"), "showNews=" + (ShowNews ? "1" : "0"), "driveRescan=" + (DriveRescan ? "1" : "0"), "controller=" + (Controller ? "1" : "0"), "epicDirect=" + (EpicDirect ? "1" : "0"), "steamDirect=" + (SteamDirect ? "1" : "0"), "listView=" + (ListView ? "1" : "0"), "cpuTemp=" + (CpuTemp ? "1" : "0"), "fullScreen=" + (FullScreen ? "1" : "0"), "theme=" + Theme, "accent=" + Accent, "priority=" + Priority, "monitor=" + Monitor, "lastBounds=" + LastBounds, "hidden=" + string.Join(",", Hidden.ToArray()), "favorites=" + string.Join("|", Favorites.ToArray()), "sort=" + Sort, "introSong=" + IntroSong, "backupDir=" + BackupDir, "autoBackup=" + (AutoBackup ? "1" : "0"), "hoverCard=" + (HoverCard ? "1" : "0"), "transparent=" + (Transparent ? "1" : "0"), "opacity=" + OpacityLevel, "hidusbf=" + HidusbfSetup, "streamerMode=" + (StreamerMode ? "1" : "0"), "helperAtStartup=" + (HelperAtStartup ? "1" : "0"), "perfGroup=" + (PerfGroupJoined ? "1" : "0"), "streamTwitch=" + (StreamTwitch ? "1" : "0"), "streamOnlyLive=" + (StreamOnlyLive ? "1" : "0"),
-      "streamPlaying=" + StreamPlayingTitle, "streamIdle=" + StreamIdleTitle, "streamKick=" + (StreamKick ? "1" : "0"), "streamYouTube=" + (StreamYouTube ? "1" : "0"), "streamRumble=" + (StreamRumble ? "1" : "0"),
+      "streamPlaying=" + StreamPlayingTitle, "streamIdle=" + StreamIdleTitle, "streamKick=" + (StreamKick ? "1" : "0"), "streamYouTube=" + (StreamYouTube ? "1" : "0"), "streamRumble=" + (StreamRumble ? "1" : "0"), "streamTikTok=" + (StreamTikTok ? "1" : "0"), "tiktokCategories=" + TikTokCategories,
       "streamChangeTitle=" + (StreamChangeTitle ? "1" : "0"), "streamIdleCategory=" + StreamIdleCategory, "profiles=" + string.Join("\t", Profiles.Select(kv => kv.Key + "|" + kv.Value).ToArray()) };
       lines.AddRange(Added.Distinct(StringComparer.OrdinalIgnoreCase).Select(a => "added=" + a));
       lines.AddRange(Emulators.Select(e => "emu=" + e.Save()));
