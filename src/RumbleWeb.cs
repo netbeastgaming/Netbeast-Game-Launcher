@@ -123,3 +123,116 @@ class RumbleWebSignIn : Form {
   }
 
 }
+
+// ---------- intro music from Spotify ----------
+// Spotify songs can't be saved or copied, so the song plays through Spotify's own embedded player in a hidden window.
+// Without a Spotify sign-in (or without Premium) Spotify plays its 30-second preview; signed in with Premium, the full song.
+static class SpotifyLinks {
+  // A Spotify song link (open.spotify.com/track/..., with or without a language part or ?si=) or spotify:track:... -> spotify:track:ID
+  public static string TrackUri(string text) {
+    var m = System.Text.RegularExpressions.Regex.Match((text ?? "").Trim(), @"(?:open\.spotify\.com/(?:intl-[a-z-]+/)?track/|spotify:track:)([A-Za-z0-9]{22})");
+    return m.Success ? "spotify:track:" + m.Groups[1].Value : null;
+  }
+  public static string Url(string uri) { return "https://open.spotify.com/track/" + uri.Substring(uri.LastIndexOf(':') + 1); }
+  // The song's name, from Spotify's public page info
+  public static string Title(string uri) {
+    try { var json = Web.Get("https://open.spotify.com/oembed?url=" + Uri.EscapeDataString(Url(uri))); var t = Json.Text(json, "title"); return t != "" ? t : null; } catch { return null; }
+  }
+}
+
+static class SpotifyIntro {
+  [MethodImpl(MethodImplOptions.NoInlining)]
+  public static SongPlayer Open(string uri) { return SpotifyLinks.TrackUri(uri) == null ? null : new SpotifySong(SpotifyLinks.TrackUri(uri)); }
+}
+
+// Spotify's player in a window nobody sees. Behaves like the intro's normal song player, so Stop music and the fade work the same.
+class SpotifySong : SongPlayer {
+  readonly Form host;
+  readonly DateTime opened = DateTime.Now;
+  internal volatile bool started, ended, failed;
+  public SpotifySong(string uri) { host = SpotifyHost.Make(this, uri); }
+  public override void Play() { }                                  // Spotify's player starts by itself as soon as it's ready
+  public override bool IsPlaying {
+    get {
+      if (failed || ended) return false;
+      if (!started) return (DateTime.Now - opened).TotalSeconds < 20;      // still loading: give it time
+      return true;
+    }
+  }
+  public override void Volume(int level) { if (level < 350) SpotifyHost.Mute(host); }   // Spotify's player has no volume control: go quiet near the end of the fade
+  public override void Close() { ended = true; Program.Try(() => { if (!host.IsDisposed) host.Close(); }); }
+}
+
+class SpotifyHost : Form {
+  static Microsoft.Web.WebView2.Core.CoreWebView2Environment env;
+  internal static async System.Threading.Tasks.Task<CoreWebView2Environment> Env() {
+    WebView2Files.PrepareLoader();
+    if (env == null)    // its own folder, and allowed to play sound without a click (only Netbeast's own page asks it to)
+      env = await CoreWebView2Environment.CreateAsync(null, System.IO.Path.Combine(Program.DataDir, "webview2-spotify"),
+        new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required"));
+    return env;
+  }
+
+  readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill };
+  readonly SpotifySong song;
+  protected override bool ShowWithoutActivation { get { return true; } }
+  protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ExStyle |= 0x80 | 0x08000000; return p; } }   // no taskbar button, never takes focus
+
+  SpotifyHost(SpotifySong s, string uri) {
+    song = s;
+    FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual;
+    Location = new Point(-6000, -6000); Size = new Size(320, 400);
+    Controls.Add(view);
+    Load += async delegate {
+      try {
+        await view.EnsureCoreWebView2Async(await Env());
+        var dir = System.IO.Path.Combine(Program.DataDir, "spotify-player");
+        System.IO.Directory.CreateDirectory(dir);
+        System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "intro.html"), Page(uri));
+        view.CoreWebView2.SetVirtualHostNameToFolderMapping("netbeast-intro.local", dir, CoreWebView2HostResourceAccessKind.Allow);
+        view.CoreWebView2.WebMessageReceived += (o, e) => {
+          var m = e.TryGetWebMessageAsString() ?? "";
+          if (m.Contains("\"isPaused\":false")) song.started = true;
+          long pos, dur;
+          if (song.started && long.TryParse(Json.Number(m, "position"), out pos) && long.TryParse(Json.Number(m, "duration"), out dur) && dur > 0 && pos >= dur - 400) song.ended = true;
+          if (m.StartsWith("error")) song.failed = true;
+        };
+        view.CoreWebView2.Navigate("https://netbeast-intro.local/intro.html");
+      } catch { song.failed = true; }
+    };
+  }
+
+  static string Page(string uri) {
+    return "<!doctype html><html><body style=\"margin:0;background:#000\"><div id=\"e\"></div><script>" +
+      "window.onSpotifyIframeApiReady=function(api){api.createController(document.getElementById('e'),{uri:'" + uri + "',width:300,height:380},function(c){" +
+      "c.addListener('ready',function(){c.play();});" +
+      "c.addListener('playback_update',function(e){window.chrome.webview.postMessage(JSON.stringify(e.data));});});};" +
+      "window.onerror=function(m){window.chrome.webview.postMessage('error '+m);};" +
+      "</script><script src=\"https://open.spotify.com/embed/iframe-api/v1\" async></script></body></html>";
+  }
+
+  internal static Form Make(SpotifySong s, string uri) { var f = new SpotifyHost(s, uri); f.Show(); return f; }
+  internal static void Mute(Form f) { var h = f as SpotifyHost; if (h != null && !h.IsDisposed && h.view.CoreWebView2 != null) Program.Try(() => h.view.CoreWebView2.IsMuted = true); }
+}
+
+// "Sign in to Spotify": Spotify's own sign-in page, so a Premium account can play the whole song
+class SpotifySignIn : Form {
+  readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill };
+  SpotifySignIn() {
+    Text = "Sign in to Spotify"; ClientSize = new Size(520, 760); StartPosition = FormStartPosition.CenterParent; MinimizeBox = false; ShowInTaskbar = false;
+    BackColor = Theme.Bg; Native.BlackTitleBar(this);
+    Controls.Add(view);
+    Shown += async delegate {
+      try {
+        await view.EnsureCoreWebView2Async(await SpotifyHost.Env());
+        view.CoreWebView2.NavigationCompleted += delegate {
+          Uri at; if (Uri.TryCreate(view.CoreWebView2.Source, UriKind.Absolute, out at) && at.Host == "open.spotify.com") Close();   // signed in: back on Spotify
+        };
+        view.CoreWebView2.Navigate("https://accounts.spotify.com/login?continue=" + Uri.EscapeDataString("https://open.spotify.com/"));
+      } catch (WebView2RuntimeNotFoundException) { MessageBox.Show(this, "This needs Microsoft Edge WebView2, which isn't installed on this PC.", Text); Close(); }
+      catch (Exception x) { MessageBox.Show(this, "Spotify's sign-in page couldn't open: " + x.Message, Text); Close(); }
+    };
+  }
+  [MethodImpl(MethodImplOptions.NoInlining)]
+  public static void Run(IWin32Window owner) { using (var f = new SpotifySignIn()) f.ShowDialog(owner); }
+}

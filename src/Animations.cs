@@ -29,6 +29,9 @@ class Intro : Form {
       foreach (var name in new[] { "intro.mp3", "intro.wav", "intro.wma" })
         if (songFile == null && System.IO.File.Exists(System.IO.Path.Combine(dir, name))) songFile = System.IO.Path.Combine(dir, name);
     });
+    // a Spotify song, played through Spotify's own player (Windows)
+    if (Settings.IntroMusic && Settings.IntroSpotify != "" && !Program.Linux) Program.Try(() => song = SpotifyIntro.Open(Settings.IntroSpotify));
+    if (song != null) songFile = null;
     bool ownSong = Settings.IntroMusic && songFile != null;
     if (ownSong && !Program.Linux) Program.Try(() => song = SongPlayer.Open(songFile));
     else if (ownSong && songFile.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)) Program.Try(() => { music = new System.Media.SoundPlayer(songFile); music.Load(); });
@@ -476,15 +479,16 @@ class SongPlayer {
     if (mciSendString("open \"" + file + "\" type mpegvideo alias " + Alias, null, 0, IntPtr.Zero) != 0) return null;
     return new SongPlayer();
   }
-  public void Play() { mciSendString("play " + Alias + " from 0", null, 0, IntPtr.Zero); }
-  public bool IsPlaying {
+  // (a Spotify song plays through Spotify's own player instead: see SpotifySong)
+  public virtual void Play() { mciSendString("play " + Alias + " from 0", null, 0, IntPtr.Zero); }
+  public virtual bool IsPlaying {
     get {
       var sb = new System.Text.StringBuilder(64);
       return mciSendString("status " + Alias + " mode", sb, sb.Capacity, IntPtr.Zero) == 0 && sb.ToString().Trim().Equals("playing", StringComparison.OrdinalIgnoreCase);
     }
   }
-  public void Volume(int level) { mciSendString("setaudio " + Alias + " volume to " + Math.Max(0, Math.Min(1000, level)), null, 0, IntPtr.Zero); }
-  public void Close() { mciSendString("stop " + Alias, null, 0, IntPtr.Zero); mciSendString("close " + Alias, null, 0, IntPtr.Zero); }
+  public virtual void Volume(int level) { mciSendString("setaudio " + Alias + " volume to " + Math.Max(0, Math.Min(1000, level)), null, 0, IntPtr.Zero); }
+  public virtual void Close() { mciSendString("stop " + Alias, null, 0, IntPtr.Zero); mciSendString("close " + Alias, null, 0, IntPtr.Zero); }
 }
 
 // Keeps the intro music going after the movie ends, in the main window, until the song ends or you press the music button.
