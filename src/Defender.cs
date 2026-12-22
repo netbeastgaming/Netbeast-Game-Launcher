@@ -1,6 +1,8 @@
 // Netbeast - offer to add a Windows Defender exclusion for Netbeast, so its real-time scanning doesn't flag or slow
 // it on startup. Netbeast is new and unsigned, which Defender treats as suspicious. Adding the exclusion needs
 // administrator rights, so Windows shows a UAC prompt; the person does it themselves and can always say no.
+// Windows "Tamper Protection" (on by default) can block apps from changing exclusions even with admin, so when the
+// change doesn't take, Netbeast points the person to do it by hand in Windows Security.
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -8,8 +10,10 @@ using System.Linq;
 using System.Windows.Forms;
 
 static class Defender {
+  public enum Result { Added, Cancelled, Blocked, NoDefender }
+
   // The folder Netbeast runs from, and its settings folder: both are excluded together
-  static string ExeDir { get { try { return Path.GetDirectoryName(Updater.ExePath); } catch { return null; } } }
+  internal static string ExeDir { get { try { return Path.GetDirectoryName(Updater.ExePath); } catch { return null; } } }
   static string[] Paths {
     get {
       var list = new System.Collections.Generic.List<string>();
@@ -18,8 +22,10 @@ static class Defender {
       return list.ToArray();
     }
   }
+  static string Quoted(string s) { return "'" + (s ?? "").Replace("'", "''") + "'"; }
+  static string QuotedPaths() { return string.Join(",", Paths.Select(Quoted)); }
 
-  // Runs a bit of PowerShell and gives back what it wrote (null when it couldn't run)
+  // Runs a bit of PowerShell. asAdmin shows the UAC prompt; the result is its exit code (-2 = UAC cancelled, -1 = couldn't run).
   static string PowerShell(string script, bool asAdmin, out int exit) {
     exit = -1;
     try {
@@ -36,11 +42,11 @@ static class Defender {
     catch { return null; }
   }
 
-  // Is Netbeast's folder already excluded? null = couldn't tell (no Defender, or the check failed)
+  // Is Netbeast's folder already excluded? null = couldn't tell (no Defender in charge, or the check failed)
   public static bool? IsExcluded() {
     if (Program.Linux) return null;
     int exit;
-    var outp = PowerShell("try { (Get-MpPreference).ExclusionPath -join '|' } catch { 'NODEFENDER' }", false, out exit);
+    var outp = PowerShell("try { (Get-MpPreference -ErrorAction Stop).ExclusionPath -join '|' } catch { 'NODEFENDER' }", false, out exit);
     if (outp == null || exit != 0) return null;
     outp = outp.Trim();
     if (outp == "NODEFENDER") return null;                 // Defender isn't the antivirus in charge (another one is)
@@ -49,24 +55,59 @@ static class Defender {
     return dir != null && have.Any(h => h.Equals(dir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase));
   }
 
-  // Adds the exclusion (one UAC prompt). Returns true when it's in place afterwards.
-  public static bool Add() {
-    if (Program.Linux) return false;
-    var quoted = string.Join(",", Paths.Select(p => "'" + p.Replace("'", "''") + "'"));
+  // Whether Tamper Protection is on (it blocks changing exclusions from a script). null = couldn't tell.
+  public static bool? TamperProtection() {
+    if (Program.Linux) return null;
     int exit;
-    PowerShell("Add-MpPreference -ExclusionPath " + quoted, true, out exit);
-    if (exit == -2) return false;                          // cancelled at the UAC prompt
-    var now = IsExcluded();
-    return now == true;
+    var outp = PowerShell("try { (Get-MpComputerStatus -ErrorAction Stop).IsTamperProtected } catch { 'NA' }", false, out exit);
+    if (outp == null || exit != 0) return null;
+    outp = outp.Trim();
+    if (outp.Equals("True", StringComparison.OrdinalIgnoreCase)) return true;
+    if (outp.Equals("False", StringComparison.OrdinalIgnoreCase)) return false;
+    return null;
+  }
+
+  // Adds the exclusion (one UAC prompt). The elevated step adds it AND checks it landed, so Tamper Protection blocking it
+  // shows up as Blocked rather than a false success.
+  public static Result Add() {
+    if (Program.Linux) return Result.Blocked;
+    var dir = (ExeDir ?? "").TrimEnd('\\');
+    string script =
+      "try { Add-MpPreference -ExclusionPath " + QuotedPaths() + " -ErrorAction Stop } catch { exit 4 }; " +
+      "$e = (Get-MpPreference).ExclusionPath; " +
+      "if ($e | Where-Object { $_.TrimEnd('\\') -ieq " + Quoted(dir) + " }) { exit 0 } else { exit 3 }";
+    int exit;
+    PowerShell(script, true, out exit);
+    if (exit == -2) return Result.Cancelled;           // cancelled at the UAC prompt
+    if (exit == 0) return Result.Added;
+    return Result.Blocked;                              // added but didn't stick (Tamper Protection), or the command failed
   }
 
   // Removes it again (one UAC prompt)
   public static bool Remove() {
     if (Program.Linux) return false;
-    var quoted = string.Join(",", Paths.Select(p => "'" + p.Replace("'", "''") + "'"));
     int exit;
-    PowerShell("Remove-MpPreference -ExclusionPath " + quoted, true, out exit);
+    PowerShell("try { Remove-MpPreference -ExclusionPath " + QuotedPaths() + " -ErrorAction SilentlyContinue } catch { }", true, out exit);
     return exit != -2;
+  }
+
+  // Opens Windows Security at the Virus & threat protection settings (where Exclusions and Tamper Protection live),
+  // and copies the folder path so it can be pasted into "Add an exclusion".
+  public static void OpenWindowsSecurity() {
+    Program.Try(() => { var d = ExeDir; if (d != null) Clipboard.SetText(d); });
+    if (!Program.Try2(() => Program.Open("windowsdefender://threatsettings")))
+      Program.Try(() => Program.Open("windowsdefender:"));
+  }
+
+  // The manual steps, shown when the change is blocked
+  public static string ManualSteps() {
+    return "Windows Tamper Protection is most likely blocking apps from changing exclusions.\n\n"
+      + "To add it by hand:\n"
+      + "1. Open Windows Security \u2192 Virus & threat protection.\n"
+      + "2. Under \u201CVirus & threat protection settings\u201D click Manage settings.\n"
+      + "3. (If you want Netbeast to add it for you in future, turn Tamper Protection off here.)\n"
+      + "4. Scroll to Exclusions \u2192 Add or remove exclusions \u2192 Add an exclusion \u2192 Folder.\n"
+      + "5. Paste this folder (it's on your clipboard) and choose it:\n     " + (ExeDir ?? "");
   }
 
   // On startup: if Netbeast isn't excluded yet and we haven't asked before, offer it once.
@@ -86,6 +127,12 @@ static class Defender {
     });
   }
 
+  // When an add was Blocked: explain and offer to open Windows Security so the person can add it by hand
+  public static void AfterBlocked(IWin32Window owner) {
+    if (MessageBox.Show(owner, ManualSteps() + "\n\nOpen Windows Security now?", "Add Netbeast exclusion", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+      OpenWindowsSecurity();
+  }
+
   // A friendly explain-and-choose dialog (not a bare Yes/No box)
   class Dialog : Form {
     public Dialog() {
@@ -99,14 +146,18 @@ static class Defender {
         Text = "Netbeast is a new app and isn't digitally signed yet, so Windows Defender may flag it or slow it down when it starts.\n\nExcluding Netbeast's own folder stops that. Windows will ask for administrator permission.\n\nOnly do this for apps you trust. You can undo it any time in Settings." });
       var yes = Theme.FlatButton("Add exclusion", 150, 36); yes.TextAlign = System.Drawing.ContentAlignment.MiddleCenter; yes.Padding = Padding.Empty; yes.BackColor = Theme.Accent; yes.Location = new System.Drawing.Point(20, 196);
       var no = Theme.FlatButton("Not now", 110, 36); no.TextAlign = System.Drawing.ContentAlignment.MiddleCenter; no.Padding = Padding.Empty; no.BackColor = Theme.PanelHi; no.Location = new System.Drawing.Point(180, 196);
-      var status = new Label { Location = new System.Drawing.Point(302, 206), Size = new System.Drawing.Size(150, 36), ForeColor = Theme.Dim, Font = Theme.Font(9) };
+      var status = new Label { Location = new System.Drawing.Point(300, 204), Size = new System.Drawing.Size(150, 40), ForeColor = Theme.Dim, Font = Theme.Font(9), TextAlign = System.Drawing.ContentAlignment.MiddleLeft };
       yes.Click += delegate {
-        yes.Enabled = false; status.Text = "Asking Windows\u2026";
+        yes.Enabled = false; status.ForeColor = Theme.Dim; status.Text = "Asking Windows\u2026";
         System.Threading.ThreadPool.QueueUserWorkItem(delegate {
-          bool ok = Defender.Add();
+          Result r = Defender.Add();
           Program.Try(() => BeginInvoke((Action)(() => {
-            if (ok) { status.ForeColor = System.Drawing.Color.FromArgb(120, 210, 120); status.Text = "Added \u2714"; var close = new Timer { Interval = 900 }; close.Tick += delegate { close.Stop(); Close(); }; close.Start(); }
-            else { yes.Enabled = true; status.ForeColor = System.Drawing.Color.FromArgb(255, 150, 150); status.Text = "Not added."; }
+            if (r == Result.Added) { status.ForeColor = System.Drawing.Color.FromArgb(120, 210, 120); status.Text = "Added \u2714"; var close = new Timer { Interval = 1100 }; close.Tick += delegate { close.Stop(); Close(); }; close.Start(); return; }
+            yes.Enabled = true;
+            if (r == Result.Cancelled) { status.ForeColor = Theme.Dim; status.Text = ""; return; }
+            if (r == Result.NoDefender) { status.ForeColor = Theme.Dim; status.Text = "Defender isn't in charge here."; return; }
+            status.ForeColor = System.Drawing.Color.FromArgb(255, 150, 150); status.Text = "Blocked \u2014 see the steps";
+            Defender.AfterBlocked(this);
           })));
         });
       };
