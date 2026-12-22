@@ -149,10 +149,22 @@ static class SpotifyIntro {
 
 // Spotify's player in a window nobody sees. Behaves like the intro's normal song player, so Stop music and the fade work the same.
 class SpotifySong : SongPlayer {
-  readonly Form host;
+  Form host;
   readonly DateTime opened = DateTime.Now;
-  internal volatile bool started, ended, failed;
-  public SpotifySong(string uri) { host = SpotifyHost.Make(this, uri); }
+  internal volatile bool started, ended, failed, Audible;
+  // Spotify's player lives on its own thread with its own message loop: when the intro's window closes, Windows Forms closes
+  // every window of that thread's message loop, and the player would go with it before the main window even opened
+  public SpotifySong(string uri) {
+    var ready = new System.Threading.ManualResetEvent(false);
+    var t = new System.Threading.Thread(() => {
+      try { host = SpotifyHost.Make(this, uri); } catch (Exception x) { SpotifyHost.Log("couldn't open the player window: " + x.Message); failed = true; }
+      ready.Set();
+      if (host != null) Application.Run();          // until Close
+    }) { IsBackground = true, Name = "Spotify intro" };
+    t.SetApartmentState(System.Threading.ApartmentState.STA);
+    t.Start();
+    ready.WaitOne(5000);
+  }
   public override void Play() { }                                  // Spotify's player starts by itself as soon as it's ready
   public override bool IsPlaying {
     get {
@@ -161,12 +173,16 @@ class SpotifySong : SongPlayer {
       return true;
     }
   }
-  public override void Volume(int level) { if (level < 350) SpotifyHost.Mute(host); }   // Spotify's player has no volume control: go quiet near the end of the fade
-  public override void Close() { ended = true; Program.Try(() => { if (!host.IsDisposed) host.Close(); }); }
+  public override void Volume(int level) { if (level < 350) OnPlayer(() => SpotifyHost.Mute(host)); }   // Spotify's player has no volume control: go quiet near the end of the fade
+  public override void Close() {
+    ended = true;
+    OnPlayer(() => { SpotifyHost.Log("stopped"); if (!host.IsDisposed) host.Close(); Application.ExitThread(); });
+  }
+  void OnPlayer(Action a) { var h = host; if (h != null && !h.IsDisposed && h.IsHandleCreated) Program.Try(() => h.BeginInvoke(a)); }
 }
 
 class SpotifyHost : Form {
-  static Microsoft.Web.WebView2.Core.CoreWebView2Environment env;
+  [ThreadStatic] static Microsoft.Web.WebView2.Core.CoreWebView2Environment env;
   internal static async System.Threading.Tasks.Task<CoreWebView2Environment> Env() {
     WebView2Files.PrepareLoader();
     if (env == null)    // its own folder, and allowed to play sound without a click (only Netbeast's own page asks it to)
@@ -197,12 +213,13 @@ class SpotifyHost : Form {
         System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "intro.html"), Page(uri));
         view.CoreWebView2.SetVirtualHostNameToFolderMapping("netbeast-intro.local", dir, CoreWebView2HostResourceAccessKind.Allow);
         view.CoreWebView2.NavigationCompleted += (o, e) => Log("page " + (e.IsSuccess ? "loaded" : "failed: " + e.WebErrorStatus));
-        view.CoreWebView2.IsDocumentPlayingAudioChanged += (o, e) => Log(view.CoreWebView2.IsDocumentPlayingAudio ? "sound is playing" : "sound stopped");
+        view.CoreWebView2.IsDocumentPlayingAudioChanged += (o, e) => { bool on = view.CoreWebView2.IsDocumentPlayingAudio; if (on) song.Audible = true; Log(on ? "sound is playing" : "sound stopped"); };
         view.CoreWebView2.WebMessageReceived += (o, e) => {
           var m = e.TryGetWebMessageAsString() ?? "";
           if (m.StartsWith("log ")) { Log(m.Substring(4)); return; }
           if (m.StartsWith("error")) { Log(m); song.failed = true; return; }
-          if (updates < 40 || updates % 10 == 0) Log("player: " + (m.Length > 160 ? m.Substring(0, 160) : m));   // the first 40 updates, then every 10th
+          if (m.Contains("\"isBuffering\":false") && m.Contains("\"isPaused\":false")) song.Audible = true;
+          if (updates < 12 || updates % 10 == 0) Log("player: " + (m.Length > 160 ? m.Substring(0, 160) : m));   // the first updates, then every 10th
           updates++;
           if (song.ended) return;
           // only the first song plays: stop when it reaches its end, when a different song starts, or when it jumps back to the start
@@ -218,8 +235,9 @@ class SpotifyHost : Form {
 
   // What happened, step by step: %AppData%\Netbeast\spotify-intro.log (replaced each time Netbeast starts)
   static bool logStarted;
+  static readonly object logLock = new object();
   internal static void Log(string what) {
-    Program.Try(() => {
+    lock (logLock) Program.Try(() => {
       var f = System.IO.Path.Combine(Program.DataDir, "spotify-intro.log");
       var line = DateTime.Now.ToString("HH:mm:ss.fff") + "  " + what + Environment.NewLine;
       if (!logStarted) { logStarted = true; System.IO.File.WriteAllText(f, line); } else System.IO.File.AppendAllText(f, line);
