@@ -268,7 +268,7 @@ class SettingsWindow : Form {
     var song = Note("", 38, 176, 250); song.Height = 34;
     var pickSong = Theme.FlatButton("Use my own song\u2026", 150, 32);
     pickSong.TextAlign = ContentAlignment.MiddleCenter; pickSong.Padding = Padding.Empty; pickSong.BackColor = Theme.PanelHi; pickSong.Location = new Point(296, 172);
-    var resetSong = new LinkLabel { Text = "Use Netbeast's music", AutoSize = true, Location = new Point(300, 210), LinkColor = Theme.Cyan, ActiveLinkColor = Color.White };
+    var resetSong = new LinkLabel { Text = "Use the default song", AutoSize = true, Location = new Point(300, 210), LinkColor = Theme.Cyan, ActiveLinkColor = Color.White };
     var spotify = Theme.FlatButton("Use Spotify music\u2026", 150, 32);
     spotify.TextAlign = ContentAlignment.MiddleCenter; spotify.Padding = Padding.Empty; spotify.BackColor = Color.FromArgb(30, 150, 75); spotify.Location = new Point(296, 210);
     spotify.FlatAppearance.MouseOverBackColor = Color.FromArgb(40, 180, 90);
@@ -278,8 +278,9 @@ class SettingsWindow : Form {
     Action showSong = () => {
       bool own = Settings.IntroSong != "" && System.IO.File.Exists(Settings.IntroSong);
       bool sp = Settings.IntroSpotify != "" && !Program.Linux;
-      song.Text = sp ? "Spotify " + SpotifyLinks.Kind(Settings.IntroSpotify) + ": " + (spotifyTitle ?? "loading the name\u2026") : own ? "Song: " + System.IO.Path.GetFileName(Settings.IntroSong) : "Song: Netbeast's own heavy rock track";
-      resetSong.Visible = own || sp;
+      song.Text = sp ? "Spotify " + SpotifyLinks.Kind(Settings.IntroSpotify) + ": " + (spotifyTitle ?? "loading the name\u2026") : own ? "Song: " + System.IO.Path.GetFileName(Settings.IntroSong)
+        : Program.Linux ? "Song: none (choose a WAV file)" : "Song: none";
+      resetSong.Visible = !Program.Linux && (own || Settings.IntroSpotify != Settings.DefaultIntroSpotify);
       spotifySignIn.Visible = sp;
       if (sp && spotifyTitle == null) {
         var uri = Settings.IntroSpotify;
@@ -301,7 +302,7 @@ class SettingsWindow : Form {
         Settings.IntroSong = d.FileName; Settings.IntroMusic = true; music.Checked = true; Settings.Save(); showSong();
       }
     };
-    resetSong.LinkClicked += delegate { Settings.IntroSong = ""; Settings.IntroSpotify = ""; Settings.Save(); showSong(); };
+    resetSong.LinkClicked += delegate { Settings.IntroSong = ""; Settings.IntroSpotify = Settings.DefaultIntroSpotify; Settings.Save(); spotifyTitle = null; showSong(); };
     pickSong.Click += delegate { if (Settings.IntroSong != "") { Settings.IntroSpotify = ""; Settings.Save(); showSong(); } };   // a file replaces a Spotify song
     startup.Controls.Add(song); startup.Controls.Add(pickSong); startup.Controls.Add(spotify); startup.Controls.Add(spotifySignIn); startup.Controls.Add(resetSong);
     startup.Height = Math.Max(startup.Height, 284);
