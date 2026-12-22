@@ -29,9 +29,9 @@ static class SELiveTikTok {
 
   // ---------- reading and writing just the TikTok part ----------
   // The TikTok output's settings block: {"broadcastId":..,"destinationId":"<tiktok id>",..,"streamCategory":"..","streamTitle":".."}
-  internal static Match Block(string json) {
+  internal static Match Block(string json, string provider = "tiktok") {
     var all = Json.Parse(json) as List<object>;
-    var dest = all == null ? null : all.FirstOrDefault(d => Json.At(d, "provider") as string == "tiktok");
+    var dest = all == null ? null : all.FirstOrDefault(d => Json.At(d, "provider") as string == provider);
     var id = dest == null ? null : Json.At(dest, "id") as string;
     if (string.IsNullOrEmpty(id)) return null;
     foreach (Match m in Regex.Matches(json, "\"auxiliaryData\":\\{([^{}]*)\\}"))
@@ -61,18 +61,21 @@ static class SELiveTikTok {
     return t;
   }
 
-  public class Current { public string Category, Title; }
+  public class Current { public string Category, Title, TwitchCategory; }
 
   public static Current Read() {
     var file = FindFile();
     if (file == null) return null;
     var json = File.ReadAllText(file, Encoding.UTF8).TrimStart('\uFEFF');
     var b = Block(json);
-    return b == null ? null : new Current { Category = Get(b.Groups[1].Value, "streamCategory"), Title = Get(b.Groups[1].Value, "streamTitle") };
+    if (b == null) return null;
+    var tw = Block(json, "twitch");
+    return new Current { Category = Get(b.Groups[1].Value, "streamCategory"), Title = Get(b.Groups[1].Value, "streamTitle"),
+      TwitchCategory = tw == null ? null : Get(tw.Groups[1].Value, "streamCategory") };
   }
 
   // Changes the TikTok category and/or title (null = leave it). Everything else in the file stays byte-for-byte the same.
-  public static void Write(string category, string title) {
+  public static void Write(string category, string title, string twitchCategory = null) {
     lock (gate) {
       var file = FindFile();
       if (file == null) throw new InvalidOperationException("StreamElements SE.Live with TikTok wasn't found.");
@@ -85,6 +88,11 @@ static class SELiveTikTok {
       if (category != null) inner = Put(inner, "streamCategory", category);
       if (title != null) inner = Put(inner, "streamTitle", Fit(title));
       var updated = json.Substring(0, b.Groups[1].Index) + inner + json.Substring(b.Groups[1].Index + b.Groups[1].Length);
+      if (twitchCategory != null) {      // keep SE.Live's saved Twitch category in step, so Go Live doesn't put back an old one
+        var tw = Block(updated, "twitch");
+        if (tw != null && Get(tw.Groups[1].Value, "streamCategory") != null)
+          updated = updated.Substring(0, tw.Groups[1].Index) + Put(tw.Groups[1].Value, "streamCategory", twitchCategory) + updated.Substring(tw.Groups[1].Index + tw.Groups[1].Length);
+      }
       if (updated == json) return;
       Json.Parse(updated);                                              // never write anything that isn't valid JSON
       var backup = file + ".netbeast-backup";
@@ -93,7 +101,7 @@ static class SELiveTikTok {
       var outBytes = Encoding.UTF8.GetBytes(updated);
       using (var f = File.Create(tmp)) { if (bom) f.Write(new byte[] { 0xEF, 0xBB, 0xBF }, 0, 3); f.Write(outBytes, 0, outBytes.Length); }
       File.Copy(tmp, file, true); File.Delete(tmp);
-      if (category != null) lastWritten = lastSeen = category;
+      if (category != null) { lastWritten = lastSeen = category; Remember("_written", category); }
     }
   }
 
@@ -115,27 +123,36 @@ static class SELiveTikTok {
   }
   internal static string KnownFor(Game g, string idle) { string c; return Known().TryGetValue(g != null ? g.Key : IdleKey(idle), out c) ? c : null; }
 
-  // Called every few seconds: when you pick a TikTok category in SE.Live yourself, remember it for what's running now
+  // Called every few seconds: when you pick a TikTok category in SE.Live yourself, remember it for what's running now,
+  // and for the Twitch category SE.Live saved with it (so other games you've streamed before are known too)
   public static void Learn(Game playing, string idle) {
     try {
       var now = Read();
       if (now == null || string.IsNullOrEmpty(now.Category)) return;
+      bool mine = now.Category == lastWritten || now.Category == KnownKey("_written");
+      if (!mine && !string.IsNullOrEmpty(now.TwitchCategory) && KnownKey("twitch:" + now.TwitchCategory) != now.Category)
+        Remember("twitch:" + now.TwitchCategory, now.Category);
       if (lastSeen == null) { lastSeen = now.Category; return; }        // first look: just note it
       if (now.Category == lastSeen) return;
       lastSeen = now.Category;
-      if (now.Category == lastWritten) return;                          // that's Netbeast's own change
+      if (mine) return;                                                 // that's Netbeast's own change
       Remember(playing != null ? playing.Key : IdleKey(idle), now.Category);
     } catch { }
   }
+  static string KnownKey(string key) { string c; return Known().TryGetValue(key, out c) ? c : null; }
 
-  // Streamer mode: set TikTok's category (when known) and title for the game, or for "not playing"
-  public static string Switch(Game g, string idle, string title) {
-    var code = KnownFor(g, idle);
-    if (code == null && title == null) {
+  // Streamer mode: set TikTok's category (when known) and title for the game, or for "not playing".
+  // twitchCategory: the game's Twitch category ID when Twitch is connected (links to TikTok codes learned from SE.Live).
+  public static string Switch(Game g, string idle, string title, string twitchCategory = null) {
+    var code = KnownFor(g, idle) ?? (twitchCategory != null ? KnownKey("twitch:" + twitchCategory) : null);
+    var what = g != null ? g.Name : idle;
+    if (code == null && title == null && twitchCategory == null) {
       var now = Read(); lastSeen = now != null ? now.Category : null;     // so your next pick in SE.Live is learned for this game
-      return "pick the category for " + (g != null ? g.Name : idle) + " in SE.Live once and Netbeast will remember it";
+      return "pick the TikTok category for " + what + " in SE.Live once and Netbeast will remember it";
     }
-    Write(code, title);
-    return (code != null ? "category set" : "title set (pick the category for " + (g != null ? g.Name : idle) + " in SE.Live once)") + " for your next Go Live in SE.Live";
+    if (code == null) { var now = Read(); lastSeen = now != null ? now.Category : null; }
+    Write(code, title, twitchCategory);
+    return code != null ? "category set for " + what + " in SE.Live (used at your next Go Live)"
+      : "Netbeast doesn't know TikTok's category for " + what + " yet: pick it in SE.Live once and Netbeast will remember it";
   }
 }
