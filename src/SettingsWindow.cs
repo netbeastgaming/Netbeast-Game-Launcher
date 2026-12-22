@@ -228,6 +228,9 @@ class SettingsWindow : Form {
     // Epic Games (Windows)
     if (!Program.Linux) Page("Games", EpicSection());
 
+    // GOG (Windows): the whole owned library via sign-in, no Galaxy needed
+    if (!Program.Linux) Page("Games", GogSection());
+
     // IGDB: game details and cover art
     // Hover card: details and achievements when the mouse rests on a game
     var hoverBox = Section("\uD83C\uDFC6  Achievements", 112);
@@ -844,6 +847,29 @@ class SettingsWindow : Form {
     button.Click += delegate {
       if (EpicAccount.SignedIn) EpicAccount.SignOut(); else EpicSignIn.Open(this);
       show();
+    };
+    box.Controls.Add(who); box.Controls.Add(button);
+    return box;
+  }
+
+  Control GogSection() {
+    var box = Section("\uD83D\uDCBF  GOG", 184);
+    var note = Note("GOG games are DRM-free, so Netbeast starts the ones you've installed directly \u2014 no GOG Galaxy needed. Sign in to also see every game you own on GOG; the ones you haven't installed are marked and open on GOG to install.", 16, 42, 450);
+    note.Height = 64;
+    box.Controls.Add(note);
+    var who = new Label { AutoSize = true, Location = new Point(16, 128), ForeColor = Color.White, Font = Theme.Font(10, FontStyle.Bold) };
+    var button = Theme.FlatButton("", 150, 34);
+    button.TextAlign = ContentAlignment.MiddleCenter; button.Padding = Padding.Empty; button.Location = new Point(310, 120);
+    Action show = () => {
+      bool signedIn = GogAccount.SignedIn;
+      who.Text = signedIn ? (GogAccount.DisplayName != "" ? "Signed in as " + GogAccount.DisplayName : "Signed in to GOG") : "Not signed in to GOG";
+      button.Text = signedIn ? "Sign out" : "Sign in to GOG\u2026";
+      button.BackColor = signedIn ? Theme.PanelHi : Theme.Accent;
+    };
+    show();
+    button.Click += delegate {
+      if (GogAccount.SignedIn) GogAccount.SignOut(); else GogSignIn.Open(this);
+      show(); launchersChanged = true;
     };
     box.Controls.Add(who); box.Controls.Add(button);
     return box;

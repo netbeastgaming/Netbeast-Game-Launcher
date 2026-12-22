@@ -68,12 +68,26 @@ class GameTile : Control {
       using (var p = Theme.Round(chip, 9)) using (var b = new SolidBrush(Theme.StoreColor(Game.Store))) g.FillPath(b, p);
       g.DrawString(chipText, Theme.Font(7.5f, FontStyle.Bold), Brushes.White, chip.X + 5, chip.Y + 2);
 
+      // owned on GOG but not installed: dim the tile and badge it
+      if (Game.NotInstalled) {
+        using (var wash = new SolidBrush(Color.FromArgb(140, 8, 9, 14))) g.FillRectangle(wash, ClientRectangle);
+        var pill = new RectangleF(10, 10, 92, 22);
+        using (var p = Theme.Round(pill, 11)) using (var b = new SolidBrush(Color.FromArgb(235, 70, 80, 98))) g.FillPath(b, p);
+        using (var mid = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+          g.DrawString("\u2601 OWNED", Theme.Font(8, FontStyle.Bold), Brushes.White, pill, mid);
+      }
+
       if (hover || Selected) {
         using (var dim = new SolidBrush(Color.FromArgb(70, 0, 0, 0))) g.FillRectangle(dim, ClientRectangle);
         float cx = Width / 2f, cy = Height / 2f - 22;
         using (var glow = new SolidBrush(Color.FromArgb(90, Theme.Accent))) g.FillEllipse(glow, cx - 38, cy - 38, 76, 76);
         using (var b = new SolidBrush(Theme.Accent)) g.FillEllipse(b, cx - 30, cy - 30, 60, 60);
-        g.FillPolygon(Brushes.White, new[] { new PointF(cx - 9, cy - 14), new PointF(cx - 9, cy + 14), new PointF(cx + 15, cy) });
+        if (Game.NotInstalled) {    // a download arrow: clicking opens its GOG page to install
+          using (var pen = new Pen(Color.White, 5) { StartCap = LineCap.Round, EndCap = LineCap.Round }) g.DrawLine(pen, cx, cy - 15, cx, cy + 7);
+          g.FillPolygon(Brushes.White, new[] { new PointF(cx - 11, cy + 1), new PointF(cx + 11, cy + 1), new PointF(cx, cy + 16) });
+          using (var pen = new Pen(Color.White, 5) { StartCap = LineCap.Round, EndCap = LineCap.Round }) g.DrawLine(pen, cx - 12, cy + 21, cx + 12, cy + 21);
+        } else
+          g.FillPolygon(Brushes.White, new[] { new PointF(cx - 9, cy - 14), new PointF(cx - 9, cy + 14), new PointF(cx + 15, cy) });
       }
       g.ResetClip();
       using (var pen = new Pen(hover || Selected ? Theme.Accent : Theme.Line, hover || Selected ? 3 : 1)) g.DrawPath(pen, shape);

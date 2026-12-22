@@ -909,6 +909,12 @@ class MainForm : Form {
 
   void Play(Game g) {
     hoverWait.Stop(); HoverCard.HideNow();
+    if (g.NotInstalled) {    // owned on GOG but not installed here: open its GOG page to install it (GOG is DRM-free, no Galaxy needed to play once installed)
+      Sfx.Select();
+      Program.Try(() => Program.Open(g.Target));
+      status.Text = "Opening " + g.Name + " on GOG\u2026";
+      return;
+    }
     Sfx.Launch();
     using (var a = new LaunchAnimation(g)) a.ShowDialog(this);
     if (EpicLaunch.CanTry(g)) { PlayEpic(g); return; }
