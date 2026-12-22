@@ -9,21 +9,42 @@ using Microsoft.Win32;
 // "Start with Windows" is a value in the current user's Run key
 static class Startup {
   const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+  // Task Manager's Startup tab turns entries off here without deleting them (first byte 3 = off)
+  const string ApprovedKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
   static string Command() { return "\"" + Updater.ExePath + "\" /tray"; }
   // Linux: a launcher file in ~/.config/autostart
   static string AutostartFile { get { return System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "autostart", "netbeast.desktop"); } }
 
-  // On only when the entry points at this copy of Netbeast. Netbeast never changes the entry by itself:
-  // only ticking or unticking "Start with Windows" in Settings writes it.
-  public static bool IsOn() {
-    if (Program.Linux) { try { return System.IO.File.Exists(AutostartFile) && System.IO.File.ReadAllText(AutostartFile).Contains(Updater.ExePath); } catch { return false; } }
+  // The saved start-up command, or null when there's no entry
+  static string Entry() {
+    if (Program.Linux) { try { return System.IO.File.Exists(AutostartFile) ? System.IO.File.ReadAllText(AutostartFile) : null; } catch { return null; } }
+    try { using (var run = Registry.CurrentUser.OpenSubKey(RunKey)) return run == null ? null : run.GetValue("Netbeast") as string; } catch { return null; }
+  }
+
+  static bool TurnedOffInTaskManager() {
+    if (Program.Linux) return false;
     try {
-      using (var run = Registry.CurrentUser.OpenSubKey(RunKey)) {
-        var now = run == null ? null : run.GetValue("Netbeast") as string;
-        return now != null && string.Equals(now, Command(), StringComparison.OrdinalIgnoreCase);
+      using (var k = Registry.CurrentUser.OpenSubKey(ApprovedKey)) {
+        var v = k == null ? null : k.GetValue("Netbeast") as byte[];
+        return v != null && v.Length > 0 && (v[0] & 1) == 1;
       }
     } catch { return false; }
   }
+
+  // Ticked whenever Netbeast is set to start with Windows, whichever copy of Netbeast the entry opens.
+  // Netbeast never changes the entry by itself: only ticking or unticking "Start with Windows" writes it.
+  public static bool IsOn() { return !string.IsNullOrEmpty(Entry()) && !TurnedOffInTaskManager(); }
+
+  // The entry opens a different copy of Netbeast (moved, renamed or downloaded again): that copy's path, else null
+  public static string OtherCopy() {
+    var e = Entry();
+    if (string.IsNullOrEmpty(e)) return null;
+    if (e.IndexOf(Updater.ExePath, StringComparison.OrdinalIgnoreCase) >= 0) return null;
+    if (Program.Linux) return "another copy";
+    var m = System.Text.RegularExpressions.Regex.Match(e, "^\"([^\"]+)\"");
+    return m.Success ? m.Groups[1].Value : e;
+  }
+
   public static void Set(bool on) {
     if (Program.Linux) {
       Program.Try(() => {
@@ -34,10 +55,12 @@ static class Startup {
       return;
     }
     Program.Try(() => {
-      using (var run = Registry.CurrentUser.OpenSubKey(RunKey, true)) {
+      using (var run = Registry.CurrentUser.CreateSubKey(RunKey)) {
         if (on) run.SetValue("Netbeast", Command()); else run.DeleteValue("Netbeast", false);
       }
     });
+    // clear Task Manager's on/off mark too, so a ticked box really starts Netbeast and an unticked one leaves nothing behind
+    Program.Try(() => { using (var k = Registry.CurrentUser.OpenSubKey(ApprovedKey, true)) if (k != null) k.DeleteValue("Netbeast", false); });
   }
 }
 
@@ -222,9 +245,19 @@ class SettingsWindow : Form {
     // Startup
     var startup = Section("\u23FB  Startup", 246);
     var autoStart = Check(Program.Linux ? "Start when I log in" : "Start with Windows", Startup.IsOn(), 44);
-    autoStart.CheckedChanged += delegate { Startup.Set(autoStart.Checked); };
-    startup.Controls.Add(autoStart);
-    startup.Controls.Add(Note(Program.Linux ? "Opens Netbeast quietly in the tray when you log in." : "Opens Netbeast quietly in the tray (by the clock) when you sign in to Windows.", 38, 70, 440));
+    var startNote = Note("", 38, 70, 440);
+    var useThis = new LinkLabel { Text = "Use this copy", AutoSize = true, Location = new Point(300, 47), LinkColor = Theme.Cyan, ActiveLinkColor = Color.White };
+    Action showStart = () => {
+      var other = autoStart.Checked ? Startup.OtherCopy() : null;
+      useThis.Visible = other != null;
+      startNote.Text = other != null ? "Windows opens the copy at " + other + ". Click \u201CUse this copy\u201D to open this one instead."
+        : Program.Linux ? "Opens Netbeast quietly in the tray when you log in." : "Opens Netbeast quietly in the tray (by the clock) when you sign in to Windows.";
+    };
+    autoStart.CheckedChanged += delegate { Startup.Set(autoStart.Checked); showStart(); };
+    useThis.LinkClicked += delegate { Startup.Set(true); showStart(); };
+    showStart();
+    startup.Controls.Add(autoStart); startup.Controls.Add(useThis);
+    startup.Controls.Add(startNote);
     var skip = Check("Skip the intro animation", Settings.SkipIntro, 108);
     skip.CheckedChanged += delegate { Settings.SkipIntro = skip.Checked; Settings.Save(); };
     startup.Controls.Add(skip);
