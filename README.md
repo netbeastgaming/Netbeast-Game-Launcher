@@ -12,7 +12,7 @@ A dark-themed game hub that puts all your games in one place. Runs on Windows an
 | **Minimal mode** | **Settings** |
 | ![Minimal mode](media/minimal-mode.png) | ![Settings](media/settings.png) |
 
-### The "forge" intro
+### The Netbeast intro
 
 ![Netbeast intro animation](media/netbeast-intro.gif)
 
