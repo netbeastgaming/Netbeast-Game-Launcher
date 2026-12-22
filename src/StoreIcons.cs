@@ -188,14 +188,17 @@ static class StoreIcons {
     if (Program.Linux) return;
     try { if (LauncherExe("GOG") != null) return; } catch { }
     if (File.Exists(GogIconFile)) return;
-    byte[] data = null;
-    foreach (var url in new[] { "https://www.gog.com/favicon.ico", "https://items.gog.com/favicon.ico" }) {
-      try { data = Web.Bytes(url); if (data != null && data.Length > 64) break; } catch { data = null; }
+    byte[] data = null; string from = null;
+    foreach (var url in new[] { "https://www.gog.com/favicon.ico", "https://items.gog.com/favicon.ico", "https://www.gog.com/apple-touch-icon.png" }) {
+      try { data = Web.Bytes(url); if (data != null && data.Length > 64) { from = url; break; } } catch { data = null; }
     }
-    if (data == null || data.Length <= 64) return;
-    using (var ms = new MemoryStream(data)) using (var img = Image.FromStream(ms))
-    using (var fit = Fit(new Bitmap(img))) fit.Save(GogIconFile, System.Drawing.Imaging.ImageFormat.Png);
-    lock (cache) cache.Remove("GOG");      // so the store tile reloads with the real icon
+    if (data == null || data.Length <= 64) { GogAccount.LogLine("gog icon: fetch failed (gog.com unreachable or empty)"); return; }
+    try {
+      using (var ms = new MemoryStream(data)) using (var img = Image.FromStream(ms))
+      using (var fit = Fit(new Bitmap(img))) fit.Save(GogIconFile, System.Drawing.Imaging.ImageFormat.Png);
+      lock (cache) cache.Remove("GOG");      // so the store tile reloads with the real icon
+      GogAccount.LogLine("gog icon: saved from " + from);
+    } catch (Exception x) { GogAccount.LogLine("gog icon: couldn't read the image (" + x.Message + ")"); }
   }
 
   // ---------- Netbeast's own symbols ----------
