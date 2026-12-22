@@ -327,8 +327,12 @@ class SettingsWindow : Form {
         bool have = Defender.IsExcluded() == true;
         defBtn.Enabled = false; defState.Text = "Asking Windows\u2026";
         System.Threading.ThreadPool.QueueUserWorkItem(delegate {
-          if (have) Defender.Remove(); else Defender.Add();
-          Program.Try(() => BeginInvoke((Action)(() => { defBtn.Enabled = true; showDef(); })));
+          Defender.Result r = have ? Defender.Result.Added : Defender.Add();
+          if (have) Defender.Remove();
+          Program.Try(() => BeginInvoke((Action)(() => {
+            defBtn.Enabled = true; showDef();
+            if (!have && r == Defender.Result.Blocked) Defender.AfterBlocked(this);
+          })));
         });
       };
       def.Controls.Add(defState); def.Controls.Add(defBtn); def.Controls.Add(defNote);

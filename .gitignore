@@ -9,3 +9,4 @@ signing/settings.bat
 signing/metadata.json
 *.pfx
 *.p12
+installer/version.txt

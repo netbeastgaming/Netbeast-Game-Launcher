@@ -75,6 +75,7 @@ static class Program {
   }
 
   public static void Try(Action a) { try { a(); } catch { } }
+  public static bool Try2(Action a) { try { a(); return true; } catch { return false; } }
 
   // Starts a fresh copy (used after changing the theme) and closes this one
   public static void Restart() {
