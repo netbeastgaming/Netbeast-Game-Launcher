@@ -14,11 +14,11 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Netbeast")]
 [assembly: AssemblyProduct("Netbeast")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
 
 static class Program {
-  public const string Version = "1.1";
+  public const string Version = "1.2";
   public static readonly bool Linux = Environment.OSVersion.Platform == PlatformID.Unix || Environment.OSVersion.Platform == PlatformID.MacOSX;
   public static readonly bool OnMono = Type.GetType("Mono.Runtime") != null;
   // Hands work from background threads back to the window thread
@@ -27,6 +27,7 @@ static class Program {
 
   [STAThread]
   static void Main(string[] args) {
+    WebView2Files.Register();      // Rumble's sign-in page uses Microsoft's WebView2, unpacked from inside Netbeast when needed
     // the optional administrator helper (CPU temperature and FPS), and turning it on or off
     if (args.Contains("/sensor")) { Sensor.RunHelper(args); return; }
     if (args.Length == 2 && args[0] == "/perf-group") { Environment.Exit(Sensor.JoinPerfGroup(args[1])); return; }

@@ -11,5 +11,8 @@ R=/usr/lib/mono/4.8-api
 if [ ! -f "$R/mscorlib.dll" ]; then echo "Missing $R (install mono-complete or the 4.8 reference assemblies)"; exit 1; fi
 mcs -nostdlib -noconfig -sdk:4.8 -target:winexe -optimize+ -win32icon:src/Netbeast.ico -out:bin/Netbeast.exe \
   -r:$R/mscorlib.dll -r:$R/System.dll -r:$R/System.Core.dll -r:$R/System.Drawing.dll -r:$R/System.Windows.Forms.dll -r:$R/System.Management.dll -r:$R/System.Xml.dll -r:$R/System.Xml.Linq.dll -r:$R/System.Security.dll -r:$R/System.IO.Compression.dll -r:$R/System.IO.Compression.FileSystem.dll \
+  -r:third_party/WebView2/Microsoft.Web.WebView2.Core.dll -r:third_party/WebView2/Microsoft.Web.WebView2.WinForms.dll \
+  -resource:third_party/WebView2/Microsoft.Web.WebView2.Core.dll,Microsoft.Web.WebView2.Core.dll -resource:third_party/WebView2/Microsoft.Web.WebView2.WinForms.dll,Microsoft.Web.WebView2.WinForms.dll \
+  -resource:third_party/WebView2/WebView2Loader.x64.dll,WebView2Loader.x64.dll -resource:third_party/WebView2/WebView2Loader.x86.dll,WebView2Loader.x86.dll -resource:third_party/WebView2/WebView2Loader.arm64.dll,WebView2Loader.arm64.dll \
   -resource:third_party/PawnIO/bin/PawnIO_setup.exe,PawnIO_setup.exe -resource:third_party/PawnIO/bin/AMDFamily17.bin,AMDFamily17.bin -resource:third_party/PawnIO/bin/IntelMSR.bin,IntelMSR.bin src/*.cs
 echo "Built bin/Netbeast.exe"

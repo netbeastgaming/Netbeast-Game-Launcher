@@ -20,24 +20,53 @@ static class RumbleStream {
   public const string SavedText = "Your changes have been saved";
   static readonly object gate = new object();
 
-  public static bool Connected { get { return StreamAccounts.Get("rumble.session") != ""; } }
-  public static string Login { get { return StreamAccounts.Get("rumble.name"); } }
+  public static bool Connected { get { return StreamAccounts.Get("rumble.cookies") != "" || StreamAccounts.Get("rumble.session") != ""; } }
+  public static string Login { get { var n = StreamAccounts.Get("rumble.name"); return n != "" ? n : "your channel"; } }
 
-  // Signs out on Rumble too, and forgets the session
+  // Signs out on Rumble too, and forgets the session (and the sign-in page's saved data)
   public static void Disconnect() {
+    var c = Cookies();
+    StreamAccounts.Set("rumble.session", null, "rumble.cookies", null, "rumble.name", null);
+    new Thread(() => {
+      if (c != "") Program.Try(() => Send("GET", "/service.php?name=user.logout", null, c, null));
+      if (!Program.Linux) Program.Try(WebView2Files.ForgetSignIns);
+    }) { IsBackground = true }.Start();
+  }
+
+  // Rumble's cookies for signed-in requests: all of them from the sign-in page, or just the session from the password sign-in
+  static string Cookies() {
+    var all = StreamAccounts.Get("rumble.cookies");
+    if (all != "") return all;
     var s = StreamAccounts.Get("rumble.session");
-    StreamAccounts.Set("rumble.session", null, "rumble.name", null);
-    if (s != "") new Thread(() => Program.Try(() => Send("GET", "/service.php?name=user.logout", null, s, null))) { IsBackground = true }.Start();
+    return s != "" ? "u_s=" + s : "";
+  }
+
+  // From the sign-in page: keep Rumble's cookies, then look up the username in the background
+  public static void KeepCookies(string cookies, string session) {
+    StreamAccounts.Set("rumble.cookies", cookies, "rumble.session", session, "rumble.name", null);
+    new Thread(() => Program.Try(() => { var n = FindName(); if (n != null) StreamAccounts.Set("rumble.name", n); })) { IsBackground = true }.Start();
+  }
+
+  // Your Rumble username, from the links on your content page
+  internal static string FindName() {
+    var r = Send("GET", "/account/content", null, Cookies(), null);
+    if (r.Status != 200) return null;
+    var m = System.Text.RegularExpressions.Regex.Match(r.Body, "href=\"(?:https://rumble\\.com)?/user/([A-Za-z0-9_.\\-]+)[\"/?]");
+    return m.Success ? m.Groups[1].Value : null;
   }
 
   // ---------- HTTP ----------
   internal class Reply { public int Status; public string Body = "", Location = ""; public CookieContainer Jar; }
 
-  internal static Reply Send(string method, string path, string form, string session, CookieContainer jar, bool ajax = false) {
+  internal static Reply Send(string method, string path, string form, string cookies, CookieContainer jar, bool ajax = false) {
     ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
     jar = jar ?? new CookieContainer();
     var uri = new Uri(Base + path);
-    if (!string.IsNullOrEmpty(session)) jar.Add(new Cookie("u_s", session, "/", uri.Host));
+    foreach (var part in (cookies ?? "").Split(';')) {
+      int eq = part.IndexOf('=');
+      if (eq <= 0) continue;
+      try { jar.Add(new Cookie(part.Substring(0, eq).Trim(), part.Substring(eq + 1).Trim(), "/", uri.Host)); } catch { }   // skip any the cookie rules don't allow
+    }
     var req = (HttpWebRequest)WebRequest.Create(uri);
     req.Method = method; req.CookieContainer = jar; req.AllowAutoRedirect = false; req.Timeout = 20000;
     req.UserAgent = Agent; req.Accept = ajax ? "*/*" : "text/html,application/json,*/*";
@@ -142,23 +171,23 @@ static class RumbleStream {
   static void Keep(CookieContainer jar, string user) {
     var c = jar.GetCookies(new Uri(Base))["u_s"];
     if (c == null || c.Value == "") throw new InvalidOperationException("Rumble didn't sign Netbeast in. Check the username and password.");
-    StreamAccounts.Set("rumble.session", c.Value, "rumble.name", user);
+    StreamAccounts.Set("rumble.session", c.Value, "rumble.cookies", null, "rumble.name", user);
   }
 
   // ---------- the live stream ----------
   public class Stream { public string Sid, Id, Short; }
 
   static string Session() {
-    var s = StreamAccounts.Get("rumble.session");
-    if (s == "") throw new InvalidOperationException("Rumble isn't connected.");
-    return s;
+    var c = Cookies();
+    if (c == "") throw new InvalidOperationException("Rumble isn't connected.");
+    return c;
   }
 
   // Your content page: the page key and your videos, newest first (live streams only)
   internal static string Content(out List<Stream> streams) {
     var r = Send("GET", "/account/content", null, Session(), null);
     if (r.Status >= 300 && r.Status < 400 && (r.Location.Contains("auth.") || r.Location.Contains("login"))) {
-      StreamAccounts.Set("rumble.session", null);
+      StreamAccounts.Set("rumble.session", null, "rumble.cookies", null);
       throw new InvalidOperationException("Rumble signed Netbeast out. Connect again in Settings \u2192 Streaming.");
     }
     if (r.Status != 200) throw new InvalidOperationException("Rumble's content page didn't open (error " + r.Status + ").");
@@ -407,5 +436,11 @@ class RumbleConnect : Form {
     }) { IsBackground = true }.Start();
   }
 
-  public static bool Run(IWin32Window owner) { using (var f = new RumbleConnect()) { f.ShowDialog(owner); return f.Done; } }
+  // Windows: Rumble's own sign-in page (Google, Apple and two-step all work there). Linux, or if that can't open: username and password.
+  public static bool Run(IWin32Window owner) {
+    if (!Program.Linux) { var web = WebSignIn(owner); if (web.HasValue) return web.Value; }
+    using (var f = new RumbleConnect()) { f.ShowDialog(owner); return f.Done; }
+  }
+  [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+  static bool? WebSignIn(IWin32Window owner) { return RumbleWebSignIn.Run(owner); }
 }
