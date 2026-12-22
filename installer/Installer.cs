@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Reflection;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -112,6 +113,17 @@ static class Setup {
 
   static void Try(Action a) { try { a(); } catch { } }
 
+  // Downloads Microsoft's official WebView2 Evergreen bootstrapper and installs it silently (no admin needed).
+  // Used only when the runtime is missing; throws on failure so the caller can fall back to a note.
+  public static void InstallWebView2() {
+    var tmp = Path.Combine(Path.GetTempPath(), "MicrosoftEdgeWebview2Setup.exe");
+    try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch { }
+    using (var wc = new WebClient()) wc.DownloadFile("https://go.microsoft.com/fwlink/p/?LinkId=2124703", tmp);
+    using (var p = Process.Start(new ProcessStartInfo(tmp, "/silent /install") { UseShellExecute = true }))
+      if (p != null) p.WaitForExit();
+    Try(() => File.Delete(tmp));
+  }
+
   // ---------- the install window ----------
   class InstallForm : Form {
     static readonly Color Bg = Color.FromArgb(18, 19, 26), Panel = Color.FromArgb(28, 30, 40), Accent = Color.FromArgb(124, 92, 255), Dim = Color.FromArgb(150, 156, 174);
@@ -159,6 +171,12 @@ static class Setup {
       System.Threading.ThreadPool.QueueUserWorkItem(delegate {
         string err = null;
         try { Install(dir, d, sw); } catch (Exception x) { err = x.Message; }
+        // if the WebView2 Runtime is missing (needed for Spotify, GOG, YouTube & Rumble), fetch and install it silently
+        bool wvFailed = false;
+        if (err == null && !WebView2Installed()) {
+          BeginInvoke((Action)(() => { status.Text = "Getting the Microsoft WebView2 Runtime (for Spotify, GOG & YouTube)\u2026"; }));
+          try { InstallWebView2(); } catch { wvFailed = true; }
+        }
         BeginInvoke((Action)(() => {
           if (err != null) {
             install.Enabled = true; status.ForeColor = Color.FromArgb(255, 150, 150);
@@ -166,7 +184,7 @@ static class Setup {
             return;
           }
           status.ForeColor = Color.FromArgb(120, 210, 120);
-          status.Text = "Installed to " + dir + (WebView2Installed() ? "" : "\n(Note: install the free Microsoft WebView2 Runtime for the Rumble and Spotify features.)");
+          status.Text = "Installed to " + dir + (wvFailed ? "\n(Couldn't add the Microsoft WebView2 Runtime \u2014 install it for the Spotify, GOG & YouTube features.)" : "");
           if (run) Try(() => Process.Start(new ProcessStartInfo(Path.Combine(dir, "Netbeast.exe")) { UseShellExecute = true, WorkingDirectory = dir }));
           var close = new Timer { Interval = run ? 600 : 2500 }; close.Tick += delegate { close.Stop(); Close(); }; close.Start();
         }));
