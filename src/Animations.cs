@@ -127,6 +127,7 @@ class Intro : Form {
 
     // furnace glow behind everything
     float heat = t < Hit ? 0.15f + 0.6f * EaseIn((t - 0.4f) / (Hit - 0.4f)) : 1 - 0.45f * Clamp((t - Hit) / 2);
+    heat = Math.Min(1, heat * (1 + 0.35f * Beat(t)));                                   // the whole furnace breathes with the music
     using (var path = new GraphicsPath()) {
       path.AddEllipse(Cx - 520, Cy - 330, 1040, 660);
       using (var glow = new PathGradientBrush(path) { CenterColor = A((int)(160 * heat), Color.FromArgb(150, 50, 10)), SurroundColors = new[] { Color.FromArgb(0, 0, 0, 0) } })
@@ -134,6 +135,7 @@ class Intro : Form {
     }
 
     Grid(g, t);
+    Fire(g, t);
     Core(g, t);
     Inflow(g, t);
     Plates(g, t);
@@ -260,11 +262,72 @@ class Intro : Form {
   }
 
   // Glowing embers rising from the bottom after impact
+  // Forge fire along the bottom: low flames that grow with the heat, a burst up the screen on impact, then a steady burn.
+  // Three layers (deep red, orange, white-hot core), each a flickering row of flame tongues.
+  // How hard the music is hitting right now: the heartbeat's lub-dub, each anvil strike, and the groove's kick and snare.
+  // Built from the same timings the music uses, so the picture moves with what you hear.
+  static float Beat(float t) {
+    double p = 0;
+    foreach (var hb in IntroMusic.Heart) {
+      double d = t - hb, d2 = t - hb - IntroMusic.HeartGap(hb);
+      if (d >= 0 && d < 0.5) p += Math.Exp(-d * 9);
+      if (d2 >= 0 && d2 < 0.5) p += 0.7 * Math.Exp(-d2 * 9);
+    }
+    foreach (var pt in PlateTimes) { double d = t - pt; if (d >= 0 && d < 0.4) p += 0.8 * Math.Exp(-d * 12); }
+    if (t >= IntroMusic.GrooveStart) {
+      double bar = (t - IntroMusic.GrooveStart) % (8 * IntroMusic.E8);
+      foreach (var k in new[] { 0.0, 3.0 }) { double d = bar - k * IntroMusic.E8; if (d >= 0 && d < 0.4) p += 0.75 * Math.Exp(-d * 10); }   // kick
+      double ds = bar - 4 * IntroMusic.E8; if (ds >= 0 && ds < 0.4) p += 0.55 * Math.Exp(-ds * 10);                                       // snare
+    }
+    return (float)Math.Min(1.6, p);
+  }
+
+  static void Fire(Graphics g, float t) {
+    if (t < 0.35f) return;
+    float beat = Beat(t);
+    float grow = t < Hit ? 0.25f + 0.75f * EaseIn((t - 0.35f) / (Hit - 0.35f)) : 0;
+    float burst = t >= Hit ? (float)Math.Exp(-(t - Hit) * 2.2f) : 0;              // the blast, dying down
+    float size = (t < Hit ? grow : 0.55f + 1.6f * burst) * (1 + (t < Hit ? 0.45f : 0.9f) * beat);   // steady burn afterwards; every beat makes it leap
+    float fadeIn = Clamp((t - 0.35f) / 0.5f);
+    const float floor = 424;
+    var layers = new[] {
+      new { Scale = 1.00f, Speed = 1.0f, Top = Color.FromArgb(0, 150, 20, 0), Bottom = Color.FromArgb(200, 190, 40, 5) },
+      new { Scale = 0.70f, Speed = 1.35f, Top = Color.FromArgb(0, 255, 110, 20), Bottom = Color.FromArgb(225, 255, 120, 20) },
+      new { Scale = 0.40f, Speed = 1.8f, Top = Color.FromArgb(0, 255, 220, 120), Bottom = Color.FromArgb(235, 255, 236, 180) } };
+    foreach (var L in layers) {
+      float maxH = 150 * size * L.Scale;
+      if (maxH < 2) continue;
+      var pts = new List<PointF> { new PointF(-10, floor) };
+      for (float x = -10; x <= 810; x += 8) {
+        double tt = t * L.Speed;
+        // tongues: sharp peaks that drift and flicker, a slow swell across the width, and a hint of the core's position
+        double tongues = Math.Pow(Math.Max(0, Math.Sin(x * 0.045 + tt * 6.1 + L.Scale * 3)), 3) * 0.55
+                       + Math.Pow(Math.Max(0, Math.Sin(x * 0.083 - tt * 8.7 + 1.3)), 4) * 0.35
+                       + Math.Pow(Math.Max(0, Math.Sin(x * 0.021 + tt * 3.3 + 2.1)), 2) * 0.30;
+        double swell = 0.55 + 0.45 * Math.Sin(x * 0.006 + tt * 1.7) * Math.Sin(tt * 2.3 + x * 0.002);
+        double centre = 1 + 0.6 * Math.Exp(-Math.Pow((x - Cx) / 170.0, 2));            // hottest under the core
+        float h = (float)(maxH * (0.25 + tongues) * swell * centre);
+        pts.Add(new PointF(x, floor - h));
+      }
+      pts.Add(new PointF(810, floor));
+      var box = new RectangleF(0, floor - maxH * 2.2f - 2, 800, maxH * 2.2f + 4);
+      using (var brush = new LinearGradientBrush(box, A((int)(L.Top.A * fadeIn), L.Top), A((int)(L.Bottom.A * fadeIn), L.Bottom), 90f))
+        g.FillPolygon(brush, pts.ToArray());
+    }
+    // heat glow on the floor of the frame
+    using (var path = new GraphicsPath()) {
+      path.AddEllipse(Cx - 460, floor - 90, 920, 180);
+      using (var glow = new PathGradientBrush(path) { CenterColor = A((int)((110 + 90 * Math.Min(1, beat)) * fadeIn * Math.Min(1, size)), Color.FromArgb(255, 120, 30)), SurroundColors = new[] { Color.FromArgb(0, 0, 0, 0) } })
+        g.FillPath(glow, path);
+    }
+  }
+
   static void Embers(Graphics g, float t) {
-    if (t < Hit) return;
-    float a = Clamp((t - Hit) / 0.6f);
+    if (t < 0.6f) return;
+    float a = t < Hit ? 0.45f * Clamp((t - 0.6f) / 0.8f) : 0.45f + 0.55f * Clamp((t - Hit) / 0.6f);   // a few sparks rise from the fire from the start
     for (int i = 0; i < emberX.Length; i++) {
-      float y = 450 - ((t - Hit) * emberSpeed[i] + emberPhase[i] * 40) % 460;
+      if (t < Hit && i % 2 == 1) continue;                                          // fewer before the impact
+      float y = 450 - ((t - 0.6f) * emberSpeed[i] + emberPhase[i] * 40) % 460;
       float x = emberX[i] + (float)Math.Sin(t * 1.5f + emberPhase[i]) * 12;
       float s = 1.5f + (i % 3);
       using (var b = new SolidBrush(A((int)(190 * a * (y / 450f)), i % 3 == 0 ? Gold : Molten))) g.FillEllipse(b, x, y, s, s);

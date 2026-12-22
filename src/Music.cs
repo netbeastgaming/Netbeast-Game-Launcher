@@ -6,7 +6,8 @@ static class IntroMusic {
   const int Rate = 22050;
   const double Hit = 3.0;                               // impact time, same as the movie
   const double Tau = Math.PI * 2;
-  const double E8 = 60.0 / 112 / 2;                     // eighth note at 112 BPM: a heavy, half-time groove
+  internal const double E8 = 60.0 / 112 / 2;            // eighth note at 112 BPM: a heavy, half-time groove
+  internal const double GrooveStart = Hit + 0.35;       // when the riff and drums come in
 
   struct Note { public double Freq; public bool Mute, Hold; public Note(double f, bool mute, bool hold) { Freq = f; Mute = mute; Hold = hold; } }
   const double D2 = 73.42, F2 = 87.31, G2 = 98.0, A2 = 110.0, C3 = 130.81, Bb2 = 116.54;
@@ -40,7 +41,8 @@ static class IntroMusic {
     }
     return list.ToArray();
   }
-  static readonly double[] Heart = HeartTimes();
+  internal static readonly double[] Heart = HeartTimes();
+  internal static double HeartGap(double at) { return 0.17 - 0.05 * Clamp(at / Hit); }      // lub to dub
 
   // One thump of the heart: a deep sine that drops in pitch, a little body above it, and a soft attack
   static double Thump(double d, double pitch, double softness) {
@@ -81,7 +83,7 @@ static class IntroMusic {
         double d = t - Heart[h];
         if (d < -0.01 || d > 0.6) continue;
         double loud = 0.45 + 0.5 * Clamp(Heart[h] / Hit);
-        double gap = 0.17 - 0.05 * Clamp(Heart[h] / Hit);               // lub-dub gets tighter as it races
+        double gap = HeartGap(Heart[h]);                                // lub-dub gets tighter as it races
         v += loud * Thump(d, 52, 0) + 0.7 * loud * Thump(d - gap, 60, 1);
       }
       // a rushing noise riser into the impact
@@ -98,8 +100,8 @@ static class IntroMusic {
         v += 0.5 * Anvil(d, 150);
       }
       // after the impact: the groove
-      if (t >= Hit + 0.35) {
-        double m = t - (Hit + 0.35);
+      if (t >= GrooveStart) {
+        double m = t - GrooveStart;
         int step = (int)(m / E8);
         var r = Riff[step % Riff.Length];
         double e = m - step * E8;
