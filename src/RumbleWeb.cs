@@ -177,7 +177,7 @@ class SpotifyHost : Form {
 
   readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill };
   readonly SpotifySong song;
-  string firstSong = ""; long lastPos;
+  string firstSong = ""; long lastPos; int updates;
   protected override bool ShowWithoutActivation { get { return true; } }
   protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ExStyle |= 0x80 | 0x08000000; return p; } }   // no taskbar button, never takes focus
 
@@ -202,7 +202,8 @@ class SpotifyHost : Form {
           var m = e.TryGetWebMessageAsString() ?? "";
           if (m.StartsWith("log ")) { Log(m.Substring(4)); return; }
           if (m.StartsWith("error")) { Log(m); song.failed = true; return; }
-          if (!song.started) Log("player: " + (m.Length > 160 ? m.Substring(0, 160) : m));
+          if (updates < 40 || updates % 10 == 0) Log("player: " + (m.Length > 160 ? m.Substring(0, 160) : m));   // the first 40 updates, then every 10th
+          updates++;
           if (song.ended) return;
           // only the first song plays: stop when it reaches its end, when a different song starts, or when it jumps back to the start
           bool started = song.started;
@@ -251,6 +252,7 @@ class SpotifyHost : Form {
       "});};" +
       "window.onerror=function(m){window.chrome.webview.postMessage('error '+m);};" +
       "setTimeout(function(){if(!window.nbc)nblog('Spotify player code did not load after 10 seconds');},10000);" +
+      "setInterval(function(){try{var f=document.querySelector('iframe');nblog('check: iframe '+(f?f.src.substring(0,80):'missing'));}catch(x){}},8000);" +
       "</script><script src=\"https://open.spotify.com/embed/iframe-api/v1\" async onerror=\"nblog('could not download Spotify player code')\"></script></body></html>";
   }
 
