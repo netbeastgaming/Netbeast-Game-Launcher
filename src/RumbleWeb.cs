@@ -269,7 +269,7 @@ class SpotifyHost : Form, IWebWindow {
       "function nblog(m){try{window.chrome.webview.postMessage('log '+m);}catch(x){}}" +
       "nblog('page script running');" +
       "window.onSpotifyIframeApiReady=function(api){nblog('Spotify player code loaded');api.createController(document.getElementById('e'),{uri:'" + uri + "',width:300,height:380},function(c){" +
-      "window.nbc=c;nblog('Spotify player created');var playing=false;" +
+      "window.nbc=c;nblog('Spotify player created');var playing=false;try{c.play();}catch(x){}" +
       "c.addListener('ready',function(){nblog('Spotify player ready: asking it to play');c.play();});" +
       "c.addListener('playback_update',function(e){if(e.data&&!e.data.isPaused)playing=true;window.chrome.webview.postMessage(JSON.stringify(e.data));});" +
       "var tries=0;var again=setInterval(function(){if(playing||tries>=5){clearInterval(again);return;}tries++;nblog('not playing yet: asking again ('+tries+')');try{c.resume();}catch(x){c.play();}},2500);" +
