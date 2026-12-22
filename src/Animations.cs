@@ -35,16 +35,7 @@ class Intro : Form {
     bool ownSong = Settings.IntroMusic && songFile != null;
     if (ownSong && !Program.Linux) Program.Try(() => song = SongPlayer.Open(songFile));
     else if (ownSong && songFile.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)) Program.Try(() => { music = new System.Media.SoundPlayer(songFile); music.Load(); });
-    // Netbeast's own track runs longer than the movie, so it can keep playing while the main window loads
-    if (Settings.IntroMusic && song == null && music == null) Program.Try(() => {
-      var wav = IntroMusic.Wav(IntroAudio.MaxSeconds);
-      if (!Program.Linux) Program.Try(() => {          // through the media service, so it can fade out smoothly
-        var tmp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "netbeast-intro.wav");
-        System.IO.File.WriteAllBytes(tmp, wav);
-        song = SongPlayer.Open(tmp);
-      });
-      if (song == null) { music = new System.Media.SoundPlayer(new System.IO.MemoryStream(wav)); music.Load(); }
-    });
+    // (Netbeast's own synthesised track is no longer used: the intro song is a Spotify song, or a music file you choose)
     Shown += delegate {
       Program.Try(() => { if (song != null) song.Play(); else if (music != null) music.Play(); });
       clock.Restart();          // keep the pictures in step with the music
@@ -269,7 +260,9 @@ class Intro : Form {
   // Three layers (deep red, orange, white-hot core), each a flickering row of flame tongues.
   // How hard the music is hitting right now: the heartbeat's lub-dub, each anvil strike, and the groove's kick and snare.
   // Built from the same timings the music uses, so the picture moves with what you hear.
+  internal static bool BuiltInMusic = false;    // the fire leaps with the beats of Netbeast's own track only (another song can't be followed)
   static float Beat(float t) {
+    if (!BuiltInMusic) return 0;
     double p = 0;
     foreach (var hb in IntroMusic.Heart) {
       double d = t - hb, d2 = t - hb - IntroMusic.HeartGap(hb);
