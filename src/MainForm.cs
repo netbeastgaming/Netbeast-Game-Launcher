@@ -84,7 +84,7 @@ class MainForm : Form {
         Thread.Sleep(8000);
       }
     }) { IsBackground = true }.Start();
-    StreamerMode.Status += msg => Program.Try(() => BeginInvoke((Action)(() => { if (!Settings.StreamerMode) return; streamNote = msg.Replace("Streamer mode: ", "Last change: "); lastStreamerMsg = msg; status.Text = msg; if (friends != null) friends.SetStreamer(msg); ShowStreamBadge(); })));
+    StreamerMode.Status += msg => Program.Try(() => BeginInvoke((Action)(() => { if (!Settings.StreamerMode) return; streamNote = msg.Replace("Streamer mode: ", "Last change: "); var line = ShortStreamer(msg); lastStreamerMsg = line; status.Text = line; if (friends != null) friends.SetStreamer(msg); ShowStreamBadge(); })));
     // the status line is shown in the bottom bar (left of the Close-launchers icon); this label is just its off-screen text holder
     status.TextChanged += delegate { statusStamp = DateTime.UtcNow; monitor.SetStatus(status.Text); };
     statusRevert.Tick += delegate {
@@ -118,7 +118,7 @@ class MainForm : Form {
     int gameCheckAt = 0; bool outsideGame = false;
     int fpsBusy = 0;
     fpsTimer.Tick += delegate {
-      if (badgeShown != Settings.StreamerMode) { bool wasOn = badgeShown; ShowStreamBadge(); if (wasOn && !Settings.StreamerMode) { streamNote = ""; lastStreamerMsg = ""; if (friends != null) friends.SetStreamer(null); if (!scanning) ShowGames(); } }   // streamer mode switched on or off in Settings
+      if (badgeShown != Settings.StreamerMode) { bool wasOn = badgeShown; ShowStreamBadge(); if (wasOn && !Settings.StreamerMode) { if (status.Text == lastStreamerMsg) status.Text = ""; streamNote = ""; lastStreamerMsg = ""; if (friends != null) friends.SetStreamer(null); if (!scanning) ShowGames(); } }   // streamer mode switched on or off in Settings
       if (Program.Linux || sampleMode || !Visible || WindowState == FormWindowState.Minimized) return;   // the FPS display isn't showing
       if (Interlocked.Exchange(ref fpsBusy, 1) == 1) return;
       ThreadPool.QueueUserWorkItem(delegate {
@@ -432,6 +432,14 @@ class MainForm : Form {
   string streamNote = "";
   string lastStreamerMsg = "";
   bool badgeShown;
+
+  // the one-line status bar can't fit a long per-platform result (e.g. a YouTube error), which would push later platforms
+  // like TikTok off the end; cap each "Platform: result" segment so every platform stays visible. The friends panel shows the full text.
+  static string ShortStreamer(string msg) {
+    var parts = msg.Split(new[] { "  \u00B7  " }, StringSplitOptions.None);
+    for (int i = 0; i < parts.Length; i++) if (parts[i].Length > 46) parts[i] = parts[i].Substring(0, 45).TrimEnd() + "\u2026";
+    return string.Join("  \u00B7  ", parts);
+  }
   void ShowStreamBadge() {
     badgeShown = Settings.StreamerMode;
     streamBadge.Visible = Settings.StreamerMode && !Settings.Minimal;
