@@ -182,14 +182,17 @@ class SpotifySong : SongPlayer {
 }
 
 class SpotifyHost : Form {
-  [ThreadStatic] static Microsoft.Web.WebView2.Core.CoreWebView2Environment env;
-  internal static async System.Threading.Tasks.Task<CoreWebView2Environment> Env() {
+  // One setup per thread, shared by every Spotify window on it: players opening at the same moment wait for the same one
+  // (two being made at once, for the same folder, fails with "the group or resource is not in the correct state")
+  [ThreadStatic] static System.Threading.Tasks.Task<CoreWebView2Environment> env;
+  internal static System.Threading.Tasks.Task<CoreWebView2Environment> Env() {
     WebView2Files.PrepareLoader();
-    if (env == null)    // its own folder, and allowed to play sound without a click (only Netbeast's own page asks it to)
-      env = await CoreWebView2Environment.CreateAsync(null, System.IO.Path.Combine(Program.DataDir, "webview2-spotify"),
+    if (env == null || env.IsFaulted || env.IsCanceled)    // its own folder, and allowed to play sound without a click (only Netbeast's own page asks it to)
+      env = CoreWebView2Environment.CreateAsync(null, System.IO.Path.Combine(Program.DataDir, "webview2-spotify"),
         new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required"));
     return env;
   }
+  internal static void ForgetEnv() { env = null; }
 
   readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill };
   readonly SpotifySong song;
@@ -283,10 +286,11 @@ class SpotifyHost : Form {
 // When one starts playing, the other one is paused, so two songs never play at once.
 class SpotifyView : Panel {
   static readonly List<SpotifyView> all = new List<SpotifyView>();
-  readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(18, 18, 18) };
+  WebView2 view = NewView();
+  static WebView2 NewView() { return new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(18, 18, 18) }; }
   readonly Label note = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Color.Gainsboro, Visible = false, Font = Theme.Font(8.5f) };
   public event Action<string> TitleChanged;
-  bool mutedForOther;
+  bool mutedForOther, starting;
 
   public SpotifyView() {
     BackColor = Color.FromArgb(18, 18, 18);
@@ -294,8 +298,19 @@ class SpotifyView : Panel {
     all.Add(this);
     Disposed += delegate { all.Remove(this); };
     HandleCreated += async delegate {
+      if (starting) return;          // once only: setting up the same player twice fails
+      starting = true;
       try {
-        await view.EnsureCoreWebView2Async(await SpotifyHost.Env());
+        try { await view.EnsureCoreWebView2Async(await SpotifyHost.Env()); }
+        catch (System.Runtime.InteropServices.COMException x) {
+          if (x.HResult != unchecked((int)0x8007139F)) throw;
+          // "not in the correct state": Windows was still busy with the intro's player; wait a moment and try once more
+          SpotifyHost.ForgetEnv();
+          await System.Threading.Tasks.Task.Delay(1500);
+          Controls.Remove(view); Program.Try(view.Dispose);
+          view = NewView(); Controls.Add(view); view.BringToFront(); view.CreateControl();
+          await view.EnsureCoreWebView2Async(await SpotifyHost.Env());
+        }
         view.CoreWebView2.Settings.AreDevToolsEnabled = false;
         // links in the player (an artist, "Open in Spotify") open in the browser instead of inside Netbeast
         view.CoreWebView2.NewWindowRequested += (o, e) => { e.Handled = true; OpenOutside(e.Uri); };
@@ -308,7 +323,7 @@ class SpotifyView : Panel {
         };
         Load();
       } catch (WebView2RuntimeNotFoundException) { Show("Needs Microsoft Edge WebView2, which isn't installed on this PC."); }
-      catch (Exception x) { Show("The Spotify player couldn't open: " + x.Message); }
+      catch (Exception x) { SpotifyHost.Log("Spotify player in the main window couldn't open: " + x.GetType().Name + " " + x.HResult.ToString("X8") + ": " + x.Message); Show("The Spotify player couldn't open: " + x.Message); }
     };
   }
 
