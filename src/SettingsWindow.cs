@@ -269,7 +269,7 @@ class SettingsWindow : Form {
     var pickSong = Theme.FlatButton("Use my own song\u2026", 150, 32);
     pickSong.TextAlign = ContentAlignment.MiddleCenter; pickSong.Padding = Padding.Empty; pickSong.BackColor = Theme.PanelHi; pickSong.Location = new Point(296, 172);
     var resetSong = new LinkLabel { Text = "Use Netbeast's music", AutoSize = true, Location = new Point(300, 210), LinkColor = Theme.Cyan, ActiveLinkColor = Color.White };
-    var spotify = Theme.FlatButton("Use a Spotify song\u2026", 150, 32);
+    var spotify = Theme.FlatButton("Use Spotify music\u2026", 150, 32);
     spotify.TextAlign = ContentAlignment.MiddleCenter; spotify.Padding = Padding.Empty; spotify.BackColor = Color.FromArgb(30, 150, 75); spotify.Location = new Point(296, 210);
     spotify.FlatAppearance.MouseOverBackColor = Color.FromArgb(40, 180, 90);
     var spotifySignIn = new LinkLabel { Text = "Sign in to Spotify (for the full song)", AutoSize = true, Location = new Point(38, 248), LinkColor = Theme.Cyan, ActiveLinkColor = Color.White };
@@ -278,19 +278,19 @@ class SettingsWindow : Form {
     Action showSong = () => {
       bool own = Settings.IntroSong != "" && System.IO.File.Exists(Settings.IntroSong);
       bool sp = Settings.IntroSpotify != "" && !Program.Linux;
-      song.Text = sp ? "Song: Spotify \u2014 " + (spotifyTitle ?? "loading the name\u2026") : own ? "Song: " + System.IO.Path.GetFileName(Settings.IntroSong) : "Song: Netbeast's own heavy rock track";
+      song.Text = sp ? "Spotify " + SpotifyLinks.Kind(Settings.IntroSpotify) + ": " + (spotifyTitle ?? "loading the name\u2026") : own ? "Song: " + System.IO.Path.GetFileName(Settings.IntroSong) : "Song: Netbeast's own heavy rock track";
       resetSong.Visible = own || sp;
       spotifySignIn.Visible = sp;
       if (sp && spotifyTitle == null) {
         var uri = Settings.IntroSpotify;
-        new System.Threading.Thread(() => { var t = SpotifyLinks.Title(uri); Program.Try(() => BeginInvoke((Action)(() => { if (Settings.IntroSpotify == uri) { spotifyTitle = t ?? SpotifyLinks.Url(uri); song.Text = "Song: Spotify \u2014 " + spotifyTitle; } }))); }) { IsBackground = true }.Start();
+        new System.Threading.Thread(() => { var t = SpotifyLinks.Title(uri); Program.Try(() => BeginInvoke((Action)(() => { if (Settings.IntroSpotify == uri) { spotifyTitle = t ?? SpotifyLinks.Url(uri); song.Text = "Spotify " + SpotifyLinks.Kind(uri) + ": " + spotifyTitle; } }))); }) { IsBackground = true }.Start();
       }
     };
     spotify.Click += delegate {
-      var pasted = Prompt("Use a Spotify song", "In Spotify, right-click a song \u2192 Share \u2192 Copy Song Link, then paste it here.\n\nWithout a Spotify Premium sign-in, Spotify plays its 30-second preview.", "");
+      var pasted = Prompt("Use Spotify music", "In Spotify, right-click a song, playlist or album \u2192 Share \u2192 Copy link, then paste it here. A playlist plays from its first song.\n\nWithout a Spotify Premium sign-in, Spotify plays 30-second previews.", "");
       if (pasted == null) return;
       var uri = SpotifyLinks.TrackUri(pasted);
-      if (uri == null) { MessageBox.Show(this, "That doesn't look like a Spotify song link. It should look like https://open.spotify.com/track/\u2026", "Use a Spotify song"); return; }
+      if (uri == null) { MessageBox.Show(this, "That doesn't look like a Spotify link. It should start with https://open.spotify.com/track/, /playlist/ or /album/", "Use Spotify music"); return; }
       Settings.IntroSpotify = uri; Settings.IntroMusic = true; music.Checked = true; Settings.Save(); spotifyTitle = null; showSong();
     };
     spotifySignIn.LinkClicked += delegate { Program.Try(() => SpotifySignIn.Run(this)); };

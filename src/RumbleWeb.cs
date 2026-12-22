@@ -128,13 +128,15 @@ class RumbleWebSignIn : Form {
 // Spotify songs can't be saved or copied, so the song plays through Spotify's own embedded player in a hidden window.
 // Without a Spotify sign-in (or without Premium) Spotify plays its 30-second preview; signed in with Premium, the full song.
 static class SpotifyLinks {
-  // A Spotify song link (open.spotify.com/track/..., with or without a language part or ?si=) or spotify:track:... -> spotify:track:ID
+  // A Spotify link to a song, playlist or album (open.spotify.com/..., with or without a language part or ?si=), or a spotify: link
+  //   -> spotify:track:ID / spotify:playlist:ID / spotify:album:ID
   public static string TrackUri(string text) {
-    var m = System.Text.RegularExpressions.Regex.Match((text ?? "").Trim(), @"(?:open\.spotify\.com/(?:intl-[a-z-]+/)?track/|spotify:track:)([A-Za-z0-9]{22})");
-    return m.Success ? "spotify:track:" + m.Groups[1].Value : null;
+    var m = System.Text.RegularExpressions.Regex.Match((text ?? "").Trim(), @"(?:open\.spotify\.com/(?:intl-[a-z-]+/)?|spotify:)(track|playlist|album)[/:]([A-Za-z0-9]{22})");
+    return m.Success ? "spotify:" + m.Groups[1].Value + ":" + m.Groups[2].Value : null;
   }
-  public static string Url(string uri) { return "https://open.spotify.com/track/" + uri.Substring(uri.LastIndexOf(':') + 1); }
-  // The song's name, from Spotify's public page info
+  public static string Url(string uri) { var p = uri.Split(':'); return "https://open.spotify.com/" + p[1] + "/" + p[2]; }
+  public static string Kind(string uri) { var p = (uri ?? "").Split(':'); return p.Length == 3 ? (p[1] == "track" ? "song" : p[1]) : "song"; }
+  // The song's (or playlist's) name, from Spotify's public page info
   public static string Title(string uri) {
     try { var json = Web.Get("https://open.spotify.com/oembed?url=" + Uri.EscapeDataString(Url(uri))); var t = Json.Text(json, "title"); return t != "" ? t : null; } catch { return null; }
   }
