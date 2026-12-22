@@ -39,6 +39,7 @@ class MainForm : Form {
   // the summary bar under the games: the persistent "N games · …" line; the status line (bottom bar) is only for one-off task messages
   readonly Label summaryBar = new Label { Dock = DockStyle.Bottom, Height = 30, ForeColor = Theme.Dim, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(22, 0, 0, 0) };
   DateTime statusStamp;                   // when the status text last changed, so a finished task's message can time out
+  string voicePrompt = "";                // the "Listening…" prompt text, which stays while voice is actually listening
   readonly System.Windows.Forms.Timer statusRevert = new System.Windows.Forms.Timer { Interval = 1000 };
   readonly Label empty = new Label { Dock = DockStyle.Fill, ForeColor = Theme.Dim, TextAlign = ContentAlignment.MiddleCenter, Font = Theme.Font(12), Visible = false };
   readonly MonitorBar monitor = new MonitorBar();
@@ -88,8 +89,10 @@ class MainForm : Form {
     // the status line is shown in the bottom bar (left of the Close-launchers icon); this label is just its off-screen text holder
     status.TextChanged += delegate { statusStamp = DateTime.UtcNow; monitor.SetStatus(status.Text); };
     statusRevert.Tick += delegate {
-      if (scanning || Voice.Listening) return;
-      if (status.Text != "" && (DateTime.UtcNow - statusStamp).TotalSeconds >= 5) status.Text = "";   // once a task is done, clear the status line to blank
+      // clear a finished task's message to blank; keep the voice "Listening…" prompt only while it's actually the text showing
+      if ((DateTime.UtcNow - statusStamp).TotalSeconds < 5) return;
+      if (Voice.Listening && status.Text == voicePrompt) return;
+      if (status.Text != "") status.Text = "";
     };
     statusRevert.Start();
     Disposed += delegate { statusRevert.Dispose(); };
@@ -347,7 +350,7 @@ class MainForm : Form {
         Settings.VoiceCommands = false; Settings.Save();
         if (tellProblems) MessageBox.Show(this, Voice.Problem, "Voice commands", MessageBoxButtons.OK, MessageBoxIcon.Information);
         else status.Text = Voice.Problem;
-      } else if (tellProblems) status.Text = "\uD83C\uDFA4 Listening: say " + (Settings.VoiceWake ? "\u201CNetbeast, open\u201D" : "\u201COpen\u201D") + " and a game, or \u201C" + (Settings.VoiceWake ? "Netbeast, " : "") + "close the game\u201D";
+      } else if (tellProblems) { voicePrompt = "\uD83C\uDFA4 Listening: say " + (Settings.VoiceWake ? "\u201CNetbeast, open\u201D" : "\u201COpen\u201D") + " and a game, or \u201C" + (Settings.VoiceWake ? "Netbeast, " : "") + "close the game\u201D"; status.Text = voicePrompt; }
     } else Voice.Stop();
     voiceButton.BackColor = Voice.Listening ? Theme.Accent : Theme.PanelHi;
     tips.SetToolTip(voiceButton, Voice.Listening
