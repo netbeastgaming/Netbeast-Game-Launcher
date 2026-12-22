@@ -14,7 +14,7 @@ static class Voice {
   public static readonly string[] OpenWords = { "open", "launch", "play", "start" };
   public static readonly string[] CloseWords = { "close", "quit", "exit" };
   public static readonly string[] AnyGame = { "the game", "game", "my game", "this game" };
-  public static readonly string[] Wake = { "Netbeast", "Net beast" };
+  public static readonly string[] Wake = { "Netbeast", "Net beast", "Hey Netbeast", "Hey Net beast" };
 
   public static bool Listening { get; private set; }
   public static string Problem = "";                // why voice commands couldn't start ("" = fine)
@@ -133,7 +133,8 @@ static class Voice {
               ?? installed.FirstOrDefault(r => culture(r).TwoLetterISOLanguageName == CultureInfo.CurrentUICulture.TwoLetterISOLanguageName)
               ?? installed.FirstOrDefault(r => culture(r).TwoLetterISOLanguageName == "en")
               ?? installed.FirstOrDefault();
-      if (pick == null) { Problem = "Windows has no speech recognition installed. Add it in Windows Settings \u2192 Time & language \u2192 Speech."; return false; }
+      Log("speech recognizers in Windows: " + installed.Count);
+      if (pick == null) { Log("none installed"); Problem = "Windows has no speech recognition installed. Add it in Windows Settings \u2192 Time & language \u2192 Speech."; return false; }
       var e = Activator.CreateInstance(tEngine, pick);
       tEngine.GetMethod("SetInputToDefaultAudioDevice", Type.EmptyTypes).Invoke(e, null);
 
@@ -155,8 +156,17 @@ static class Voice {
       load(withWake);
       if (!needWake) load(builder(command));
 
-      var ev = tEngine.GetEvent("SpeechRecognized");
-      ev.AddEventHandler(e, Delegate.CreateDelegate(ev.EventHandlerType, typeof(Voice).GetMethod("Recognized", BindingFlags.NonPublic | BindingFlags.Static)));
+      Action<string, string> hook = (evName, method) => {
+        var ev = tEngine.GetEvent(evName);
+        ev.AddEventHandler(e, Delegate.CreateDelegate(ev.EventHandlerType, typeof(Voice).GetMethod(method, BindingFlags.NonPublic | BindingFlags.Static)));
+      };
+      hook("SpeechRecognized", "Recognized");
+      hook("SpeechRecognitionRejected", "Rejected");
+      hook("AudioLevelUpdated", "Level");
+      hook("AudioStateChanged", "AudioState");
+      hook("RecognizeCompleted", "Completed");
+      Log("listening with " + pick.GetType().GetProperty("Description").GetValue(pick, null) + " (" + culture(pick).Name + "), " + names.Count + " game names, "
+        + (needWake ? "\u201CNetbeast\u201D needed first" : "\u201CNetbeast\u201D optional") + "; microphone: Windows' default recording device");
       var mode = T("RecognizeMode");
       tEngine.GetMethod("RecognizeAsync", new[] { mode }).Invoke(e, new[] { Enum.Parse(mode, "Multiple") });
       engine = e; Listening = true; Problem = "";
@@ -167,11 +177,58 @@ static class Voice {
       Problem = inner is InvalidOperationException && inner.Message.IndexOf("audio", StringComparison.OrdinalIgnoreCase) >= 0
         ? "No microphone was found. Plug one in (or turn it on in Windows' sound settings) and try again."
         : "Voice commands couldn't start: " + inner.Message;
+      Log("couldn't start: " + inner.GetType().Name + ": " + inner.Message);
       Stop();
       return false;
     }
   }
   static bool requireWake = true;
+  const float MinWoke = 0.3f, MinPlain = 0.6f;     // how sure Windows has to be (the phrase list is short, so matches are rarely wrong)
+
+  static void Note(string what) { var c = ui; if (c != null) c.Post(delegate { if (OnHeard != null) Program.Try(() => OnHeard(what)); }, null); }
+
+  // what Windows heard, step by step: %AppData%\Netbeast\voice.log (started again each time voice commands start)
+  static readonly object logLock = new object();
+  static bool logStarted;
+  internal static void Log(string what) {
+    lock (logLock) Program.Try(() => {
+      var f = System.IO.Path.Combine(Program.DataDir, "voice.log");
+      var line = DateTime.Now.ToString("HH:mm:ss.fff") + "  " + what + Environment.NewLine;
+      if (!logStarted || (System.IO.File.Exists(f) && new System.IO.FileInfo(f).Length > 200000)) { logStarted = true; System.IO.File.WriteAllText(f, line); }
+      else System.IO.File.AppendAllText(f, line);
+    });
+  }
+
+  // something was said that isn't one of the phrases (or Windows couldn't tell which)
+  static void Rejected(object sender, EventArgs args) {
+    try {
+      var result = args.GetType().GetProperty("Result").GetValue(args, null);
+      var text = result == null ? "" : (string)result.GetType().GetProperty("Text").GetValue(result, null);
+      var sure = result == null ? 0f : (float)result.GetType().GetProperty("Confidence").GetValue(result, null);
+      Log("speech that isn't a command" + (string.IsNullOrEmpty(text) ? "" : " (closest: \u201C" + text + "\u201D, sure " + Math.Round(sure * 100) + "%)"));
+    } catch { }
+  }
+
+  // how loud the microphone is: the loudest moment is written down every 15 seconds, so a silent or wrong microphone shows up
+  static int peak, lastLevelLog = Environment.TickCount;
+  static void Level(object sender, EventArgs args) {
+    try {
+      int level = (int)args.GetType().GetProperty("AudioLevel").GetValue(args, null);
+      if (level > peak) peak = level;
+      if (Environment.TickCount - lastLevelLog > 15000) { Log("microphone loudness (0-100), loudest in the last 15 seconds: " + peak + (peak == 0 ? " \u2014 silent: is the right microphone set as Windows' default recording device?" : "")); peak = 0; lastLevelLog = Environment.TickCount; }
+    } catch { }
+  }
+  static string lastState = "";
+  static void AudioState(object sender, EventArgs args) {
+    try { var st = args.GetType().GetProperty("AudioState").GetValue(args, null).ToString(); if (st == "Stopped" && st != lastState) Log("microphone stopped"); lastState = st; } catch { }
+  }
+  static void Completed(object sender, EventArgs args) {
+    try {
+      var err = args.GetType().GetProperty("Error").GetValue(args, null) as Exception;
+      Log("stopped listening" + (err != null ? ": " + err.Message : ""));
+      if (err != null) Note("\uD83C\uDFA4 Voice commands stopped: " + err.Message);
+    } catch { }
+  }
 
   public static void Stop() {
     var e = engine; engine = null; Listening = false;
@@ -187,10 +244,13 @@ static class Voice {
       var text = (string)result.GetType().GetProperty("Text").GetValue(result, null);
       var sure = (float)result.GetType().GetProperty("Confidence").GetValue(result, null);
       bool woke = Wake.Any(w => text.StartsWith(w + " ", StringComparison.OrdinalIgnoreCase));
-      if (sure < (woke ? 0.6f : 0.8f)) return;                 // not sure enough: better to do nothing
-      if (requireWake && !woke) return;
       Game g; var what = Understand(text, names, out g);
-      if (what == null) return;
+      string skip = requireWake && !woke ? "\u201CNetbeast\u201D wasn't said first" : sure < (woke ? MinWoke : MinPlain) ? "not sure enough" : what == null ? "not understood" : null;
+      Log("heard \u201C" + text + "\u201D, sure " + Math.Round(sure * 100) + "%" + (skip != null ? " \u2014 ignored: " + skip : " \u2014 " + what + (g != null ? " " + g.Name : "")));
+      if (skip != null) {
+        if (skip == "not sure enough") Note("\uD83C\uDFA4 Heard \u201C" + text + "\u201D but wasn't sure: say it again a little slower");
+        return;
+      }
       Action run = () => {
         if (OnHeard != null) OnHeard("\uD83C\uDFA4 Heard \u201C" + text + "\u201D");
         if (what == "open" && OnOpen != null) OnOpen(g);
