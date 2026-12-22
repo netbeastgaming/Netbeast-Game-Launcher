@@ -16,7 +16,7 @@ A dark-themed game hub that puts all your games in one place. Runs on Windows an
 
 ![Netbeast intro animation](media/netbeast-intro.gif)
 
-<sub>The intro preview is rendered from the animation; a full-quality version is in [media/netbeast-intro.mp4](media/netbeast-intro.mp4). Friend names/avatars and the weather location are blurred for privacy.</sub>
+<sub>A 3D flythrough: the camera accelerates through a neon tunnel of light toward the Netbeast logo, which rushes forward and locks in with a shockwave, over a loading bar. Rendered from the in-app animation; a full-quality version is in [media/netbeast-intro.mp4](media/netbeast-intro.mp4).</sub>
 
 ## Features
 
@@ -32,6 +32,7 @@ A dark-themed game hub that puts all your games in one place. Runs on Windows an
 - **Multiple displays**: choose which screen Netbeast opens on, or have it reopen wherever you left it.
 - **Steam achievements**: rest the mouse on a game for a card with its details, your achievement progress, latest unlocks and what to get next (click it for the full list, or right-click a Steam game → Achievements). Can be turned off in Settings → Games.
 - **Updates**: Settings checks this repository's releases and can download and install a newer version for you.
+- **Crash reports**: if Netbeast ever runs into an unexpected error it saves the details to a crash log, shows you what happened and that a report is being sent, and (optionally) sends it to the developer so it can be fixed. Reports leave out your Windows user name, and sending can be turned off in Settings.
 - **Now playing**: a banner shows the game you launched and how long you've been playing, and clears itself when the game closes.
 - **Drives and duplicates**: every game shows which drive it's on. The Drives & duplicates window shows free space and games per drive, lets you filter by drive, and lists games installed more than once. Netbeast rescans when a drive is plugged in or removed.
 - **Theme manager**: seven built-in themes plus any accent colour, with a live preview.
@@ -41,6 +42,7 @@ A dark-themed game hub that puts all your games in one place. Runs on Windows an
 - **Steam games without Steam** (Windows, optional): starred Steam games (no Steam copy protection) start from their own program, using the launch settings Steam itself keeps.
 - **Xbox app and Microsoft Store games** (Windows): PC Game Pass and other Microsoft Store games are found and started through Windows.
 - **Heroic Games Launcher**: Epic, GOG and Amazon Prime Gaming games installed with Heroic are found on Windows and Linux. Heroic's GOG games start directly; Heroic's Epic games use Netbeast's own Epic launch.
+- **GOG without GOG Galaxy** (Windows): GOG games are DRM-free, so installed ones start straight from their own program. Sign in to GOG in Settings to see your whole owned library — games you haven't installed are marked, and Netbeast downloads and installs them itself, right in the app, with a progress bar, download speed and time remaining. No Galaxy needed. Your sign-in is stored encrypted for your Windows account only.
 - **Upcoming games**: the most-wanted games coming to Steam, soonest first, with countdowns. Refreshed in the background every 6 hours.
 - **IGDB game details** (optional): add free Twitch developer keys in Settings to get descriptions, release dates, ratings and cover art from IGDB.com.
 - **Grid or list view, sorting, favorites and full screen**: switch views from the top bar, sort by name, recently played, time played, store or size, mark favorites, and press F11 for full screen.
@@ -52,7 +54,7 @@ A dark-themed game hub that puts all your games in one place. Runs on Windows an
 - **Streamer mode** (Twitch, Kick, Rumble, TikTok, YouTube): when you start a game from Netbeast, your stream's category switches to that game automatically; when it closes, it switches to the category you pick (Just Chatting by default). Changing the title too is optional. Twitch and YouTube connect with one click and a code (twitch.tv/activate, google.com/device). Kick uses your own free app keys. Rumble has no API for apps, so Netbeast shows Rumble's own sign-in page in a window (Google, Apple and two-step sign-in work; only Rumble's sign-in cookies are kept, encrypted) and edits your stream the way rumble.com does and sets your live stream's category to Gaming and the matching game, or to your after-game category such as Just Chatting; it only touches a stream that's live or coming up. TikTok works through StreamElements SE.Live (needs to be installed): Netbeast sets the TikTok category in SE.Live's settings for your next Go Live, learning each game's TikTok category the first time you pick it in SE.Live. A red STREAMER MODE badge shows on the main window while it's on.
 - **Game priority** (Windows): optionally run games you start from Netbeast at Above normal or High priority.
 - **Controller support**: move around Netbeast with an Xbox-style controller (XInput on Windows, standard gamepads on Linux). Netbeast only listens when it's the window in front.
-- **Extras**: "forge" intro animation with fire and a loading bar; the intro song plays from Spotify through Spotify's own player (a 30-second preview, or the full song when signed in with Premium), or choose any Spotify song, playlist or album, or your own music file (music and intro can each be turned off). Launch animation, tray mode, start at login.
+- **Extras**: a 3D flythrough intro — the camera races through a neon tunnel of light to the Netbeast logo, which locks in with a shockwave, over a loading bar; the intro song plays from Spotify through Spotify's own player (a 30-second preview, or the full song when signed in with Premium), or choose any Spotify song, playlist or album, or your own music file (music and intro can each be turned off). Launch animation, tray mode, start at login.
 
 Netbeast does not bypass launchers or copy protection. Games that need a launcher still start through it.
 
