@@ -57,6 +57,8 @@ static class Program {
 
     bool tray = args.Any(a => a.Equals("/tray", StringComparison.OrdinalIgnoreCase));
     Settings.Load();
+    // get GOG's real icon cached early (before the intro's "Powered by" row is built), when GOG is in use and Galaxy isn't installed
+    if (!Linux) System.Threading.ThreadPool.QueueUserWorkItem(delegate { Try(() => StoreIcons.EnsureGogBrandIcon(GogAccount.SignedIn || Library.HasGogGames())); });
     Themes.Apply();
     if (updated) Updater.CleanUp();
     bool playedIntro = !tray && !Settings.SkipIntro && !Settings.Minimal && oldPid == 0;

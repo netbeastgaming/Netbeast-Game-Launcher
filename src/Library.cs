@@ -372,6 +372,12 @@ static class Library {
   }
 
   // ---------- GOG ----------
+  // Whether any GOG game is installed on this PC (the installers write this registry key, Galaxy or not)
+  public static bool HasGogGames() {
+    if (Program.Linux) return false;
+    try { using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\WOW6432Node\GOG.com\Games")) return k != null && k.SubKeyCount > 0; } catch { return false; }
+  }
+
   static void Gog(List<Game> games) {
     using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\WOW6432Node\GOG.com\Games")) {
       if (k == null) return;
