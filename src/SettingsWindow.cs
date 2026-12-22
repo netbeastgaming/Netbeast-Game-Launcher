@@ -482,9 +482,28 @@ class SettingsWindow : Form {
     row("Twitch", Settings.StreamTwitch, v => Settings.StreamTwitch = v, () => TwitchStream.Connected, () => TwitchStream.Login, () => ConnectPlatform("Twitch"), TwitchStream.Disconnect);
     row("Kick", Settings.StreamKick, v => Settings.StreamKick = v, () => KickStream.Connected, () => KickStream.Login, () => ConnectPlatform("Kick"), KickStream.Disconnect);
     row("Rumble", Settings.StreamRumble, v => Settings.StreamRumble = v, () => RumbleStream.Connected, () => RumbleStream.Login, () => RumbleConnect.Run(this), RumbleStream.Disconnect);
+    { // TikTok goes through StreamElements SE.Live (no sign-in here)
+      var cb = new CheckBox { Text = "TikTok", Checked = Settings.StreamTikTok, AutoSize = true, Location = new Point(16, y + 4), ForeColor = Color.White, Font = Theme.Font(10.5f, FontStyle.Bold), Cursor = Cursors.Hand };
+      cb.CheckedChanged += delegate { Settings.StreamTikTok = cb.Checked; Settings.Save(); };
+      bool found = !Program.Linux && SELiveTikTok.Found;
+      var st = new Label { AutoSize = true, Location = new Point(120, y + 7), ForeColor = found ? Theme.Dim : Color.FromArgb(255, 190, 120), UseMnemonic = false,
+        Text = found ? "\u2714 through StreamElements SE.Live" : "\u2013 StreamElements SE.Live needs to be installed" };
+      box.Controls.Add(cb); box.Controls.Add(st);
+      if (!found) {
+        var get = new LinkLabel { Text = "Get StreamElements SE.Live", AutoSize = true, Location = new Point(132, y + 29), LinkColor = Theme.Cyan, ActiveLinkColor = Color.White };
+        get.LinkClicked += delegate { Program.Try(() => Program.Open("https://streamelements.com/obslive")); };
+        box.Controls.Add(get);
+        y += 22;
+      }
+      y += 38;
+    }
     row("YouTube", Settings.StreamYouTube, v => Settings.StreamYouTube = v, () => YouTubeStream.Connected, () => YouTubeStream.Login, () => ConnectPlatform("YouTube"), YouTubeStream.Disconnect);
     box.Controls.Add(Note("YouTube has no per-game categories that other apps can set, so there it switches between Gaming and the closest YouTube category.", 16, y + 2, 440));
     y += 40;
+    var tiktokNote = Note("TikTok: Netbeast sets the category in SE.Live for your next Go Live. The first time you play a game, pick its TikTok category in SE.Live and Netbeast remembers it.", 16, y - 2, 440);
+    tiktokNote.Height = 52;
+    box.Controls.Add(tiktokNote);
+    y += 56;
 
     // category when not playing
     box.Controls.Add(new Label { Text = "What category do you want your stream in after the game closes?", UseMnemonic = false, AutoSize = true, Location = new Point(16, y), ForeColor = Color.White });
