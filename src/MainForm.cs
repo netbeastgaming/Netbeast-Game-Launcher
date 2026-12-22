@@ -50,7 +50,7 @@ class MainForm : Form {
 
   public MainForm(bool hidden, EventWaitHandle wakeHandle) {
     startHidden = hidden; wake = wakeHandle;
-    Text = "Netbeast " + Program.Version; Size = new Size(1200, 820); MinimumSize = new Size(940, 680);
+    Text = TitleText(); Size = new Size(1200, 820); MinimumSize = new Size(940, 680);
     StartPosition = FormStartPosition.CenterScreen; BackColor = Theme.Bg; ForeColor = Color.White;
     Font = Theme.Font(10); DoubleBuffered = true;
     Program.Try(() => Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath));
@@ -127,6 +127,10 @@ class MainForm : Form {
     var driveTimer = new System.Windows.Forms.Timer { Interval = 8000 };
     driveTimer.Tick += delegate { WatchDrives(); };
     driveTimer.Start();
+    // a holiday may begin or end while Netbeast is open: check now and then and dress up or change back
+    var holidayTimer = new System.Windows.Forms.Timer { Interval = 60 * 60 * 1000 };
+    holidayTimer.Tick += delegate { CheckHoliday(); };
+    holidayTimer.Start();
     status.Click += delegate { if (driveFilter != null) { driveFilter = null; ShowGames(); } };
   }
 
@@ -504,6 +508,21 @@ class MainForm : Form {
         if (x.NativeErrorCode == 1223) ui.Post(delegate { status.Text = "CPU temperature and FPS are off for now \u2014 permission wasn't given. Settings \u2192 Performance can start them."; }, null);
       } catch { }
     });
+  }
+
+  // the window title, with a holiday greeting while one is on
+  string TitleText() {
+    var h = Themes.ActiveHoliday();
+    return "Netbeast " + Program.Version + (h != null ? "  —  " + h.Emoji + " " + h.Greeting : "");
+  }
+
+  // re-dress when a holiday starts or ends mid-session (colours read at paint update at once; a restart isn't forced)
+  void CheckHoliday() {
+    var was = Themes.Applied;
+    Themes.Apply();
+    if (Themes.Applied == was) return;
+    Text = TitleText();
+    Program.Try(() => { Native.ApplyOpacityToAll(); foreach (Form f in Application.OpenForms) f.Invalidate(true); });
   }
 
   protected override void OnShown(EventArgs e) {
