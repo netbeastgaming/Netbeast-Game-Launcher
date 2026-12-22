@@ -131,6 +131,31 @@ static class SteamFriends {
     return found;
   }
 
+  // Who to add: a Steam profile link, a 17-digit SteamID, a friend code (the number Steam shows under "Add a friend"),
+  // or a custom profile name. Returns the SteamID, or null with a problem to show
+  public static string ResolvePerson(string text, out string problem) {
+    problem = null;
+    var t = (text ?? "").Trim().TrimEnd('/');
+    var m = Regex.Match(t, "(7656\\d{13})");
+    if (m.Success) return m.Groups[1].Value;
+    m = Regex.Match(t, "^(?:https?://)?(?:s\\.team/p/|steamcommunity\\.com/user/)([a-z-]+)$", RegexOptions.IgnoreCase);
+    if (m.Success) { problem = "Quick-invite links can't be read here: open that link in your browser to add them."; return null; }
+    long code;
+    if (long.TryParse(t, out code) && code > 0 && code < 4294967296L) return (76561197960265728L + code).ToString();
+    m = Regex.Match(t, "steamcommunity\\.com/id/([^/?#]+)", RegexOptions.IgnoreCase);
+    var vanity = m.Success ? m.Groups[1].Value : Regex.IsMatch(t, "^[A-Za-z0-9_-]{2,32}$") ? t : null;
+    if (vanity == null) { problem = "Paste their Steam profile link, friend code or SteamID."; return null; }
+    string k; lock (gate) { Load(); k = key; }
+    if (string.IsNullOrEmpty(k)) { problem = "Add your Steam Web API key first."; return null; }
+    try {
+      var json = Web.Get(ApiBase + "/ISteamUser/ResolveVanityURL/v1/?key=" + k + "&vanityurl=" + Uri.EscapeDataString(vanity));
+      var id = Json.Text(json, "steamid");
+      if (id != "") return id;
+      problem = "Steam doesn't know a profile called \u201C" + vanity + "\u201D. Try their profile link or friend code.";
+    } catch (Exception x) { problem = "Couldn't reach Steam: " + x.Message; }
+    return null;
+  }
+
   internal static string Ago(long unix) {
     var span = DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(unix);
     if (span.TotalMinutes < 60) return Math.Max(1, (int)span.TotalMinutes) + " min ago";
@@ -152,51 +177,74 @@ static class SteamFriends {
 }
 
 // ---------- the Steam friends window ----------
-class FriendsWindow : Form {
-  static FriendsWindow open;
-  readonly Panel list = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.Bg };
-  readonly Label header = new Label { Dock = DockStyle.Top, Height = 30, ForeColor = Theme.Dim, Font = Theme.Font(9.5f), TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(14, 0, 0, 0) };
+// docked on the right of the main window (the 👥 Steam friends button in the left menu shows and hides it)
+class FriendsPanel : Panel {
+  readonly Panel list = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.Panel };
+  readonly Label header = new Label { Dock = DockStyle.Top, Height = 26, ForeColor = Theme.Dim, Font = Theme.Font(9f), TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(6, 0, 0, 0) };
   readonly System.Windows.Forms.Timer refresh = new System.Windows.Forms.Timer { Interval = 60000 };
   readonly ToolTip tips = new ToolTip();
   List<SteamFriend> friends = new List<SteamFriend>();
-  int round;
+  int round; bool started;
 
-  public static void Open(IWin32Window owner) {
-    if (open != null && !open.IsDisposed) { open.Activate(); return; }
-    open = new FriendsWindow();
-    open.Show(owner);
-  }
-
-  FriendsWindow() {
-    Text = "Steam friends"; ClientSize = new Size(380, 620); StartPosition = FormStartPosition.CenterParent; MinimumSize = new Size(320, 360);
-    BackColor = Theme.Bg; ForeColor = Color.White; Font = Theme.Font(10); ShowInTaskbar = false;
-    Program.Try(() => Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath));
-    Native.BlackTitleBar(this);
-    var bar = new Panel { Dock = DockStyle.Bottom, Height = 44, Padding = new Padding(12, 8, 12, 8) };
-    var reload = Theme.FlatButton("\u21BB  Refresh", 110, 28); reload.TextAlign = ContentAlignment.MiddleCenter; reload.Padding = Padding.Empty; reload.Dock = DockStyle.Left;
-    var removeKey = new LinkLabel { Text = "Remove Steam key", AutoSize = true, Dock = DockStyle.Right, Padding = new Padding(0, 6, 0, 0), LinkColor = Theme.Dim, ActiveLinkColor = Color.White, Font = Theme.Font(9) };
-    bar.Controls.Add(reload); bar.Controls.Add(removeKey);
-    Controls.Add(list); Controls.Add(header); Controls.Add(bar);
+  public FriendsPanel(Action hide) {
+    Dock = DockStyle.Right; Width = 300; BackColor = Theme.Panel; Padding = new Padding(8, 10, 8, 6);
+    var head = new Panel { Dock = DockStyle.Top, Height = 30 };
+    var title = new Label { Text = "\uD83D\uDC65  Steam friends", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.White, Font = Theme.Font(10.5f, FontStyle.Bold), Padding = new Padding(4, 0, 0, 0) };
+    var close = new LinkLabel { Text = "Hide", AutoSize = true, Dock = DockStyle.Right, Padding = new Padding(0, 7, 4, 0), LinkColor = Theme.Cyan, ActiveLinkColor = Color.White, Font = Theme.Font(9) };
+    close.LinkClicked += delegate { hide(); };
+    head.Controls.Add(title); head.Controls.Add(close);
+    var bar = new Panel { Dock = DockStyle.Bottom, Height = 40, Padding = new Padding(4, 6, 4, 4) };
+    var reload = Theme.FlatButton("\u21BB  Refresh", 96, 28); reload.TextAlign = ContentAlignment.MiddleCenter; reload.Padding = Padding.Empty; reload.Dock = DockStyle.Left;
+    var removeKey = new LinkLabel { Text = "Remove key", AutoSize = true, Dock = DockStyle.Right, Padding = new Padding(0, 6, 0, 0), LinkColor = Theme.Dim, ActiveLinkColor = Color.White, Font = Theme.Font(8.5f) };
+    var add = Theme.FlatButton("+ Add", 70, 28); add.TextAlign = ContentAlignment.MiddleCenter; add.Padding = Padding.Empty; add.Dock = DockStyle.Left; add.BackColor = Theme.Accent;
+    var gap = new Panel { Dock = DockStyle.Left, Width = 6 };
+    bar.Controls.Add(gap); bar.Controls.Add(add); bar.Controls.Add(reload); bar.Controls.Add(removeKey);
+    reload.SendToBack();      // left to right: Refresh, + Add
+    add.Click += delegate { AddFriend(); };
+    tips.SetToolTip(removeKey, "Remove your Steam Web API key from Netbeast");
+    tips.SetToolTip(add, "Add a Steam friend");
+    Controls.Add(list); Controls.Add(header); Controls.Add(head); Controls.Add(bar);
     reload.Click += delegate { Reload(); };
     removeKey.LinkClicked += delegate { SteamFriends.ClearKey(); refresh.Stop(); ShowSetup(null); };
-    refresh.Tick += delegate { if (Visible && WindowState != FormWindowState.Minimized) Reload(); };
-    FormClosed += delegate { refresh.Dispose(); open = null; };
-    Shown += delegate { if (SteamFriends.Ready) { Reload(); refresh.Start(); } else ShowSetup(null); };
+    refresh.Tick += delegate { var f = FindForm(); if (Visible && f != null && f.Visible && f.WindowState != FormWindowState.Minimized) Reload(); };
+    Disposed += delegate { refresh.Dispose(); };
+    // loads when first shown, and again whenever it's shown after being hidden
+    VisibleChanged += delegate {
+      if (!Visible) { refresh.Stop(); return; }
+      if (SteamFriends.Ready) { Reload(); refresh.Start(); } else if (!started) ShowSetup(null);
+      started = true;
+    };
     Sfx.Hook(this);
+  }
+
+  // Adding a friend is done by Steam itself: Netbeast finds the person's account, then Steam asks you to send the invite
+  void AddFriend() {
+    var who = SettingsWindow.PromptFor(FindForm(), "Add a Steam friend",
+      "Paste their Steam profile link, their friend code (the number Steam shows under \u201CAdd a Friend\u201D) or their SteamID. Steam then asks you to send the invite.\n\nLeave it empty and press OK to search for people by name on Steam instead.", "");
+    if (who == null) return;
+    if (who.Trim() == "") { Program.Try(() => Program.Open("https://steamcommunity.com/my/friends/add")); return; }
+    ThreadPool.QueueUserWorkItem(delegate {
+      string problem; var id = SteamFriends.ResolvePerson(who, out problem);
+      Program.Try(() => BeginInvoke((Action)(() => {
+        if (id == null) { MessageBox.Show(FindForm(), problem, "Add a Steam friend", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+        Program.Try(() => Program.Open("steam://friends/add/" + id));
+        header.Text = "Steam is asking you to send the invite\u2026";
+      })));
+    });
   }
 
   // first time: how to get a Steam Web API key, and a box to paste it in
   void ShowSetup(string problem) {
     header.Text = "Connect your Steam friends list";
     list.Controls.Clear();
-    var note = new Label { Location = new Point(16, 12), Size = new Size(330, 176), ForeColor = Color.Gainsboro, Font = Theme.Font(9.5f),
+    var note = new Label { Location = new Point(6, 8), Size = new Size(268, 214), ForeColor = Color.Gainsboro, Font = Theme.Font(9.5f),
       Text = "Steam shares your friends list with apps through a free Steam Web API key.\n\n1. Open Steam's key page below and sign in.\n2. For \u201CDomain\u201D type netbeast (any name works), tick the box, and click Register.\n3. Copy the key and paste it here.\n\nYour Steam profile's \u201CFriends List\u201D privacy must be Public." };
-    var link = new LinkLabel { Text = "Open Steam's key page", AutoSize = true, Location = new Point(16, 192), LinkColor = Theme.Cyan, ActiveLinkColor = Color.White };
+    var link = new LinkLabel { Text = "Open Steam's key page", AutoSize = true, Location = new Point(6, 226), LinkColor = Theme.Cyan, ActiveLinkColor = Color.White };
     link.LinkClicked += delegate { Program.Try(() => Program.Open(SteamFriends.KeyPage)); };
-    var box = new TextBox { Location = new Point(16, 222), Width = 230, BackColor = Theme.PanelHi, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle, UseSystemPasswordChar = true };
+    var box = new TextBox { Location = new Point(6, 256), Width = 172, BackColor = Theme.PanelHi, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle, UseSystemPasswordChar = true };
     Theme.Placeholder(box, "Steam Web API key");
-    var save = Theme.FlatButton("Connect", 100, 28); save.TextAlign = ContentAlignment.MiddleCenter; save.Padding = Padding.Empty; save.BackColor = Theme.Accent; save.Location = new Point(254, 220);
-    var error = new Label { Location = new Point(16, 256), Size = new Size(330, 60), ForeColor = Color.FromArgb(255, 140, 140), Font = Theme.Font(9), Text = problem ?? "" };
+    var save = Theme.FlatButton("Connect", 86, 28); save.TextAlign = ContentAlignment.MiddleCenter; save.Padding = Padding.Empty; save.BackColor = Theme.Accent; save.Location = new Point(184, 254);
+    var error = new Label { Location = new Point(6, 290), Size = new Size(268, 80), ForeColor = Color.FromArgb(255, 140, 140), Font = Theme.Font(9), Text = problem ?? "" };
     save.Click += delegate {
       save.Enabled = false; error.Text = "Checking the key with Steam\u2026"; error.ForeColor = Theme.Dim;
       var k = box.Text;
@@ -230,9 +278,9 @@ class FriendsWindow : Form {
   void ShowProblem(string problem) {
     header.Text = "Couldn't load your friends";
     list.Controls.Clear();
-    list.Controls.Add(new Label { Location = new Point(16, 12), Size = new Size(330, 90), ForeColor = Color.Gainsboro, Font = Theme.Font(9.5f), Text = problem ?? "" });
+    list.Controls.Add(new Label { Location = new Point(6, 8), Size = new Size(268, 110), ForeColor = Color.Gainsboro, Font = Theme.Font(9.5f), Text = problem ?? "" });
     if ((problem ?? "").Contains("Privacy")) {
-      var privacy = new LinkLabel { Text = "Open my Steam privacy settings", AutoSize = true, Location = new Point(16, 108), LinkColor = Theme.Cyan, ActiveLinkColor = Color.White };
+      var privacy = new LinkLabel { Text = "Open my Steam privacy settings", AutoSize = true, Location = new Point(6, 122), LinkColor = Theme.Cyan, ActiveLinkColor = Color.White };
       privacy.LinkClicked += delegate { Program.Try(() => Program.Open("https://steamcommunity.com/my/edit/settings")); };
       list.Controls.Add(privacy);
     }
@@ -249,10 +297,10 @@ class FriendsWindow : Form {
       int g = f.Order == 0 ? 0 : f.Online ? 1 : 2;
       if (g != group) {
         group = g;
-        var title = new Label { Text = g == 0 ? "IN GAME" : g == 1 ? "ONLINE" : "OFFLINE", Location = new Point(14, y + 6), AutoSize = true, ForeColor = Theme.Dim, Font = Theme.Font(8.5f, FontStyle.Bold) };
+        var title = new Label { Text = g == 0 ? "IN GAME" : g == 1 ? "ONLINE" : "OFFLINE", Location = new Point(6, y + 6), AutoSize = true, ForeColor = Theme.Dim, Font = Theme.Font(8.5f, FontStyle.Bold) };
         list.Controls.Add(title); y += 28;
       }
-      var row = new FriendRow(f) { Location = new Point(6, y), Width = list.ClientSize.Width - 12, Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right };
+      var row = new FriendRow(f) { Location = new Point(0, y), Width = list.ClientSize.Width - 4, Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right };
       tips.SetToolTip(row, "Double-click to chat in Steam. Right-click for more.");
       row.DoubleClick += delegate { Program.Try(() => Program.Open("steam://friends/message/" + f.Id)); };
       var menu = new ContextMenuStrip { Renderer = new DarkMenu() };
@@ -272,9 +320,9 @@ class FriendsWindow : Form {
     protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = false; Invalidate(); }
     protected override void OnPaint(PaintEventArgs e) {
       var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
-      g.Clear(Theme.Bg);
+      g.Clear(Theme.Panel);
       var box = new RectangleF(0, 0, Width - 1, Height - 1);
-      using (var p = Theme.Round(box, 8)) using (var b = new SolidBrush(hover ? Theme.PanelHi : Theme.Panel)) g.FillPath(b, p);
+      using (var p = Theme.Round(box, 8)) using (var b = new SolidBrush(hover ? Theme.PanelHi : Color.FromArgb(Math.Min(255, Theme.Panel.R + 8), Math.Min(255, Theme.Panel.G + 8), Math.Min(255, Theme.Panel.B + 10)))) g.FillPath(b, p);
       var col = f.InGame ? Color.FromArgb(140, 210, 90) : f.Online ? Theme.Cyan : Theme.Dim;
       var pic = new Rectangle(8, 6, 40, 40);
       if (f.Avatar != null) {
