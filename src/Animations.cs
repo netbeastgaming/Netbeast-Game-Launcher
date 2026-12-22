@@ -12,14 +12,22 @@ class Intro : Form {
   SongPlayer song;
   readonly Timer timer = new Timer { Interval = 16 };
   public const float Length = 7f;
-  bool finished;
+  bool finished, waiting;
+  DateTime waitSince;
 
   public Intro() {
     FormBorderStyle = FormBorderStyle.None; ClientSize = new Size(800, 450);
     StartPosition = FormStartPosition.Manual; DoubleBuffered = true; KeyPreview = true; ShowInTaskbar = false;
     Program.Try(() => Location = Displays.CenterFor(Size));
     BackColor = Color.Black;
-    timer.Tick += delegate { if (clock.Elapsed.TotalSeconds > Length) { finished = true; Close(); } else Invalidate(); };
+    timer.Tick += delegate {
+      if (waiting) {        // a Spotify song takes a few seconds to start: the movie begins when it can be heard (or after 10 seconds)
+        var sp = song as SpotifySong;
+        if (sp == null || sp.Audible || sp.failed || (DateTime.Now - waitSince).TotalSeconds > 10) { waiting = false; clock.Restart(); }
+        else { clock.Reset(); Invalidate(); return; }
+      }
+      if (clock.Elapsed.TotalSeconds > Length) { finished = true; Close(); } else Invalidate();
+    };
     // the intro always plays to the end: Alt+F4 doesn't cut it short (Windows shutting down still closes it)
     FormClosing += (o, e) => { if (!finished && e.CloseReason == CloseReason.UserClosing) e.Cancel = true; };
     // the person's own song: chosen in Settings, or a file called intro.mp3 / intro.wav / intro.wma next to Netbeast.exe
@@ -39,6 +47,7 @@ class Intro : Form {
     Shown += delegate {
       Program.Try(() => { if (song != null) song.Play(); else if (music != null) music.Play(); });
       clock.Restart();          // keep the pictures in step with the music
+      if (song is SpotifySong) { waiting = true; waitSince = DateTime.Now; clock.Reset(); }
       timer.Start();
     };
     FormClosed += delegate {
@@ -50,7 +59,7 @@ class Intro : Form {
   }
 
   protected override void OnPaint(PaintEventArgs e) {
-    float t = (float)clock.Elapsed.TotalSeconds;
+    float t = waiting ? 0 : (float)clock.Elapsed.TotalSeconds;
     try { Scene(e.Graphics, t); } catch { }
     try { Progress(e.Graphics, t); } catch { }
   }
