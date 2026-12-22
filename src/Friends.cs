@@ -1,0 +1,291 @@
+// Netbeast - your Steam friends: who's online and what they're playing, through Steam's own Web API
+// (it needs a free Steam Web API key, made on Steam's website, and your Steam profile's friends list set to public)
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+class SteamFriend {
+  public string Id, Name, AvatarUrl, Game;
+  public int State;          // 0 offline, 1 online, 2 busy, 3 away, 4 snooze, 5 looking to trade, 6 looking to play
+  public long LastOff;       // when they were last online (Unix time), when Steam says
+  public Image Avatar;
+  public bool InGame { get { return !string.IsNullOrEmpty(Game); } }
+  public bool Online { get { return State > 0 || InGame; } }
+  public int Order { get { return InGame ? 0 : State == 1 || State >= 5 ? 1 : State > 0 ? 2 : 3; } }
+  public string Status {
+    get {
+      if (InGame) return "Playing " + Game;
+      switch (State) {
+        case 1: return "Online"; case 2: return "Busy"; case 3: return "Away"; case 4: return "Snooze";
+        case 5: return "Looking to trade"; case 6: return "Looking to play";
+        default: return LastOff > 0 ? "Last online " + SteamFriends.Ago(LastOff) : "Offline";
+      }
+    }
+  }
+}
+
+static class SteamFriends {
+  public const string KeyPage = "https://steamcommunity.com/dev/apikey";
+  public static string ApiBase = "https://api.steampowered.com";       // swappable for tests
+  static readonly string keyFile = Path.Combine(Program.DataDir, "steam-key.dat");
+  static readonly object gate = new object();
+  static string key; static bool loaded;
+
+  // ---------- the key (kept encrypted for your Windows account) ----------
+  static void Load() {
+    if (loaded) return; loaded = true;
+    try { if (File.Exists(keyFile)) key = Encoding.UTF8.GetString(Protect(File.ReadAllBytes(keyFile), false)).Trim(); } catch { key = null; }
+  }
+  static byte[] Protect(byte[] data, bool protect) {
+    if (Program.Linux) return data;
+    return protect ? ProtectedData.Protect(data, null, DataProtectionScope.CurrentUser) : ProtectedData.Unprotect(data, null, DataProtectionScope.CurrentUser);
+  }
+  public static bool Ready { get { lock (gate) { Load(); return !string.IsNullOrEmpty(key); } } }
+  public static void ClearKey() { lock (gate) { key = null; loaded = true; Program.Try(() => File.Delete(keyFile)); } }
+
+  // Checks the key with Steam and keeps it; returns a problem to show, or null when it works
+  public static string SetKey(string k) {
+    k = (k ?? "").Trim();
+    if (!Regex.IsMatch(k, "^[0-9A-Fa-f]{32}$")) return "A Steam Web API key is 32 letters and numbers (0-9, A-F). Copy it from Steam's key page.";
+    var me = MySteamId();
+    if (me == null) return "Netbeast couldn't find your Steam account on this PC. Sign in to Steam once, then try again.";
+    try { Web.Get(ApiBase + "/ISteamUser/GetPlayerSummaries/v2/?key=" + k + "&steamids=" + me); }
+    catch (WebException x) {
+      var code = x.Response is HttpWebResponse ? (int)((HttpWebResponse)x.Response).StatusCode : 0;
+      return code == 401 || code == 403 ? "Steam didn't accept that key. Check you copied all of it." : "Couldn't reach Steam: " + x.Message;
+    }
+    lock (gate) { key = k; loaded = true; Directory.CreateDirectory(Program.DataDir); File.WriteAllBytes(keyFile, Protect(Encoding.UTF8.GetBytes(k), true)); }
+    return null;
+  }
+
+  // ---------- your Steam account: the one most recently signed in to Steam on this PC ----------
+  public static string SteamRoot() {
+    if (Library.SteamRoot != null) return Library.SteamRoot;
+    if (Program.Linux) {
+      var home = Environment.GetFolderPath(Environment.SpecialFolder.Personal);
+      return new[] { ".local/share/Steam", ".steam/steam", ".steam/root" }.Select(p => Path.Combine(home, p)).FirstOrDefault(Directory.Exists);
+    }
+    try { using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam")) { var p = k == null ? null : k.GetValue("SteamPath") as string; return p == null ? null : p.Replace('/', '\\'); } } catch { return null; }
+  }
+  public static string MySteamId() {
+    try {
+      var root = SteamRoot(); if (root == null) return null;
+      var file = Path.Combine(root, "config", "loginusers.vdf");
+      return File.Exists(file) ? FromLoginUsers(File.ReadAllText(file)) : null;
+    } catch { return null; }
+  }
+  internal static string FromLoginUsers(string vdf) {
+    string first = null;
+    foreach (Match m in Regex.Matches(vdf, "\"(7656\\d{13})\"\\s*\\{([^}]*)\\}")) {
+      if (first == null) first = m.Groups[1].Value;
+      if (Regex.IsMatch(m.Groups[2].Value, "\"(MostRecent|mostrecent)\"\\s*\"1\"")) return m.Groups[1].Value;
+    }
+    return first;
+  }
+
+  // ---------- the friends list ----------
+  // Everyone on your friends list with their status; a problem message instead when Steam says no
+  public static List<SteamFriend> Fetch(out string problem) {
+    problem = null;
+    string k; lock (gate) { Load(); k = key; }
+    var me = MySteamId();
+    if (string.IsNullOrEmpty(k)) { problem = "Add your Steam Web API key first."; return null; }
+    if (me == null) { problem = "Netbeast couldn't find your Steam account on this PC. Sign in to Steam once."; return null; }
+    string list;
+    try { list = Web.Get(ApiBase + "/ISteamUser/GetFriendList/v1/?key=" + k + "&steamid=" + me + "&relationship=friend"); }
+    catch (WebException x) {
+      var code = x.Response is HttpWebResponse ? (int)((HttpWebResponse)x.Response).StatusCode : 0;
+      problem = code == 401 ? "Steam won't share your friends list. In Steam, open your profile \u2192 Edit Profile \u2192 Privacy Settings, and set \u201CFriends List\u201D to Public."
+              : code == 403 ? "Steam didn't accept your Web API key. Remove it and add it again."
+              : "Couldn't reach Steam: " + x.Message;
+      return null;
+    }
+    var ids = Regex.Matches(list, "\"steamid\"\\s*:\\s*\"(\\d+)\"").Cast<Match>().Select(m => m.Groups[1].Value).Distinct().ToList();
+    var friends = new List<SteamFriend>();
+    for (int i = 0; i < ids.Count; i += 100) {         // Steam answers up to 100 people at a time
+      var json = Web.Get(ApiBase + "/ISteamUser/GetPlayerSummaries/v2/?key=" + k + "&steamids=" + string.Join(",", ids.Skip(i).Take(100)));
+      friends.AddRange(ParsePlayers(json));
+    }
+    return friends.OrderBy(f => f.Order).ThenBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+  }
+
+  internal static List<SteamFriend> ParsePlayers(string json) {
+    var found = new List<SteamFriend>();
+    foreach (Match m in Regex.Matches(json, "\\{[^{}]*\"steamid\"[^{}]*\\}")) {
+      var o = m.Value; int state; long off;
+      int.TryParse(Json.Number(o, "personastate"), out state);
+      long.TryParse(Json.Number(o, "lastlogoff"), out off);
+      found.Add(new SteamFriend { Id = Json.Text(o, "steamid"), Name = Json.Text(o, "personaname"), AvatarUrl = Json.Text(o, "avatarmedium"), Game = Json.Text(o, "gameextrainfo"), State = state, LastOff = off });
+    }
+    return found;
+  }
+
+  internal static string Ago(long unix) {
+    var span = DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(unix);
+    if (span.TotalMinutes < 60) return Math.Max(1, (int)span.TotalMinutes) + " min ago";
+    if (span.TotalHours < 24) return (int)span.TotalHours + " hr ago";
+    if (span.TotalDays < 60) return (int)span.TotalDays + (span.TotalDays < 2 ? " day ago" : " days ago");
+    return "a while ago";
+  }
+
+  // avatars, downloaded once per run
+  static readonly Dictionary<string, Image> avatars = new Dictionary<string, Image>();
+  public static Image Avatar(string url) {
+    if (string.IsNullOrEmpty(url)) return null;
+    lock (avatars) { Image i; if (avatars.TryGetValue(url, out i)) return i; }
+    Image img = null;
+    try { using (var ms = new MemoryStream(Web.Bytes(url))) using (var raw = Image.FromStream(ms)) img = new Bitmap(raw, 40, 40); } catch { }
+    lock (avatars) avatars[url] = img;
+    return img;
+  }
+}
+
+// ---------- the Steam friends window ----------
+class FriendsWindow : Form {
+  static FriendsWindow open;
+  readonly Panel list = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.Bg };
+  readonly Label header = new Label { Dock = DockStyle.Top, Height = 30, ForeColor = Theme.Dim, Font = Theme.Font(9.5f), TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(14, 0, 0, 0) };
+  readonly System.Windows.Forms.Timer refresh = new System.Windows.Forms.Timer { Interval = 60000 };
+  readonly ToolTip tips = new ToolTip();
+  List<SteamFriend> friends = new List<SteamFriend>();
+  int round;
+
+  public static void Open(IWin32Window owner) {
+    if (open != null && !open.IsDisposed) { open.Activate(); return; }
+    open = new FriendsWindow();
+    open.Show(owner);
+  }
+
+  FriendsWindow() {
+    Text = "Steam friends"; ClientSize = new Size(380, 620); StartPosition = FormStartPosition.CenterParent; MinimumSize = new Size(320, 360);
+    BackColor = Theme.Bg; ForeColor = Color.White; Font = Theme.Font(10); ShowInTaskbar = false;
+    Program.Try(() => Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath));
+    Native.BlackTitleBar(this);
+    var bar = new Panel { Dock = DockStyle.Bottom, Height = 44, Padding = new Padding(12, 8, 12, 8) };
+    var reload = Theme.FlatButton("\u21BB  Refresh", 110, 28); reload.TextAlign = ContentAlignment.MiddleCenter; reload.Padding = Padding.Empty; reload.Dock = DockStyle.Left;
+    var removeKey = new LinkLabel { Text = "Remove Steam key", AutoSize = true, Dock = DockStyle.Right, Padding = new Padding(0, 6, 0, 0), LinkColor = Theme.Dim, ActiveLinkColor = Color.White, Font = Theme.Font(9) };
+    bar.Controls.Add(reload); bar.Controls.Add(removeKey);
+    Controls.Add(list); Controls.Add(header); Controls.Add(bar);
+    reload.Click += delegate { Reload(); };
+    removeKey.LinkClicked += delegate { SteamFriends.ClearKey(); refresh.Stop(); ShowSetup(null); };
+    refresh.Tick += delegate { if (Visible && WindowState != FormWindowState.Minimized) Reload(); };
+    FormClosed += delegate { refresh.Dispose(); open = null; };
+    Shown += delegate { if (SteamFriends.Ready) { Reload(); refresh.Start(); } else ShowSetup(null); };
+    Sfx.Hook(this);
+  }
+
+  // first time: how to get a Steam Web API key, and a box to paste it in
+  void ShowSetup(string problem) {
+    header.Text = "Connect your Steam friends list";
+    list.Controls.Clear();
+    var note = new Label { Location = new Point(16, 12), Size = new Size(330, 176), ForeColor = Color.Gainsboro, Font = Theme.Font(9.5f),
+      Text = "Steam shares your friends list with apps through a free Steam Web API key.\n\n1. Open Steam's key page below and sign in.\n2. For \u201CDomain\u201D type netbeast (any name works), tick the box, and click Register.\n3. Copy the key and paste it here.\n\nYour Steam profile's \u201CFriends List\u201D privacy must be Public." };
+    var link = new LinkLabel { Text = "Open Steam's key page", AutoSize = true, Location = new Point(16, 192), LinkColor = Theme.Cyan, ActiveLinkColor = Color.White };
+    link.LinkClicked += delegate { Program.Try(() => Program.Open(SteamFriends.KeyPage)); };
+    var box = new TextBox { Location = new Point(16, 222), Width = 230, BackColor = Theme.PanelHi, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle, UseSystemPasswordChar = true };
+    Theme.Placeholder(box, "Steam Web API key");
+    var save = Theme.FlatButton("Connect", 100, 28); save.TextAlign = ContentAlignment.MiddleCenter; save.Padding = Padding.Empty; save.BackColor = Theme.Accent; save.Location = new Point(254, 220);
+    var error = new Label { Location = new Point(16, 256), Size = new Size(330, 60), ForeColor = Color.FromArgb(255, 140, 140), Font = Theme.Font(9), Text = problem ?? "" };
+    save.Click += delegate {
+      save.Enabled = false; error.Text = "Checking the key with Steam\u2026"; error.ForeColor = Theme.Dim;
+      var k = box.Text;
+      ThreadPool.QueueUserWorkItem(delegate {
+        var p = SteamFriends.SetKey(k);
+        Program.Try(() => BeginInvoke((Action)(() => {
+          save.Enabled = true;
+          if (p != null) { error.ForeColor = Color.FromArgb(255, 140, 140); error.Text = p; return; }
+          Reload(); refresh.Start();
+        })));
+      });
+    };
+    list.Controls.Add(note); list.Controls.Add(link); list.Controls.Add(box); list.Controls.Add(save); list.Controls.Add(error);
+  }
+
+  void Reload() {
+    int mine = ++round;
+    header.Text = "Loading your friends\u2026";
+    ThreadPool.QueueUserWorkItem(delegate {
+      string problem = null; List<SteamFriend> got = null;
+      try { got = SteamFriends.Fetch(out problem); } catch (Exception x) { problem = "Couldn't load your friends: " + x.Message; }
+      if (got != null) foreach (var f in got) f.Avatar = SteamFriends.Avatar(f.AvatarUrl);
+      Program.Try(() => BeginInvoke((Action)(() => {
+        if (mine != round || IsDisposed) return;
+        if (got == null) { if (!SteamFriends.Ready) ShowSetup(problem); else ShowProblem(problem); return; }
+        friends = got; ShowFriends(friends);
+      })));
+    });
+  }
+
+  void ShowProblem(string problem) {
+    header.Text = "Couldn't load your friends";
+    list.Controls.Clear();
+    list.Controls.Add(new Label { Location = new Point(16, 12), Size = new Size(330, 90), ForeColor = Color.Gainsboro, Font = Theme.Font(9.5f), Text = problem ?? "" });
+    if ((problem ?? "").Contains("Privacy")) {
+      var privacy = new LinkLabel { Text = "Open my Steam privacy settings", AutoSize = true, Location = new Point(16, 108), LinkColor = Theme.Cyan, ActiveLinkColor = Color.White };
+      privacy.LinkClicked += delegate { Program.Try(() => Program.Open("https://steamcommunity.com/my/edit/settings")); };
+      list.Controls.Add(privacy);
+    }
+  }
+
+  void ShowFriends(List<SteamFriend> all) {
+    int on = all.Count(f => f.Online), playing = all.Count(f => f.InGame);
+    header.Text = all.Count == 0 ? "No friends on your Steam friends list yet" : playing + " playing \u00B7 " + on + " online \u00B7 " + all.Count + " friends";
+    list.SuspendLayout();
+    var scroll = list.AutoScrollPosition;
+    list.Controls.Clear();
+    int y = 4; int group = -1;
+    foreach (var f in all) {
+      int g = f.Order == 0 ? 0 : f.Online ? 1 : 2;
+      if (g != group) {
+        group = g;
+        var title = new Label { Text = g == 0 ? "IN GAME" : g == 1 ? "ONLINE" : "OFFLINE", Location = new Point(14, y + 6), AutoSize = true, ForeColor = Theme.Dim, Font = Theme.Font(8.5f, FontStyle.Bold) };
+        list.Controls.Add(title); y += 28;
+      }
+      var row = new FriendRow(f) { Location = new Point(6, y), Width = list.ClientSize.Width - 12, Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right };
+      tips.SetToolTip(row, "Double-click to chat in Steam. Right-click for more.");
+      row.DoubleClick += delegate { Program.Try(() => Program.Open("steam://friends/message/" + f.Id)); };
+      var menu = new ContextMenuStrip { Renderer = new DarkMenu() };
+      menu.Items.Add("Chat in Steam", null, delegate { Program.Try(() => Program.Open("steam://friends/message/" + f.Id)); });
+      menu.Items.Add("View Steam profile", null, delegate { Program.Try(() => Program.Open("https://steamcommunity.com/profiles/" + f.Id)); });
+      row.ContextMenuStrip = menu;
+      list.Controls.Add(row); y += row.Height + 4;
+    }
+    list.ResumeLayout();
+    Program.Try(() => list.AutoScrollPosition = new Point(-scroll.X, -scroll.Y));
+  }
+
+  class FriendRow : Control {
+    readonly SteamFriend f; bool hover;
+    public FriendRow(SteamFriend friend) { f = friend; Height = 52; DoubleBuffered = true; Cursor = Cursors.Hand; SetStyle(ControlStyles.ResizeRedraw, true); }
+    protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hover = true; Invalidate(); Sfx.Hover(); }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = false; Invalidate(); }
+    protected override void OnPaint(PaintEventArgs e) {
+      var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
+      g.Clear(Theme.Bg);
+      var box = new RectangleF(0, 0, Width - 1, Height - 1);
+      using (var p = Theme.Round(box, 8)) using (var b = new SolidBrush(hover ? Theme.PanelHi : Theme.Panel)) g.FillPath(b, p);
+      var col = f.InGame ? Color.FromArgb(140, 210, 90) : f.Online ? Theme.Cyan : Theme.Dim;
+      var pic = new Rectangle(8, 6, 40, 40);
+      if (f.Avatar != null) {
+        if (!f.Online) using (var dim = new ImageAttributes()) { dim.SetColorMatrix(new ColorMatrix { Matrix33 = 0.45f }); g.DrawImage(f.Avatar, pic, 0, 0, f.Avatar.Width, f.Avatar.Height, GraphicsUnit.Pixel, dim); }
+        else g.DrawImage(f.Avatar, pic);
+      } else using (var b = new SolidBrush(Theme.PanelHi)) g.FillRectangle(b, pic);
+      using (var pen = new Pen(col, 2)) g.DrawRectangle(pen, pic);
+      using (var fmt = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap }) {
+        using (var b = new SolidBrush(f.Online ? Color.White : Color.FromArgb(170, 175, 190))) g.DrawString(f.Name, Theme.Font(10, FontStyle.Bold), b, new RectangleF(58, 7, Width - 66, 20), fmt);
+        using (var b = new SolidBrush(col)) g.DrawString(f.Status, Theme.Font(9), b, new RectangleF(58, 27, Width - 66, 18), fmt);
+      }
+    }
+  }
+}
