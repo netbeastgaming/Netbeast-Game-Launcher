@@ -2,6 +2,22 @@
 
 A dark-themed game hub that puts all your games in one place. Runs on Windows and Linux.
 
+## Screenshots
+
+![Netbeast home screen](media/home.png)
+
+| Steam friends | Settings |
+|---|---|
+| ![Steam friends list](media/steam-friends.png) | ![Settings](media/settings.png) |
+| **Minimal mode** | **Holiday theme** |
+| ![Minimal mode](media/minimal-mode.png) | ![Holiday theme](media/holiday-theme.png) |
+
+### The "forge" intro
+
+![Netbeast intro animation](media/netbeast-intro.gif)
+
+<sub>These are rendered in the build environment to preview the layout; on Windows the text uses the system fonts. A full-quality version of the intro is in [media/netbeast-intro.mp4](media/netbeast-intro.mp4).</sub>
+
 ## Features
 
 - **One library**: finds installed games from Steam, Epic Games (including Fortnite), Rockstar Games Launcher, GOG, Ubisoft Connect, the EA app and Battle.net, and lets you add any other game yourself.
