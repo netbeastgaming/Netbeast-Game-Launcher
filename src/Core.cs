@@ -59,8 +59,9 @@ static class Program {
     Settings.Load();
     Themes.Apply();
     if (updated) Updater.CleanUp();
-    if (!tray && !Settings.SkipIntro && !Settings.Minimal && oldPid == 0) Application.Run(new Intro());
-    Application.Run(new MainForm(tray, wake) { JustUpdated = updated });
+    bool playedIntro = !tray && !Settings.SkipIntro && !Settings.Minimal && oldPid == 0;
+    if (playedIntro) Application.Run(new Intro());
+    Application.Run(new MainForm(tray, wake) { JustUpdated = updated, FadeIn = playedIntro });
     // The window (and its tray icon) is gone; end the process even if a download is still waiting on the network
     Environment.Exit(0);
   }
