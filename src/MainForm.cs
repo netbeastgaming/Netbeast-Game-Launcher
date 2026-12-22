@@ -515,6 +515,7 @@ class MainForm : Form {
     ShowMini();
     if (Settings.Minimal) ApplyMinimal();
     ApplyVoice(false);
+    if (!sampleMode) Defender.OfferOnce(this);        // first run: offer a Windows Defender exclusion
     if (Settings.FullScreen && !fullScreen) ToggleFullScreen();
     StartHelperIfOn();
   }
