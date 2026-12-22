@@ -481,6 +481,7 @@ class SettingsWindow : Form {
     };
     row("Twitch", Settings.StreamTwitch, v => Settings.StreamTwitch = v, () => TwitchStream.Connected, () => TwitchStream.Login, () => ConnectPlatform("Twitch"), TwitchStream.Disconnect);
     row("Kick", Settings.StreamKick, v => Settings.StreamKick = v, () => KickStream.Connected, () => KickStream.Login, () => ConnectPlatform("Kick"), KickStream.Disconnect);
+    row("Rumble", Settings.StreamRumble, v => Settings.StreamRumble = v, () => RumbleStream.Connected, () => RumbleStream.Login, () => RumbleConnect.Run(this), RumbleStream.Disconnect);
     row("YouTube", Settings.StreamYouTube, v => Settings.StreamYouTube = v, () => YouTubeStream.Connected, () => YouTubeStream.Login, () => ConnectPlatform("YouTube"), YouTubeStream.Disconnect);
     box.Controls.Add(Note("YouTube has no per-game categories that other apps can set, so there it switches between Gaming and the closest YouTube category.", 16, y + 2, 440));
     y += 40;
