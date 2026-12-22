@@ -41,7 +41,7 @@ class MainForm : Form {
   readonly WeatherCard weather = new WeatherCard();
   readonly NewsTicker ticker = new NewsTicker();
   readonly NowPlayingBar nowPlaying = new NowPlayingBar();
-  readonly NotifyIcon tray = new NotifyIcon { Text = "Netbeast" };
+  readonly NotifyIcon tray = new NotifyIcon { Text = Program.AppName };
   readonly ToolTip tips = new ToolTip();
   // the hover card: details + achievements after the mouse rests on a game for a moment
   readonly System.Windows.Forms.Timer hoverWait = new System.Windows.Forms.Timer { Interval = 550 };
@@ -80,7 +80,7 @@ class MainForm : Form {
         Thread.Sleep(8000);
       }
     }) { IsBackground = true }.Start();
-    StreamerMode.Status += msg => Program.Try(() => BeginInvoke((Action)(() => { if (!Settings.StreamerMode) return; status.Text = msg; streamNote = msg.Replace("Streamer mode: ", "Last change: "); ShowStreamBadge(); })));
+    StreamerMode.Status += msg => Program.Try(() => BeginInvoke((Action)(() => { if (!Settings.StreamerMode) return; streamNote = msg.Replace("Streamer mode: ", "Last change: "); lastStreamerMsg = msg; if (friends != null) friends.SetStreamer(msg); ShowStreamBadge(); })));
     var side = BuildSidebar();
     var top = BuildTopBar();
     var content = contentPanel = new Panel { Dock = DockStyle.Fill };
@@ -106,7 +106,7 @@ class MainForm : Form {
     int gameCheckAt = 0; bool outsideGame = false;
     int fpsBusy = 0;
     fpsTimer.Tick += delegate {
-      if (badgeShown != Settings.StreamerMode) { bool wasOn = badgeShown; ShowStreamBadge(); if (wasOn && !Settings.StreamerMode) { streamNote = ""; if (!scanning) ShowGames(); } }   // streamer mode switched on or off in Settings
+      if (badgeShown != Settings.StreamerMode) { bool wasOn = badgeShown; ShowStreamBadge(); if (wasOn && !Settings.StreamerMode) { streamNote = ""; lastStreamerMsg = ""; if (friends != null) friends.SetStreamer(null); if (!scanning) ShowGames(); } }   // streamer mode switched on or off in Settings
       if (Program.Linux || sampleMode || !Visible || WindowState == FormWindowState.Minimized) return;   // the FPS display isn't showing
       if (Interlocked.Exchange(ref fpsBusy, 1) == 1) return;
       ThreadPool.QueueUserWorkItem(delegate {
@@ -244,6 +244,11 @@ class MainForm : Form {
     minimalButton = ViewButton("\u25AD", "");
     minimalButton.Click += delegate { Settings.Minimal = !Settings.Minimal; Settings.Save(); ApplyMinimal(); };
     views.Controls.Add(minimalButton);
+    // tips & cheats: tips, secrets and classic single-player cheat codes for your games
+    tipsButton = ViewButton("\uD83D\uDCA1", "Tips & cheats");
+    tipsButton.Font = new Font("Segoe UI Emoji", 11);
+    tipsButton.Click += delegate { CheatsWindow.Open(this, games, null); };
+    views.Controls.Add(tipsButton);
     viewsPanel = views;
     // the Spotify player (Windows): opens a panel on the right
     if (!Program.Linux) {
@@ -268,7 +273,7 @@ class MainForm : Form {
   }
 
   // ---------- view: grid or list, and full screen ----------
-  Button gridButton, listButton, fullButton, playerButton, voiceButton, minimalButton;
+  Button gridButton, listButton, fullButton, playerButton, voiceButton, minimalButton, tipsButton;
   bool minimalShown;
   Rectangle fullBounds;
   FormWindowState fullState;
@@ -374,6 +379,7 @@ class MainForm : Form {
     if (on && friends == null) {
       friends = new FriendsPanel(() => ShowFriends(false)) { Visible = false };
       contentPanel.Controls.Add(friends); friends.SendToBack();
+      if (Settings.StreamerMode && lastStreamerMsg != "") friends.SetStreamer(lastStreamerMsg);
     }
     if (friends != null) friends.Visible = on && !Settings.Minimal;
     monitor.FriendsOn = friends != null && friends.Visible; monitor.Invalidate();
@@ -412,6 +418,7 @@ class MainForm : Form {
 
   Button streamBadge;
   string streamNote = "";
+  string lastStreamerMsg = "";
   bool badgeShown;
   void ShowStreamBadge() {
     badgeShown = Settings.StreamerMode;
@@ -528,7 +535,7 @@ class MainForm : Form {
   // the window title, with a holiday greeting while one is on
   string TitleText() {
     var h = Themes.ActiveHoliday();
-    return "Netbeast " + Program.Version + (h != null ? "  —  " + h.Emoji + " " + h.Greeting : "");
+    return Program.AppName + " " + Program.Version + (h != null ? "  —  " + h.Emoji + " " + h.Greeting : "");
   }
 
   // re-dress when a holiday starts or ends mid-session (colours read at paint update at once; a restart isn't forced)
@@ -712,7 +719,7 @@ class MainForm : Form {
     weather.RefreshWeather();
     if (Settings.ShowNews && !Settings.Minimal) ticker.Start();
     Rescan();
-    if (JustUpdated) tray.ShowBalloonTip(4000, "Netbeast updated", "You're now on version " + Program.Version + ".", ToolTipIcon.Info);
+    if (JustUpdated) tray.ShowBalloonTip(4000, Program.AppName + " updated", "You're now on version " + Program.Version + ".", ToolTipIcon.Info);
     if (!sampleMode) new Thread(() => {
       // the upcoming games list: refresh it in the background when it's more than 6 hours old
       while (true) { Thread.Sleep(20000); Upcoming.Refresh(); Thread.Sleep(1800000); }
@@ -891,6 +898,7 @@ class MainForm : Form {
     m.Items.Add("\u2139  Game info (IGDB)", null, delegate {
       BeginInvoke((Action)(() => { if (GameInfoWindow.Open(this, g)) { SettingsWindow.NextPage = "Games"; OpenSettings(); } }));
     });
+    m.Items.Add("\uD83D\uDCA1  Tips & cheats", null, delegate { BeginInvoke((Action)(() => CheatsWindow.Open(this, games, g))); });
     if (g.Store == "Steam")
       m.Items.Add("\uD83C\uDFC6  Achievements", null, delegate { BeginInvoke((Action)(() => AchievementsWindow.Open(this, g))); });
     if (g.Copies != null)
@@ -1078,8 +1086,8 @@ class MainForm : Form {
     if (IsDisposed) return;
     var g = PlayTracker.Current;
     nowPlaying.Refresh2();
-    Text = "Netbeast " + Program.Version + (g != null ? "  \u2014  Playing " + g.Name : "");
-    var tip = g != null ? "Netbeast \u2014 playing " + g.Name : "Netbeast";
+    Text = Program.AppName + " " + Program.Version + (g != null ? "  \u2014  Playing " + g.Name : "");
+    var tip = g != null ? Program.AppName + " \u2014 playing " + g.Name : Program.AppName;
     tray.Text = tip.Length > 63 ? tip.Substring(0, 60) + "..." : tip;
     foreach (Control c in grid.Controls) { c.Invalidate(); var t = c as GameTile; if (t != null) tips.SetToolTip(t, TipFor(t.Game)); }
   }
@@ -1168,7 +1176,7 @@ class Logo : Control {
   string shown = "";
 
   public Logo() {
-    Size = new Size(186, 66); DoubleBuffered = true;
+    Size = new Size(200, 66); DoubleBuffered = true;
     clock.Tick += delegate { if (Now() != shown) Invalidate(); };
     clock.Start();
   }
@@ -1190,8 +1198,10 @@ class Logo : Control {
         using (var mid = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
           g.DrawString("N", Theme.Font(17, FontStyle.Bold), Brushes.White, new RectangleF(badge.X, badge.Y + 1, badge.Width, badge.Height), mid);
       }
-      g.DrawString("NETBEAST", Theme.Font(15, FontStyle.Bold), Brushes.White, 44, 0);
-      using (var dim = new SolidBrush(Theme.Dim)) g.DrawString("Version " + Program.Version, Theme.Font(8.5f), dim, 46, 27);
+      var tf = Theme.Font(10.5f, FontStyle.Bold);
+      g.DrawString("NETBEAST GAMING", tf, Brushes.White, 44, 0);
+      g.DrawString("LAUNCHER", tf, Brushes.White, 44, 15);
+      using (var dim = new SolidBrush(Theme.Dim)) g.DrawString("Version " + Program.Version, Theme.Font(8.5f), dim, 46, 32);
       shown = Now();
       using (var b = new SolidBrush(Color.FromArgb(205, 212, 228))) g.DrawString(shown, Theme.Font(8.5f, FontStyle.Bold), b, 1, 47);
     } catch { }

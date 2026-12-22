@@ -12,9 +12,10 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 static class Setup {
-  const string AppName = "Netbeast";
-  const string Publisher = "Netbeast";
-  const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\Netbeast";
+  const string AppName = "Netbeast Gaming Launcher";
+  const string Publisher = "Netbeast Gaming Launcher";
+  const string RunName = "Netbeast";                 // the Run-registry value name the app itself reads/writes \u2014 must match
+  const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\Netbeast Gaming Launcher";
   const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
   static string Version() {
@@ -53,8 +54,8 @@ static class Setup {
 
     // Start with Windows (the same entry Netbeast itself writes)
     using (var run = Registry.CurrentUser.CreateSubKey(RunKey)) {
-      if (startWithWindows) run.SetValue(AppName, "\"" + exe + "\" /tray");
-      else run.DeleteValue(AppName, false);
+      if (startWithWindows) run.SetValue(RunName, "\"" + exe + "\" /tray");
+      else run.DeleteValue(RunName, false);
     }
 
     // show up in Settings > Apps (Apps & features), per-user
@@ -120,24 +121,24 @@ static class Setup {
     readonly Button install;
 
     public InstallForm() {
-      Text = "Netbeast Setup"; ClientSize = new Size(500, 340); FormBorderStyle = FormBorderStyle.FixedDialog;
+      Text = AppName + " Setup"; ClientSize = new Size(500, 340); FormBorderStyle = FormBorderStyle.FixedDialog;
       StartPosition = FormStartPosition.CenterScreen; MaximizeBox = false; BackColor = Bg; ForeColor = Color.White; Font = new Font("Segoe UI", 9.75f);
       Try(() => Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath));
 
       var logo = LoadLogo();
       if (logo != null) { var pic = new PictureBox { Image = logo, SizeMode = PictureBoxSizeMode.Zoom, Location = new Point(24, 20), Size = new Size(56, 56) }; Controls.Add(pic); }
-      Controls.Add(new Label { Text = "Install Netbeast", Location = new Point(92, 24), AutoSize = true, Font = new Font("Segoe UI", 16f, FontStyle.Bold) });
+      Controls.Add(new Label { Text = "Install " + AppName, Location = new Point(92, 24), AutoSize = true, Font = new Font("Segoe UI", 16f, FontStyle.Bold) });
       Controls.Add(new Label { Text = "Version " + Version() + "  \u00B7  your game hub", Location = new Point(94, 56), AutoSize = true, ForeColor = Dim });
 
       Controls.Add(new Label { Text = "Install to", Location = new Point(24, 100), AutoSize = true, ForeColor = Dim });
       dirBox = new TextBox { Location = new Point(24, 122), Width = 360, Text = DefaultDir, BackColor = Panel, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
       var browse = Flat("Browse\u2026", 88, 26); browse.Location = new Point(388, 121);
-      browse.Click += delegate { using (var d = new FolderBrowserDialog { Description = "Choose where to install Netbeast", SelectedPath = dirBox.Text }) if (d.ShowDialog(this) == DialogResult.OK) dirBox.Text = Path.Combine(d.SelectedPath, AppName); };
+      browse.Click += delegate { using (var d = new FolderBrowserDialog { Description = "Choose where to install " + AppName, SelectedPath = dirBox.Text }) if (d.ShowDialog(this) == DialogResult.OK) dirBox.Text = Path.Combine(d.SelectedPath, AppName); };
       Controls.Add(dirBox); Controls.Add(browse);
 
       desktop = Check("Create a Desktop shortcut", 158, true);
-      startWith = Check("Start Netbeast when I sign in to Windows", 186, false);
-      launch = Check("Launch Netbeast when setup finishes", 214, true);
+      startWith = Check("Start " + AppName + " when I sign in to Windows", 186, false);
+      launch = Check("Launch " + AppName + " when setup finishes", 214, true);
       Controls.Add(desktop); Controls.Add(startWith); Controls.Add(launch);
 
       status = new Label { Location = new Point(24, 252), Size = new Size(460, 36), ForeColor = Dim };
@@ -194,13 +195,13 @@ static class Setup {
       // When run from inside the install folder, copy out to Temp and relaunch, so we can delete the folder (and ourselves)
       if (fromDir == null) {
         var selfDir = Path.GetDirectoryName(Assembly.GetEntryAssembly().Location);
-        if (!quiet && MessageBox.Show("Remove Netbeast and its shortcuts from this PC?", "Uninstall Netbeast", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        if (!quiet && MessageBox.Show("Remove " + AppName + " and its shortcuts from this PC?", "Uninstall " + AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
         var temp = Path.Combine(Path.GetTempPath(), "netbeast-uninstall-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".exe");
         try {
           File.Copy(Assembly.GetEntryAssembly().Location, temp, true);
           var a = "/uninstall /dir \"" + selfDir + "\"" + (quiet ? " /quiet" : "");
           Process.Start(new ProcessStartInfo(temp, a) { UseShellExecute = false });
-        } catch (Exception x) { if (!quiet) MessageBox.Show("Couldn't start the uninstaller: " + x.Message, "Uninstall Netbeast"); }
+        } catch (Exception x) { if (!quiet) MessageBox.Show("Couldn't start the uninstaller: " + x.Message, "Uninstall " + AppName); }
         return;
       }
       // running from Temp now: wait for the original to exit, then remove everything
@@ -210,17 +211,17 @@ static class Setup {
       var start = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
       Try(() => File.Delete(Path.Combine(start, AppName + ".lnk")));
       Try(() => File.Delete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), AppName + ".lnk")));
-      Try(() => { using (var run = Registry.CurrentUser.OpenSubKey(RunKey, true)) if (run != null) run.DeleteValue(AppName, false); });
-      Try(() => { using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run", true)) if (k != null) k.DeleteValue(AppName, false); });
+      Try(() => { using (var run = Registry.CurrentUser.OpenSubKey(RunKey, true)) if (run != null) run.DeleteValue(RunName, false); });
+      Try(() => { using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run", true)) if (k != null) k.DeleteValue(RunName, false); });
       Try(() => Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false));
 
       DeleteFolder(fromDir);
 
       bool keepData = true;
-      if (!quiet) keepData = MessageBox.Show("Also delete your Netbeast settings and saved data?\n\n" + DataDir, "Uninstall Netbeast", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes;
+      if (!quiet) keepData = MessageBox.Show("Also delete your " + AppName + " settings and saved data?\n\n" + DataDir, "Uninstall " + AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes;
       if (!keepData) DeleteFolder(DataDir);
 
-      if (!quiet) MessageBox.Show("Netbeast has been removed.", "Uninstall Netbeast", MessageBoxButtons.OK, MessageBoxIcon.Information);
+      if (!quiet) MessageBox.Show(AppName + " has been removed.", "Uninstall " + AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     static void DeleteFolder(string dir) {

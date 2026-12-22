@@ -654,12 +654,35 @@ static class YouTubeStream {
   }
 
   static string Call(string method, string path, string body) {
-    using (var w = Web.Client()) {
-      w.Headers[HttpRequestHeader.Authorization] = "Bearer " + Token();
-      if (method == "GET") return w.DownloadString(ApiBase + path);
-      w.Headers[HttpRequestHeader.ContentType] = "application/json";
-      return w.UploadString(ApiBase + path, method, body);
+    try {
+      using (var w = Web.Client()) {
+        w.Headers[HttpRequestHeader.Authorization] = "Bearer " + Token();
+        if (method == "GET") return w.DownloadString(ApiBase + path);
+        w.Headers[HttpRequestHeader.ContentType] = "application/json";
+        return w.UploadString(ApiBase + path, method, body);
+      }
+    } catch (WebException x) { throw new Exception(Explain(x)); }
+  }
+
+  // Turns YouTube's raw HTTP errors into something the person can act on
+  static string Explain(WebException x) {
+    string reason = "", msg = ""; int code = 0;
+    var r = x.Response as HttpWebResponse;
+    if (r != null) {
+      code = (int)r.StatusCode;
+      try { using (var s = new System.IO.StreamReader(r.GetResponseStream())) {
+        var root = Json.Parse(s.ReadToEnd());
+        msg = Json.At(root, "error.message") as string ?? "";
+        var errs = Json.At(root, "error.errors") as List<object>;
+        if (errs != null && errs.Count > 0) reason = Json.At(errs[0], "reason") as string ?? "";
+      } } catch { }
     }
+    if (reason == "liveStreamingNotEnabled") return "live streaming isn't enabled on your YouTube channel yet \u2014 turn it on at youtube.com \u2192 Create \u2192 Go live (it can take up to 24 hours the first time)";
+    if (reason == "insufficientPermissions" || code == 401) return "YouTube needs reconnecting in Settings \u2192 Streaming";
+    if (reason == "quotaExceeded" || reason == "rateLimitExceeded") return "YouTube's daily API limit was reached \u2014 it'll work again tomorrow";
+    if (reason == "accessNotConfigured") return "the YouTube Data API isn't enabled for this build";
+    if (code == 403) return "YouTube refused the change" + (reason != "" ? " (" + reason + ")" : " (403)");
+    return msg != "" ? msg : x.Message;
   }
 
   // YouTube's video categories: Gaming while playing, otherwise the closest match to the chosen category
