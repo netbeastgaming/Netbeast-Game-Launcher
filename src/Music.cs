@@ -29,6 +29,27 @@ static class IntroMusic {
     return v;
   }
 
+  // A heartbeat that speeds up through the build-up: starts slow and quiet, races and grows louder, and stops dead at the impact
+  static double[] HeartTimes() {
+    var list = new System.Collections.Generic.List<double>();
+    double at = 0.05;
+    while (at < Hit - 0.12) {
+      list.Add(at);
+      double p = at / Hit;
+      at += 0.64 - 0.34 * p * p;                       // about 94 bpm at first, about 190 bpm just before the impact
+    }
+    return list.ToArray();
+  }
+  static readonly double[] Heart = HeartTimes();
+
+  // One thump of the heart: a deep sine that drops in pitch, a little body above it, and a soft attack
+  static double Thump(double d, double pitch, double softness) {
+    if (d < 0 || d > 0.35) return 0;
+    double env = (1 - Math.Exp(-d * 400)) * Math.Exp(-d * (11 + softness * 6));
+    double sweep = pitch * d + pitch * 0.7 / 30 * (1 - Math.Exp(-30 * d));     // starts higher, settles on the pitch
+    return env * (Math.Sin(Tau * sweep) + 0.45 * Math.Sin(Tau * 2 * sweep) + 0.15 * Math.Sin(Tau * 3 * sweep));
+  }
+
   public static float[] Samples(double length) {
     int n = (int)(Rate * length);
     var buf = new float[n];
@@ -54,6 +75,14 @@ static class IntroMusic {
         double d = t - Intro.PlateTimes[k];
         v += 0.32 * Anvil(d, 210 + k * 9);
         if (d >= 0 && d < 0.25) v += 0.4 * Math.Exp(-d * 18) * Math.Sin(Tau * (52 * d + 70.0 / 20 * (1 - Math.Exp(-20 * d))));   // weight under it
+      }
+      // the heartbeat: "lub" then a softer "dub", louder and closer together as the impact nears
+      for (int h = 0; h < Heart.Length; h++) {
+        double d = t - Heart[h];
+        if (d < -0.01 || d > 0.6) continue;
+        double loud = 0.45 + 0.5 * Clamp(Heart[h] / Hit);
+        double gap = 0.17 - 0.05 * Clamp(Heart[h] / Hit);               // lub-dub gets tighter as it races
+        v += loud * Thump(d, 52, 0) + 0.7 * loud * Thump(d - gap, 60, 1);
       }
       // a rushing noise riser into the impact
       if (t > 1.2 && t < Hit) {
