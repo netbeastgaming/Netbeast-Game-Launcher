@@ -9,8 +9,10 @@ A dark-themed game hub that puts all your games in one place. Runs on Windows an
 | Spotify player | Steam friends |
 |---|---|
 | ![Built-in Spotify player](media/spotify-player.png) | ![Steam friends list](media/steam-friends.png) |
-| **Minimal mode** | **Settings** |
-| ![Minimal mode](media/minimal-mode.png) | ![Settings](media/settings.png) |
+| **Minimal mode** | **Settings — GOG without GOG Galaxy** |
+| ![Minimal mode](media/minimal-mode.png) | ![GOG sign-in in Settings](media/settings.png) |
+| **Settings — Crash reports** | |
+| ![Crash reports in Settings](media/settings-crash.png) | |
 
 ### The Netbeast intro
 
