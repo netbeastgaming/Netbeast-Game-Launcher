@@ -95,6 +95,7 @@ static class GogAccount {
       catch (WebException) { throw new Exception("GOG didn't accept that code. Codes only work once and expire after a few minutes, so open the sign-in page again and paste the new address."); }
     }
     Program.Try(FetchName);
+    Program.Try(StoreIcons.FetchGogBrandIconSync);      // grab GOG's real icon now, so it's ready before the library renders
   }
 
   // A valid access token, refreshing it if it has expired

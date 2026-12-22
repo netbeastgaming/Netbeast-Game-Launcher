@@ -57,6 +57,7 @@ static class Library {
     if (On("Epic")) Program.Try(() => HeroicEpic(games));
     if (On("GOG")) Program.Try(() => HeroicGog(games));
     if (On("GOG")) Program.Try(() => GogOwned(games));          // the rest of the GOG library (signed in), shown as not-installed
+    if (On("GOG")) Program.Try(() => StoreIcons.EnsureGogBrandIcon(games.Any(g => g.Store == "GOG")));   // GOG's real icon without Galaxy, when GOG is in use
     if (On("Amazon")) Program.Try(() => HeroicAmazon(games));
     if (On("Emulators")) Program.Try(() => Roms.Scan(games));
     Program.Try(() => Added(games));

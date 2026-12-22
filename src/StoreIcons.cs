@@ -23,6 +23,7 @@ static class StoreIcons {
       if (cache.TryGetValue(store, out b)) return b;
       b = null;
       if (!Program.Linux) try { var exe = LauncherExe(store); if (exe != null) b = FromExe(exe); } catch { b = null; }
+      if (b == null && store == "GOG") try { b = GogBrand(); } catch { b = null; }      // GOG without Galaxy: its real icon, fetched from gog.com and cached
       if (b == null) b = Symbol(store);
       cache[store] = b;
       return b;
@@ -162,7 +163,39 @@ static class StoreIcons {
   // A launcher's real installed icon, or null when it isn't installed (no Netbeast-symbol fallback) — for the intro's "Powered by" row
   internal static Bitmap Real(string store) {
     if (Program.Linux) return null;
-    try { var exe = LauncherExe(store); return exe == null ? null : FromExe(exe); } catch { return null; }
+    try { var exe = LauncherExe(store); if (exe != null) return FromExe(exe); } catch { }
+    if (store == "GOG") try { return GogBrand(); } catch { }      // GOG without Galaxy still shows its real icon once fetched
+    return null;
+  }
+
+  // GOG's real icon when GOG Galaxy isn't installed: fetched from gog.com (nominative use) and cached, like Spotify's
+  internal static string GogIconFile { get { return Path.Combine(Program.DataDir, "gog-icon.png"); } }
+  static Bitmap GogBrand() {
+    var f = GogIconFile;
+    if (!File.Exists(f)) return null;
+    using (var img = Image.FromFile(f)) return Fit(new Bitmap(img));
+  }
+  // Fetches GOG's official icon once, but only when GOG is actually in use (signed in, or you own/installed GOG games) and Galaxy isn't installed
+  internal static void EnsureGogBrandIcon(bool inUse) {
+    if (Program.Linux || !inUse) return;
+    try { if (LauncherExe("GOG") != null) return; } catch { }      // Galaxy installed: real icon already available
+    if (File.Exists(GogIconFile)) return;
+    System.Threading.ThreadPool.QueueUserWorkItem(delegate { Program.Try(FetchGogBrandIconSync); });
+  }
+
+  // Fetches GOG's real icon now (used right after sign-in so the real icon is cached before the library renders)
+  internal static void FetchGogBrandIconSync() {
+    if (Program.Linux) return;
+    try { if (LauncherExe("GOG") != null) return; } catch { }
+    if (File.Exists(GogIconFile)) return;
+    byte[] data = null;
+    foreach (var url in new[] { "https://www.gog.com/favicon.ico", "https://items.gog.com/favicon.ico" }) {
+      try { data = Web.Bytes(url); if (data != null && data.Length > 64) break; } catch { data = null; }
+    }
+    if (data == null || data.Length <= 64) return;
+    using (var ms = new MemoryStream(data)) using (var img = Image.FromStream(ms))
+    using (var fit = Fit(new Bitmap(img))) fit.Save(GogIconFile, System.Drawing.Imaging.ImageFormat.Png);
+    lock (cache) cache.Remove("GOG");      // so the store tile reloads with the real icon
   }
 
   // ---------- Netbeast's own symbols ----------
