@@ -308,6 +308,14 @@ class SettingsWindow : Form {
     startup.Height = Math.Max(startup.Height, 284);
     Page("General", startup);
 
+    // Sounds
+    var sounds = Section("\uD83D\uDD0A  Sounds", 100);
+    var sfx = Check("Play sound effects when choosing things in menus", Settings.MenuSounds, 44);
+    sfx.CheckedChanged += delegate { Settings.MenuSounds = sfx.Checked; Settings.Save(); };
+    sounds.Controls.Add(sfx);
+    sounds.Controls.Add(Note("Short clicks and ticks for buttons, menus and the controller. Untick to mute them.", 38, 70, 430));
+    Page("General", sounds);
+
     // Spotify player (Windows)
     if (!Program.Linux) {
       var sp = Section("\u266B  Spotify player", 108);
@@ -463,6 +471,7 @@ class SettingsWindow : Form {
     content.Controls.Add(noMatch);
     Controls.Add(content); Controls.Add(bottom); Controls.Add(BuildNav());
     ShowPage(pages.ContainsKey(lastPage) ? lastPage : "General");
+    Sfx.Hook(this);
   }
 
   // ---------- pages: a list of categories on the left, one page of sections on the right ----------

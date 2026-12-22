@@ -57,7 +57,9 @@ class MainForm : Form {
     Native.BlackTitleBar(this);
 
     GameTile.ListMode = Settings.ListView;
-    monitor.SettingsClicked += () => OpenSettings();
+    monitor.SettingsClicked += () => { Sfx.Select(); OpenSettings(); };
+    monitor.SettingsHover += over => { if (over) Sfx.Hover(); };
+    grid.ControlAdded += (o, e) => { var tile = e.Control; tile.MouseEnter += delegate { Sfx.Hover(); }; };
     monitor.CpuTempClicked += () => { status.Text = "Starting the CPU temperature helper\u2026"; StartHelperNow(); };
     // Streamer mode: notice games started outside Netbeast too, and show Just Chatting while nothing is running
     if (!sampleMode) new Thread(() => {
@@ -443,6 +445,7 @@ class MainForm : Form {
   protected override void OnShown(EventArgs e) {
     base.OnShown(e);
     IntroAudio.Finish();          // the intro music ends as the main window opens
+    Sfx.Hook(this);               // menu sounds for the buttons (game tiles get theirs as they're added)
     if (Settings.PlayerOpen) ShowPlayer(true);
     ShowMini();
     ApplyVoice(false);
@@ -786,6 +789,7 @@ class MainForm : Form {
 
   void Play(Game g) {
     hoverWait.Stop(); HoverCard.HideNow();
+    Sfx.Launch();
     using (var a = new LaunchAnimation(g)) a.ShowDialog(this);
     if (EpicLaunch.CanTry(g)) { PlayEpic(g); return; }
     if (PlayDirect(g)) return;
@@ -850,6 +854,9 @@ class MainForm : Form {
 
     var active = Form.ActiveForm;
     if (active == null) return;                       // another app (or a game) is in front: leave it alone
+    if ((pressed & Pad.Directions) != 0) Sfx.Hover();
+    if ((pressed & (Pad.A | Pad.X | Pad.Start | Pad.LB | Pad.RB)) != 0) Sfx.Select();
+    if ((pressed & Pad.B) != 0) Sfx.Back();
 
     if (padMenu != null && padMenu.Visible) {          // a game's options menu is open
       if ((pressed & Pad.Up) != 0) SendKeys.SendWait("{UP}");
