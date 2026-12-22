@@ -302,12 +302,19 @@ static class Theme {
     }
   }
 
+  // A lighter shade of a colour, for hover highlights (so an active, coloured button brightens instead of turning grey)
+  public static Color Hover(Color c) {
+    return Color.FromArgb(c.A, c.R + (255 - c.R) * 18 / 100, c.G + (255 - c.G) * 18 / 100, c.B + (255 - c.B) * 18 / 100);
+  }
+
   // A flat button that matches the dark theme
   public static Button FlatButton(string text, int width, int height) {
     var b = new Button { Text = text, Width = width, Height = height, FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand,
       BackColor = Panel, ForeColor = Color.White, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(12, 0, 0, 0), Font = Font(10) };
     b.FlatAppearance.BorderSize = 0;
-    b.FlatAppearance.MouseOverBackColor = PanelHi;
+    // hover brightens the button's current colour rather than forcing grey, so active (coloured) icons keep their colour on hover
+    b.FlatAppearance.MouseOverBackColor = Hover(b.BackColor);
+    b.MouseEnter += delegate { b.FlatAppearance.MouseOverBackColor = Hover(b.BackColor); b.Invalidate(); };
     b.FlatAppearance.MouseDownBackColor = Accent;
     return b;
   }
