@@ -127,20 +127,32 @@ class MainForm : Form {
     // scroll up and down only
     flow.AutoScroll = false; flow.HorizontalScroll.Maximum = 0; flow.HorizontalScroll.Visible = false; flow.HorizontalScroll.Enabled = false; flow.AutoScroll = true;
     flow.Controls.Add(new Logo { Margin = new Padding(0, 0, 0, 14) });
+    // stores as icon tiles (each launcher's own icon); the name and game count show when you hover over one
+    var storeGrid = new FlowLayoutPanel { Width = 192, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Margin = new Padding(0, 0, 0, 2) };
     foreach (var s in stores) {
       var name = s;
-      var b = Theme.FlatButton(s == "All" ? "All games" : s == "Favorites" ? "\u2665  Favorites" : s == "Xbox" ? "Xbox / MS Store" : s, 186, 34);
-      b.Margin = new Padding(0, 0, 0, 3);
+      var b = Theme.FlatButton("", 40, 40);
+      b.Padding = Padding.Empty; b.Margin = new Padding(0, 0, 8, 8); b.AccessibleName = StoreLabel(s);
       b.Click += delegate { filter = name; ShowGames(); };
       b.Paint += (o, e) => {
-        int n; if (!counts.TryGetValue(name, out n)) return;
-        using (var brush = new SolidBrush(filter == name ? Color.White : Theme.Dim))
-        using (var right = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center })
-          e.Graphics.DrawString(n.ToString(), Theme.Font(9, FontStyle.Bold), brush, new RectangleF(0, 0, b.Width - 14, b.Height), right);
+        var g = e.Graphics; g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        var icon = StoreIcons.For(name);
+        g.DrawImage(icon, (b.Width - StoreIcons.Size) / 2, (b.Height - StoreIcons.Size) / 2, StoreIcons.Size, StoreIcons.Size);
+        int n; if (!counts.TryGetValue(name, out n) || n <= 0) return;
+        var text = n > 999 ? "999+" : n.ToString();
+        { var f = Theme.Font(6.5f, FontStyle.Bold);      // shared font: not disposed
+          var size = g.MeasureString(text, f);
+          var pill = new RectangleF(b.Width - size.Width - 5, 1, size.Width + 4, 12);
+          using (var path = Theme.Round(pill, 6)) using (var back = new SolidBrush(filter == name ? Color.FromArgb(40, 20, 90) : Color.FromArgb(230, 14, 15, 22))) g.FillPath(back, path);
+          using (var mid = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+            g.DrawString(text, f, Brushes.White, new RectangleF(pill.X, pill.Y + 0.5f, pill.Width, pill.Height), mid);
+        }
       };
-      tabs[s] = b; flow.Controls.Add(b);
+      tips.SetToolTip(b, StoreLabel(s));
+      tabs[s] = b; storeGrid.Controls.Add(b);
     }
-    var add = Theme.FlatButton("+  Add a game", 186, 32); add.Margin = new Padding(0, 12, 0, 3); add.Click += delegate { AddGame(); };
+    flow.Controls.Add(storeGrid);
+    var add = Theme.FlatButton("+  Add a game", 186, 32); add.Margin = new Padding(0, 6, 0, 3); add.Click += delegate { AddGame(); };
     var rescan = Theme.FlatButton("\u21BB  Rescan library", 186, 32); rescan.Margin = new Padding(0, 0, 0, 3); rescan.Click += delegate { Rescan(); };
     var settings = Theme.FlatButton("\u2699  Settings", 186, 32); settings.Click += delegate { OpenSettings(); }; settings.Margin = new Padding(0, 0, 0, 3);
     var drives = Theme.FlatButton("\uD83D\uDCBE  Drives & duplicates", 186, 32); drives.UseMnemonic = false; drives.Click += delegate { OpenStorage(); };
@@ -160,6 +172,8 @@ class MainForm : Form {
     side.Controls.Add(flow); side.Controls.Add(weatherHolder);
     return side;
   }
+
+  static string StoreLabel(string s) { return s == "All" ? "All games" : s == "Favorites" ? "Favorites" : s == "Xbox" ? "Xbox / Microsoft Store" : s == "Added" ? "Games you added" : s; }
 
   Control BuildTopBar() {
     var top = new Panel { Dock = DockStyle.Top, Height = 74, Padding = new Padding(22, 18, 22, 14) };
@@ -583,6 +597,8 @@ class MainForm : Form {
     foreach (var kv in tabs) {
       kv.Value.Visible = kv.Key == "All" || (!Settings.Hidden.Contains(kv.Key) && counts[kv.Key] > 0);
       kv.Value.BackColor = kv.Key == filter ? Theme.Accent : Theme.Panel; kv.Value.Invalidate();
+      int n; counts.TryGetValue(kv.Key, out n);
+      tips.SetToolTip(kv.Value, StoreLabel(kv.Key) + "  \u2014  " + n + (n == 1 ? " game" : " games"));
     }
 
     var shown = Sorted(games.Where(g => !Settings.Hidden.Contains(g.Store) && (filter == "All" || g.Store == filter || (filter == "Favorites" && Settings.Favorites.Contains(g.Key))) && (driveFilter == null || g.Drive == driveFilter) &&

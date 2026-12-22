@@ -1,0 +1,121 @@
+// Netbeast - icons for the store tiles on the left: each launcher's own icon, taken from the copy installed on this PC
+// (as File Explorer shows it). Stores with no launcher program to take one from get a simple Netbeast symbol instead.
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using Microsoft.Win32;
+
+static class StoreIcons {
+  static readonly Dictionary<string, Bitmap> cache = new Dictionary<string, Bitmap>();
+  public const int Size = 26;
+
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+  static extern uint PrivateExtractIcons(string file, int index, int cx, int cy, IntPtr[] icons, uint[] ids, uint count, uint flags);
+  [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr icon);
+
+  public static Bitmap For(string store) {
+    lock (cache) {
+      Bitmap b;
+      if (cache.TryGetValue(store, out b)) return b;
+      b = null;
+      if (!Program.Linux) try { var exe = LauncherExe(store); if (exe != null) b = FromExe(exe); } catch { b = null; }
+      if (b == null) b = Symbol(store);
+      cache[store] = b;
+      return b;
+    }
+  }
+
+  // ---------- where each launcher is installed ----------
+  static string Pf86 { get { return Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86); } }
+  static string Pf { get { var p = Environment.GetEnvironmentVariable("ProgramW6432"); return string.IsNullOrEmpty(p) ? Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) : p; } }
+  static string Local { get { return Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData); } }
+
+  static string Reg(string key, string value) {
+    foreach (var hive in new[] { Registry.LocalMachine, Registry.CurrentUser })
+      foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+        try {
+          using (var root = RegistryKey.OpenBaseKey(hive == Registry.LocalMachine ? RegistryHive.LocalMachine : RegistryHive.CurrentUser, view))
+          using (var k = root.OpenSubKey(key)) {
+            var v = k == null ? null : k.GetValue(value) as string;
+            if (!string.IsNullOrEmpty(v)) return v;
+          }
+        } catch { }
+    return null;
+  }
+  static string In(string folder, params string[] names) {
+    if (string.IsNullOrEmpty(folder)) return null;
+    foreach (var n in names) { var p = Path.Combine(folder.Trim('"'), n); if (File.Exists(p)) return p; }
+    return null;
+  }
+  static string First(params string[] paths) { return paths.FirstOrDefault(p => !string.IsNullOrEmpty(p) && File.Exists(p.Trim('"'))); }
+
+  internal static string LauncherExe(string store) {
+    switch (store) {
+      case "Steam": return First(Library.SteamRoot == null ? null : Path.Combine(Library.SteamRoot, "steam.exe"), Reg(@"Software\Valve\Steam", "SteamExe"), Path.Combine(Pf86, "Steam", "steam.exe"));
+      case "Epic": return First(Path.Combine(Pf86, "Epic Games", "Launcher", "Portal", "Binaries", "Win64", "EpicGamesLauncher.exe"),
+        Path.Combine(Pf86, "Epic Games", "Launcher", "Portal", "Binaries", "Win32", "EpicGamesLauncher.exe"), Path.Combine(Pf, "Epic Games", "Launcher", "Portal", "Binaries", "Win64", "EpicGamesLauncher.exe"));
+      case "GOG": return First(In(Reg(@"SOFTWARE\GOG.com\GalaxyClient\paths", "client"), "GalaxyClient.exe"), Path.Combine(Pf86, "GOG Galaxy", "GalaxyClient.exe"));
+      case "Ubisoft": return First(In(Reg(@"SOFTWARE\Ubisoft\Launcher", "InstallDir"), "UbisoftConnect.exe", "upc.exe"), Path.Combine(Pf86, "Ubisoft", "Ubisoft Game Launcher", "UbisoftConnect.exe"), Path.Combine(Pf86, "Ubisoft", "Ubisoft Game Launcher", "upc.exe"));
+      case "EA": return First(Reg(@"SOFTWARE\Electronic Arts\EA Desktop", "DesktopAppPath"), Path.Combine(Pf, "Electronic Arts", "EA Desktop", "EA Desktop", "EADesktop.exe"));
+      case "Battle.net": return First(Path.Combine(Pf86, "Battle.net", "Battle.net Launcher.exe"), Path.Combine(Pf86, "Battle.net", "Battle.net.exe"), Path.Combine(Pf, "Battle.net", "Battle.net Launcher.exe"));
+      case "Rockstar": return First(In(Reg(@"SOFTWARE\Rockstar Games\Launcher", "InstallFolder"), "Launcher.exe", "LauncherPatcher.exe"), Path.Combine(Pf, "Rockstar Games", "Launcher", "Launcher.exe"));
+      case "Amazon": return First(Path.Combine(Local, "Amazon Games", "App", "Amazon Games.exe"));
+      default: return null;     // Xbox (a Store app), Emulators, Added, All, Favorites: Netbeast symbols
+    }
+  }
+
+  // The launcher's own icon at 32 px (scaled to the tile)
+  static Bitmap FromExe(string exe) {
+    var handles = new IntPtr[1]; var ids = new uint[1];
+    if (PrivateExtractIcons(exe.Trim('"'), 0, 32, 32, handles, ids, 1, 0) == 0 || handles[0] == IntPtr.Zero) {
+      using (var ic = Icon.ExtractAssociatedIcon(exe.Trim('"'))) return ic == null ? null : Fit(ic.ToBitmap());
+    }
+    try { using (var ic = Icon.FromHandle(handles[0])) return Fit(ic.ToBitmap()); }
+    finally { DestroyIcon(handles[0]); }
+  }
+  static Bitmap Fit(Bitmap src) {
+    using (src) {
+      var b = new Bitmap(Size, Size);
+      using (var g = Graphics.FromImage(b)) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.SmoothingMode = SmoothingMode.AntiAlias; g.DrawImage(src, 0, 0, Size, Size); }
+      return b;
+    }
+  }
+
+  // ---------- Netbeast's own symbols ----------
+  internal static Bitmap Symbol(string store) {
+    var b = new Bitmap(Size, Size);
+    using (var g = Graphics.FromImage(b)) {
+      g.SmoothingMode = SmoothingMode.AntiAlias;
+      var box = new RectangleF(1, 1, Size - 2, Size - 2);
+      Color c = store == "All" ? Theme.Accent : store == "Favorites" ? Color.FromArgb(225, 60, 95) : store == "Added" ? Color.FromArgb(90, 96, 120) : Theme.StoreColor(store);
+      using (var p = Theme.Round(box, 7)) using (var br = new SolidBrush(c)) g.FillPath(br, p);
+      float m = Size / 2f;
+      if (store == "All") {
+        using (var w = new SolidBrush(Color.White)) foreach (var o in new[] { new PointF(7, 7), new PointF(14, 7), new PointF(7, 14), new PointF(14, 14) }) g.FillRectangle(w, o.X, o.Y, 5, 5);
+      } else if (store == "Favorites") {
+        using (var path = new GraphicsPath()) {
+          path.AddBezier(m, 20, 4, 13, 7, 4, m, 9);
+          path.AddBezier(m, 9, 19, 4, 22, 13, m, 20);
+          g.FillPath(Brushes.White, path);
+        }
+      } else if (store == "Added") {
+        using (var pen = new Pen(Color.White, 3) { StartCap = LineCap.Round, EndCap = LineCap.Round }) { g.DrawLine(pen, m, 7, m, 19); g.DrawLine(pen, 7, m, 19, m); }
+      } else if (store == "Emulators") {   // a simple game pad
+        using (var w = new SolidBrush(Color.White)) {
+          using (var pad = Theme.Round(new RectangleF(4, 8, 18, 11), 5)) g.FillPath(w, pad);
+          using (var dark = new SolidBrush(c)) { g.FillRectangle(dark, 7, 12.5f, 5, 2); g.FillRectangle(dark, 8.5f, 11, 2, 5); g.FillEllipse(dark, 15, 11, 2.5f, 2.5f); g.FillEllipse(dark, 17.5f, 13.5f, 2.5f, 2.5f); }
+        }
+      } else {                              // initials of the store's name
+        var text = store == "Battle.net" ? "B" : store == "Xbox" ? "X" : store == "Ubisoft" ? "U" : store == "Rockstar" ? "R" : store == "Amazon" ? "a" : store.Length <= 3 ? store : store.Substring(0, 1);
+        var f = Theme.Font(text.Length >= 3 ? 7f : text.Length == 2 ? 8.5f : 11f, FontStyle.Bold);   // shared font: not disposed
+        using (var mid = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+          g.DrawString(text, f, Brushes.White, new RectangleF(0, 1, Size, Size), mid);
+      }
+    }
+    return b;
+  }
+}
