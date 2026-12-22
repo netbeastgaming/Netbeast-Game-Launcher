@@ -507,9 +507,9 @@ class SettingsWindow : Form {
 
     // About
     var about = Section("\u2139  About", 86);
-    about.Controls.Add(Note("Netbeast " + Program.Version + (Program.Linux ? " \u00B7 Linux" : " \u00B7 Windows"), 16, 44));
-    var link = new LinkLabel { Text = "github.com/netbeastgaming/netbeast", AutoSize = true, Location = new Point(16, 62), LinkColor = Theme.Cyan, ActiveLinkColor = Color.White };
-    link.LinkClicked += delegate { Program.Try(() => Program.Open("https://github.com/netbeastgaming/netbeast")); };
+    about.Controls.Add(Note(Program.AppName + " " + Program.Version + (Program.Linux ? " \u00B7 Linux" : " \u00B7 Windows"), 16, 44));
+    var link = new LinkLabel { Text = "github.com/netbeastgaming/Netbeast-Game-Launcher", AutoSize = true, Location = new Point(16, 62), LinkColor = Theme.Cyan, ActiveLinkColor = Color.White };
+    link.LinkClicked += delegate { Program.Try(() => Program.Open("https://github.com/netbeastgaming/Netbeast-Game-Launcher")); };
     about.Controls.Add(link);
     Page("About", about);
 

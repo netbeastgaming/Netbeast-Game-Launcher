@@ -12,18 +12,32 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("Netbeast")]
-[assembly: AssemblyProduct("Netbeast")]
+[assembly: AssemblyTitle("Netbeast Gaming Launcher")]
+[assembly: AssemblyProduct("Netbeast Gaming Launcher")]
 [assembly: AssemblyVersion("1.2.0.0")]
 [assembly: AssemblyFileVersion("1.2.0.0")]
 
 static class Program {
-  public const string Version = "1.4";
+  public const string Version = "1.5";
+  public const string AppName = "Netbeast Gaming Launcher";   // display name; the data folder, exe name etc. keep the short identity where needed
   public static readonly bool Linux = Environment.OSVersion.Platform == PlatformID.Unix || Environment.OSVersion.Platform == PlatformID.MacOSX;
   public static readonly bool OnMono = Type.GetType("Mono.Runtime") != null;
   // Hands work from background threads back to the window thread
   public static SynchronizationContext Ui;
-  public static readonly string DataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Netbeast");
+  public static readonly string DataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Netbeast Gaming Launcher");
+
+  // One-time move of the old "Netbeast" data folder to the new name, so settings, sign-ins and save backups carry over
+  static void MigrateData() {
+    try {
+      var old = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Netbeast");
+      if (Directory.Exists(old) && !Directory.Exists(DataDir)) CopyTree(old, DataDir);
+    } catch { }
+  }
+  static void CopyTree(string from, string to) {
+    Directory.CreateDirectory(to);
+    foreach (var f in Directory.GetFiles(from)) Try(() => File.Copy(f, Path.Combine(to, Path.GetFileName(f)), false));
+    foreach (var d in Directory.GetDirectories(from)) CopyTree(d, Path.Combine(to, Path.GetFileName(d)));
+  }
 
   [STAThread]
   static void Main(string[] args) {
@@ -40,13 +54,14 @@ static class Program {
     if (oldPid > 0) Try(() => System.Diagnostics.Process.GetProcessById(oldPid).WaitForExit(15000));
 
     bool first;
-    var wake = new EventWaitHandle(false, EventResetMode.AutoReset, "NetbeastWake", out first);
+    var wake = new EventWaitHandle(false, EventResetMode.AutoReset, "NetbeastGamingLauncherWake", out first);
     if (!first) {                         // already running: bring that window forward, and pass on what was asked for
       var ask = args.FirstOrDefault(a => a == "/settings" || a == "/upcoming" || a == "/tools" || a == "/rescan");
       if (ask != null) Try(() => { Directory.CreateDirectory(DataDir); File.WriteAllText(Path.Combine(DataDir, "command.txt"), ask); });
       wake.Set(); return;
     }
 
+    MigrateData();                        // carry over the old "Netbeast" data folder on first run after the rename
     try { Directory.CreateDirectory(DataDir); } catch { }
     Application.EnableVisualStyles();
     Application.SetCompatibleTextRenderingDefault(false);

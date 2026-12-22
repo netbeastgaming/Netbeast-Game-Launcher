@@ -181,6 +181,13 @@ static class SteamFriends {
 class FriendsPanel : Panel {
   readonly Panel list = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.Panel };
   readonly Label header = new Label { Dock = DockStyle.Top, Height = 26, ForeColor = Theme.Dim, Font = Theme.Font(9f), TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(6, 0, 0, 0) };
+  // streamer-mode status, shown here beside the friends list (instead of under the games)
+  readonly Label streamer = new Label { Dock = DockStyle.Bottom, AutoSize = false, Height = 58, ForeColor = Color.FromArgb(205, 212, 228), BackColor = Theme.PanelHi, Font = Theme.Font(8.25f), Padding = new Padding(8, 6, 8, 6), Visible = false };
+
+  public void SetStreamer(string msg) {
+    if (string.IsNullOrEmpty(msg)) { streamer.Visible = false; return; }
+    streamer.Text = msg; streamer.Visible = true;
+  }
   readonly System.Windows.Forms.Timer refresh = new System.Windows.Forms.Timer { Interval = 60000 };
   readonly ToolTip tips = new ToolTip();
   List<SteamFriend> friends = new List<SteamFriend>();
@@ -203,7 +210,7 @@ class FriendsPanel : Panel {
     add.Click += delegate { AddFriend(); };
     tips.SetToolTip(removeKey, "Remove your Steam Web API key from Netbeast");
     tips.SetToolTip(add, "Add a Steam friend");
-    Controls.Add(list); Controls.Add(header); Controls.Add(head); Controls.Add(bar);
+    Controls.Add(list); Controls.Add(header); Controls.Add(head); Controls.Add(bar); Controls.Add(streamer);
     reload.Click += delegate { Reload(); };
     removeKey.LinkClicked += delegate { SteamFriends.ClearKey(); refresh.Stop(); ShowSetup(null); };
     refresh.Tick += delegate { var f = FindForm(); if (Visible && f != null && f.Visible && f.WindowState != FormWindowState.Minimized) Reload(); };
