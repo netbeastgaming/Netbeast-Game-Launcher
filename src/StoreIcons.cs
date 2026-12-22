@@ -100,6 +100,15 @@ static class StoreIcons {
     }
   }
 
+  // The Spotify app's own icon, when Spotify is installed on this PC (null otherwise)
+  internal static Bitmap Spotify() {
+    if (Program.Linux) return null;
+    try {
+      var exe = First(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Spotify", "Spotify.exe"), Path.Combine(Local, "Spotify", "Spotify.exe")) ?? FromLink("spotify");
+      return exe == null ? null : FromExe(exe);
+    } catch { return null; }
+  }
+
   // The launcher's own icon at 32 px (scaled to the tile)
   static Bitmap FromExe(string exe) {
     var handles = new IntPtr[1]; var ids = new uint[1];

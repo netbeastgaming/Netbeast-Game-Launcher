@@ -415,7 +415,8 @@ static class Native {
 
   // Black title bar with white text (Windows 11); dark title bar on Windows 10
   // See-through windows (Settings > Appearance): every Netbeast window passes through here
-  public static void ApplyOpacity(Form f) { Program.Try(() => f.Opacity = Settings.Transparent ? Math.Max(50, Math.Min(100, Settings.OpacityLevel)) / 100.0 : 1.0); }
+  // Windows with a web page inside stay solid: in a see-through window, web pages show but don't take clicks
+  public static void ApplyOpacity(Form f) { if (f is IWebWindow) return; Program.Try(() => f.Opacity = Settings.Transparent ? Math.Max(50, Math.Min(100, Settings.OpacityLevel)) / 100.0 : 1.0); }
   public static void ApplyOpacityToAll() { foreach (Form f in Application.OpenForms) if (!(f is Intro)) ApplyOpacity(f); }
 
   public static void BlackTitleBar(Form f) {

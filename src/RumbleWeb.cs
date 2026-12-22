@@ -60,7 +60,10 @@ static class WebView2Files {
   }
 }
 
-class RumbleWebSignIn : Form {
+// marks a window with a web page inside (kept solid when Netbeast's windows are see-through)
+interface IWebWindow { }
+
+class RumbleWebSignIn : Form, IWebWindow {
   public const string SignInUrl = "https://auth.rumble.com/?theme=s&redirect_uri=https%3A%2F%2Frumble.com%2Faccount%2Fcontent&lang=en_US";
   public const string RuntimePage = "https://developer.microsoft.com/microsoft-edge/webview2/";
   readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill };
@@ -181,7 +184,7 @@ class SpotifySong : SongPlayer {
   void OnPlayer(Action a) { var h = host; if (h != null && !h.IsDisposed && h.IsHandleCreated) Program.Try(() => h.BeginInvoke(a)); }
 }
 
-class SpotifyHost : Form {
+class SpotifyHost : Form, IWebWindow {
   // One setup per thread, shared by every Spotify window on it: players opening at the same moment wait for the same one
   // (two being made at once, for the same folder, fails with "the group or resource is not in the correct state")
   [ThreadStatic] static System.Threading.Tasks.Task<CoreWebView2Environment> env;
@@ -286,17 +289,42 @@ class SpotifyHost : Form {
 // When one starts playing, the other one is paused, so two songs never play at once.
 class SpotifyView : Panel {
   static readonly List<SpotifyView> all = new List<SpotifyView>();
+  // The web page lives in its own small solid window that sits exactly over this spot and follows it. Netbeast's main
+  // window can be see-through, and a web page inside a see-through window shows but doesn't take clicks.
+  readonly PlayerWindow host = new PlayerWindow();
   WebView2 view = NewView();
   static WebView2 NewView() { return new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(18, 18, 18) }; }
   readonly Label note = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Color.Gainsboro, Visible = false, Font = Theme.Font(8.5f) };
   public event Action<string> TitleChanged;
   bool mutedForOther, starting;
+  Form owner;
+  readonly Timer follow = new Timer { Interval = 400 };
+
+  class PlayerWindow : Form, IWebWindow {
+    public PlayerWindow() { FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; BackColor = Color.FromArgb(18, 18, 18); }
+    protected override bool ShowWithoutActivation { get { return true; } }
+    protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ExStyle |= 0x80; return p; } }   // a tool window: no taskbar button, not in Alt+Tab
+  }
 
   public SpotifyView() {
     BackColor = Color.FromArgb(18, 18, 18);
-    Controls.Add(view); Controls.Add(note);
+    host.Controls.Add(view); Controls.Add(note);
     all.Add(this);
-    Disposed += delegate { all.Remove(this); };
+    Disposed += delegate { all.Remove(this); follow.Dispose(); Program.Try(host.Dispose); };
+    // keep the player window over this spot: when Netbeast moves, resizes, hides or is minimized
+    EventHandler place = delegate { Follow(); };
+    SizeChanged += place; LocationChanged += place; VisibleChanged += place;
+    follow.Tick += place;
+    Action hook = () => {
+      var f = FindForm();
+      if (f == null || f == owner || f == host) return;
+      owner = f;
+      f.Move += place; f.Resize += place; f.VisibleChanged += place; f.Shown += place;
+      follow.Start();
+      Follow();
+    };
+    ParentChanged += delegate { hook(); };
+    HandleCreated += delegate { hook(); };
     HandleCreated += async delegate {
       if (starting) return;          // once only: setting up the same player twice fails
       starting = true;
@@ -307,8 +335,8 @@ class SpotifyView : Panel {
           // "not in the correct state": Windows was still busy with the intro's player; wait a moment and try once more
           SpotifyHost.ForgetEnv();
           await System.Threading.Tasks.Task.Delay(1500);
-          Controls.Remove(view); Program.Try(view.Dispose);
-          view = NewView(); Controls.Add(view); view.BringToFront(); view.CreateControl();
+          host.Controls.Remove(view); Program.Try(view.Dispose);
+          view = NewView(); host.Controls.Add(view); view.CreateControl();
           await view.EnsureCoreWebView2Async(await SpotifyHost.Env());
         }
         view.CoreWebView2.Settings.AreDevToolsEnabled = false;
@@ -332,7 +360,20 @@ class SpotifyView : Panel {
     Uri at; if (url == null || !Uri.TryCreate(url, UriKind.Absolute, out at) || at.Scheme != "https") return;
     Program.Try(() => System.Diagnostics.Process.Start(url));
   }
-  void Show(string what) { note.Text = what; note.Visible = true; view.Visible = false; }
+  void Show(string what) { note.Text = what; note.Visible = true; Program.Try(host.Hide); follow.Stop(); }
+
+  bool Showing() {
+    if (owner == null || !owner.Visible || owner.WindowState == FormWindowState.Minimized || note.Visible || IsDisposed) return false;
+    for (Control c = this; c != null; c = c.Parent) if (!c.Visible) return false;
+    return Width > 10 && Height > 10;
+  }
+  void Follow() {
+    if (host.IsDisposed) return;
+    if (!Showing()) { if (host.Visible) host.Hide(); return; }
+    var r = RectangleToScreen(ClientRectangle);
+    if (host.Bounds != r) host.Bounds = r;
+    if (!host.Visible) { host.Show(owner); host.Bounds = r; }
+  }
 
   // the other player started: press this one's pause button (and keep it quiet if that didn't work)
   void PauseForOther() {
@@ -421,7 +462,7 @@ class SpotifyMiniPlayer : Panel {
 }
 
 // "Sign in to Spotify": Spotify's own sign-in page, so a Premium account can play the whole song
-class SpotifySignIn : Form {
+class SpotifySignIn : Form, IWebWindow {
   readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill };
   SpotifySignIn() {
     Text = "Sign in to Spotify"; ClientSize = new Size(520, 760); StartPosition = FormStartPosition.CenterParent; MinimizeBox = false; ShowInTaskbar = false;
