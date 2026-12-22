@@ -251,7 +251,11 @@ static class StreamerMode {
         var set = RumbleStream.SetCategory(g != null ? g.Name : null, IdleCategory);
         return set ?? "not live, left alone";
       });
-      if (Settings.StreamTikTok && SELiveTikTok.Found) each("TikTok", () => SELiveTikTok.Switch(g, IdleCategory, title));
+      if (Settings.StreamTikTok && SELiveTikTok.Found) each("TikTok", () => {
+        string twitchId = null;
+        if (TwitchStream.Connected) Program.Try(() => { string f; twitchId = g != null ? TwitchStream.CategoryFor(g.Name, out f) : TwitchStream.CategoryNamed(IdleCategory); });
+        return SELiveTikTok.Switch(g, IdleCategory, title, twitchId);
+      });
       if (done.Count > 0) Report(mine, "Streamer mode \u2014 " + string.Join("  \u00B7  ", done.ToArray()));
     }) { IsBackground = true }.Start();
   }
