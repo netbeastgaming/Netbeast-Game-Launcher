@@ -170,7 +170,9 @@ class MainForm : Form {
     upcoming.Click += delegate { UpcomingWindow.Open(this); };
     var tools = Theme.FlatButton("\uD83D\uDCBE  Saves & shader cache", 186, 32); tools.Margin = new Padding(0, 0, 0, 3); tools.UseMnemonic = false;
     tools.Click += delegate { ToolsWindow.Open(this, games.Where(g => !Settings.Hidden.Contains(g.Store)).ToList()); };
-    flow.Controls.Add(add); flow.Controls.Add(rescan); flow.Controls.Add(upcoming); flow.Controls.Add(drives); flow.Controls.Add(tools);    // Settings is on the bar at the bottom, beside CPU TEMP
+    var friendsButton = Theme.FlatButton("\uD83D\uDC65  Steam friends", 186, 32); friendsButton.Margin = new Padding(0, 0, 0, 3);
+    friendsButton.Click += delegate { FriendsWindow.Open(this); };
+    flow.Controls.Add(add); flow.Controls.Add(rescan); flow.Controls.Add(upcoming); flow.Controls.Add(friendsButton); flow.Controls.Add(drives); flow.Controls.Add(tools);    // Settings is on the bar at the bottom, beside CPU TEMP
     weather.Dock = DockStyle.Bottom;
     tips.SetToolTip(weather, "Click to open settings");
     string monitorTip = Program.Linux ? "" : "For your CPU\u2019s own temperature, turn on CPU temperature in Settings. While a game is open, its FPS shows here too.";
