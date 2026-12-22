@@ -303,8 +303,12 @@ class MonitorBar : Control {
     // Settings, beside CPU TEMP
     var cpuShown = snap.CpuTemp < 0 ? (Program.Linux ? "--" : offerStart ? "click to start" : "N/A") : snap.CpuTemp + " \u00B0C";
     float afterTemp = x + 146 + 70 + g.MeasureString(cpuShown, Theme.Font(10.5f, FontStyle.Bold)).Width + 14;
-    settingsArea = new RectangleF(roomy ? afterTemp : Width - 24 - 32 - 38, 4, 32, 30);
+    int btnCount = Program.Linux ? 2 : 3;                  // Settings, Steam friends, and (Windows) Close game launchers
+    float groupW = btnCount * 32 + (btnCount - 1) * 6;
+    float gx = roomy ? afterTemp : Width - 24 - groupW;
+    settingsArea = new RectangleF(gx, 4, 32, 30);
     friendsArea = new RectangleF(settingsArea.Right + 6, 4, 32, 30);
+    closeArea = Program.Linux ? RectangleF.Empty : new RectangleF(friendsArea.Right + 6, 4, 32, 30);
     using (var p = Theme.Round(friendsArea, 6)) using (var b = new SolidBrush(overFriends || FriendsOn ? Theme.Accent : Theme.PanelHi)) g.FillPath(b, p);
     using (var icon = new Font("Segoe UI Symbol", 12f))
     using (var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
@@ -313,7 +317,14 @@ class MonitorBar : Control {
     using (var gear = new Font("Segoe UI Symbol", 13f))
     using (var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
       g.DrawString("\u2699", gear, Brushes.White, new RectangleF(settingsArea.X, settingsArea.Y + 1, settingsArea.Width, settingsArea.Height), fmt);
-    x = Math.Max(x, friendsArea.Right + 16 - 290);       // what follows (the playing game) starts after the button
+    // Close game launchers — a compact power icon beside the Steam friends button (Windows only); hover shows its name
+    if (!Program.Linux) {
+      using (var p = Theme.Round(closeArea, 6)) using (var b = new SolidBrush(overClose ? Theme.Accent : Theme.PanelHi)) g.FillPath(b, p);
+      using (var icon = new Font("Segoe UI Symbol", 12.5f))
+      using (var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+        g.DrawString("\u23FB", icon, Brushes.White, new RectangleF(closeArea.X, closeArea.Y, closeArea.Width, closeArea.Height), fmt);
+    }
+    x = Math.Max(x, (Program.Linux ? friendsArea.Right : closeArea.Right) + 16 - 290);       // what follows (the playing game) starts after the buttons
     // the running game's FPS, at the right end (only while a game is open)
     if (snap.Fps >= 0 && snap.FpsGame != null) {
       var col = snap.Fps >= 60 ? Color.FromArgb(70, 230, 140) : snap.Fps >= 30 ? Theme.Gold : Color.FromArgb(255, 100, 100);
@@ -332,19 +343,9 @@ class MonitorBar : Control {
       using (var b = new SolidBrush(Theme.Dim))
         g.DrawString("FPS: turn on CPU temp in Settings", Theme.Font(8.5f), b, new RectangleF(x + 290, 12, Math.Max(0, Width - 24 - (x + 290)), 18), fmt);
     }
-    // "Close game launchers" — a compact icon button on the bottom row (Windows only); hover shows its name
+    // the bottom row: PC specs on the left, the status line filling to the right edge (Close-launchers now sits up top by the friends button)
     float specsRight = Width - 48;
-    if (!Program.Linux) {
-      closeArea = new RectangleF(Width - 24 - 32, 32, 32, 28);
-      using (var p = Theme.Round(closeArea, 6)) using (var b = new SolidBrush(overClose ? Theme.Accent : Theme.PanelHi)) g.FillPath(b, p);
-      using (var icon = new Font("Segoe UI Symbol", 12.5f))
-      using (var b = new SolidBrush(Color.White))
-      using (var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-        g.DrawString("\u23FB", icon, b, new RectangleF(closeArea.X, closeArea.Y, closeArea.Width, closeArea.Height), fmt);
-      specsRight = closeArea.X - 24;
-    } else closeArea = RectangleF.Empty;
-    // the status line, drawn just to the left of the Close-launchers icon
-    float rowRight = (!Program.Linux ? closeArea.X : (float)Width - 24) - 14;
+    float rowRight = (float)Width - 24;
     if (statusLine != "") {
       var sfont = Theme.Font(9);
       float maxW = Math.Max(0, (rowRight - 24) * 0.66f);

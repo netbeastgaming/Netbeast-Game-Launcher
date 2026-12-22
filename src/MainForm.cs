@@ -36,8 +36,9 @@ class MainForm : Form {
   readonly GameGrid grid = new GameGrid();
   readonly TextBox search = new TextBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, Font = Theme.Font(12) };
   readonly Label status = new Label { Dock = DockStyle.Bottom, Height = 30, ForeColor = Theme.Dim, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(22, 0, 0, 0) };
-  string statusBase = "";                 // the resting summary ("N games · …") the status line returns to
-  DateTime statusStamp;                   // when the status text last changed, so transient messages can time out
+  // the summary bar under the games: the persistent "N games · …" line; the status line (bottom bar) is only for one-off task messages
+  readonly Label summaryBar = new Label { Dock = DockStyle.Bottom, Height = 30, ForeColor = Theme.Dim, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(22, 0, 0, 0) };
+  DateTime statusStamp;                   // when the status text last changed, so a finished task's message can time out
   readonly System.Windows.Forms.Timer statusRevert = new System.Windows.Forms.Timer { Interval = 1000 };
   readonly Label empty = new Label { Dock = DockStyle.Fill, ForeColor = Theme.Dim, TextAlign = ContentAlignment.MiddleCenter, Font = Theme.Font(12), Visible = false };
   readonly MonitorBar monitor = new MonitorBar();
@@ -83,19 +84,19 @@ class MainForm : Form {
         Thread.Sleep(8000);
       }
     }) { IsBackground = true }.Start();
-    StreamerMode.Status += msg => Program.Try(() => BeginInvoke((Action)(() => { if (!Settings.StreamerMode) return; streamNote = msg.Replace("Streamer mode: ", "Last change: "); lastStreamerMsg = msg; if (friends != null) friends.SetStreamer(msg); ShowStreamBadge(); })));
+    StreamerMode.Status += msg => Program.Try(() => BeginInvoke((Action)(() => { if (!Settings.StreamerMode) return; streamNote = msg.Replace("Streamer mode: ", "Last change: "); lastStreamerMsg = msg; status.Text = msg; if (friends != null) friends.SetStreamer(msg); ShowStreamBadge(); })));
     // the status line is shown in the bottom bar (left of the Close-launchers icon); this label is just its off-screen text holder
     status.TextChanged += delegate { statusStamp = DateTime.UtcNow; monitor.SetStatus(status.Text); };
     statusRevert.Tick += delegate {
-      if (statusBase == "" || scanning || Voice.Listening) return;
-      if (status.Text != statusBase && (DateTime.UtcNow - statusStamp).TotalSeconds >= 6) status.Text = statusBase;
+      if (scanning || Voice.Listening) return;
+      if (status.Text != "" && (DateTime.UtcNow - statusStamp).TotalSeconds >= 5) status.Text = "";   // once a task is done, clear the status line to blank
     };
     statusRevert.Start();
     Disposed += delegate { statusRevert.Dispose(); };
     var side = BuildSidebar();
     var top = BuildTopBar();
     var content = contentPanel = new Panel { Dock = DockStyle.Fill };
-    content.Controls.Add(grid); content.Controls.Add(empty); content.Controls.Add(nowPlaying);   // status now lives in the bottom monitor bar, not under the games
+    content.Controls.Add(grid); content.Controls.Add(empty); content.Controls.Add(summaryBar); content.Controls.Add(nowPlaying);   // summaryBar under the games; the status line is in the bottom monitor bar
     // docked controls are laid out from the last added to the first
     Controls.Add(content); Controls.Add(top); Controls.Add(side); Controls.Add(ticker); Controls.Add(monitor);
     ticker.Visible = Settings.ShowNews;
@@ -144,7 +145,7 @@ class MainForm : Form {
     var holidayTimer = new System.Windows.Forms.Timer { Interval = 60 * 60 * 1000 };
     holidayTimer.Tick += delegate { CheckHoliday(); };
     holidayTimer.Start();
-    status.Click += delegate { if (driveFilter != null) { driveFilter = null; ShowGames(); } };
+    summaryBar.Click += delegate { if (driveFilter != null) { driveFilter = null; ShowGames(); } };
   }
 
   // ---------- layout ----------
@@ -190,7 +191,9 @@ class MainForm : Form {
     tools.Click += delegate { ToolsWindow.Open(this, games.Where(g => !Settings.Hidden.Contains(g.Store)).ToList()); };
     var cheats = Theme.FlatButton("\uD83D\uDCA1  Tips & cheats", 186, 30); cheats.Margin = new Padding(0, 0, 0, 2); cheats.UseMnemonic = false;
     cheats.Click += delegate { CheatsWindow.Open(this, games, null); };
-    flow.Controls.Add(add); flow.Controls.Add(rescan); flow.Controls.Add(upcoming); flow.Controls.Add(drives); flow.Controls.Add(tools); flow.Controls.Add(cheats);    // Settings is on the bar at the bottom, beside CPU TEMP
+    // legend for the star badge on game tiles (shown here now that the status line clears when idle)
+    var starNote = new Label { Text = "\u2605  = likely runs without its launcher", Width = 190, Height = 30, Margin = new Padding(4, 2, 0, 2), ForeColor = Theme.Dim, Font = Theme.Font(8.25f), TextAlign = ContentAlignment.MiddleLeft };
+    flow.Controls.Add(add); flow.Controls.Add(rescan); flow.Controls.Add(upcoming); flow.Controls.Add(drives); flow.Controls.Add(tools); flow.Controls.Add(cheats); flow.Controls.Add(starNote);    // Settings is on the bar at the bottom, beside CPU TEMP
     weather.Dock = DockStyle.Bottom;
     tips.SetToolTip(weather, "Click to open settings");
     string monitorTip = Program.Linux ? "" : "For your CPU\u2019s own temperature, turn on CPU temperature in Settings. While a game is open, its FPS shows here too.";
@@ -797,7 +800,7 @@ class MainForm : Form {
     if ((scanning && !force) || sampleMode) return;
     scanning = true;
     int round = ++scanRound;
-    status.Text = "Scanning your library...";
+    summaryBar.Text = "Scanning your library...";
     ShowGames();
     ThreadPool.QueueUserWorkItem(delegate {
       List<Game> list;
@@ -849,11 +852,10 @@ class MainForm : Form {
     empty.Visible = shown.Count == 0;
     grid.Visible = !empty.Visible;
     empty.Text = scanning ? "Scanning your library..." : games.Count == 0 ? "No games found yet.\nUse \u201C+ Add a game\u201D to add one." : "No games match.";
-    status.Cursor = driveFilter != null ? Cursors.Hand : Cursors.Default;
-    if (!scanning && padUsed) status.Text = PadHint;
+    summaryBar.Cursor = driveFilter != null ? Cursors.Hand : Cursors.Default;
+    if (!scanning && padUsed) summaryBar.Text = PadHint;
     else if (!scanning)
-      status.Text = (driveFilter != null ? "Showing games on " + Storage.Short(driveFilter) + " \u2014 click here to show all drives   \u00B7   " : "") + games.Count + " games   \u00B7   " + (Library.EpicNote != "" ? Library.EpicNote + "   \u00B7   " : "") + "\u2605 = likely runs without its launcher   \u00B7   right-click a game for more";
-    if (!scanning) statusBase = status.Text;     // the resting summary a transient message reverts to
+      summaryBar.Text = (driveFilter != null ? "Showing games on " + Storage.Short(driveFilter) + " \u2014 click here to show all drives   \u00B7   " : "") + games.Count + " games   \u00B7   " + (Library.EpicNote != "" ? Library.EpicNote + "   \u00B7   " : "") + "right-click a game for more";
   }
 
   ContextMenuStrip TileMenu(Game g) {
@@ -1027,7 +1029,7 @@ class MainForm : Form {
       padUsed = true;
       if (search.Focused) ActiveControl = null;       // the search box has the keyboard when Netbeast opens
       if (selected < 0 && grid.Controls.Count > 0) Select(0);
-      if (!scanning) status.Text = PadHint;
+      if (!scanning) summaryBar.Text = PadHint;
     }
     if (searchByPad) {                                 // typing a search after pressing Y
       if (!search.Focused) searchByPad = false;
