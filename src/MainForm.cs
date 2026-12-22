@@ -78,7 +78,7 @@ class MainForm : Form {
         Thread.Sleep(8000);
       }
     }) { IsBackground = true }.Start();
-    StreamerMode.Status += msg => Program.Try(() => BeginInvoke((Action)(() => { status.Text = msg; streamNote = msg.Replace("Streamer mode: ", "Last change: "); ShowStreamBadge(); })));
+    StreamerMode.Status += msg => Program.Try(() => BeginInvoke((Action)(() => { if (!Settings.StreamerMode) return; status.Text = msg; streamNote = msg.Replace("Streamer mode: ", "Last change: "); ShowStreamBadge(); })));
     var side = BuildSidebar();
     var top = BuildTopBar();
     var content = contentPanel = new Panel { Dock = DockStyle.Fill };
@@ -104,7 +104,7 @@ class MainForm : Form {
     int gameCheckAt = 0; bool outsideGame = false;
     int fpsBusy = 0;
     fpsTimer.Tick += delegate {
-      if (badgeShown != Settings.StreamerMode) ShowStreamBadge();   // streamer mode switched on or off in Settings
+      if (badgeShown != Settings.StreamerMode) { bool wasOn = badgeShown; ShowStreamBadge(); if (wasOn && !Settings.StreamerMode) { streamNote = ""; if (!scanning) ShowGames(); } }   // streamer mode switched on or off in Settings
       if (Program.Linux || sampleMode || !Visible || WindowState == FormWindowState.Minimized) return;   // the FPS display isn't showing
       if (Interlocked.Exchange(ref fpsBusy, 1) == 1) return;
       ThreadPool.QueueUserWorkItem(delegate {

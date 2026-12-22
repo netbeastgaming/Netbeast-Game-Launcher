@@ -126,17 +126,21 @@ class SettingsWindow : Form {
     Page("Controller", pad);
 
     // Keyboard & mouse mapping with AntiMicroX
-    var am = Section("\u2328  Keyboard & mouse mapping", 196);
-    var amState = new Label { AutoSize = true, Location = new Point(16, 42), ForeColor = Color.White, Font = Theme.Font(10.5f, FontStyle.Bold) };
+    var am = Section("\u2328  Keyboard & mouse mapping", 232);
+    var amUse = Check("Use AntiMicroX controller mapping", Settings.UseAntiMicro, 40);
+    var amState = new Label { AutoSize = true, Location = new Point(16, 74), ForeColor = Color.White, Font = Theme.Font(10.5f, FontStyle.Bold) };
     amState.Text = AntiMicro.Installed ? "\u2714 AntiMicroX is installed" : "AntiMicroX isn't installed";
     var amNote = Note("AntiMicroX (free, open source) turns controller buttons and sticks into keyboard keys and mouse moves, for games without controller support. "
-      + "Make a profile in AntiMicroX, then right-click a game in Netbeast \u2192 Controller mapping to give it that profile: it loads when the game starts and unloads when it closes.", 16, 66, 450);
+      + "Make a profile in AntiMicroX, then right-click a game in Netbeast \u2192 Controller mapping to give it that profile: it loads when the game starts and unloads when it closes.", 16, 98, 450);
     amNote.Height = 70;
     var amOpen = Theme.FlatButton(AntiMicro.Installed ? "Open AntiMicroX" : "Get AntiMicroX", 150, 34);
-    amOpen.TextAlign = ContentAlignment.MiddleCenter; amOpen.Padding = Padding.Empty; amOpen.BackColor = Theme.Accent; amOpen.Location = new Point(16, 146);
+    amOpen.TextAlign = ContentAlignment.MiddleCenter; amOpen.Padding = Padding.Empty; amOpen.BackColor = Theme.Accent; amOpen.Location = new Point(16, 182);
     amOpen.Click += delegate { Program.Try(() => { if (AntiMicro.Installed) AntiMicro.OpenApp(); else Program.Open(AntiMicro.Releases); }); };
-    am.Controls.Add(amState); am.Controls.Add(amNote); am.Controls.Add(amOpen);
-    am.Controls.Add(Note(Settings.Profiles.Count == 0 ? "No games have a profile yet." : Settings.Profiles.Count + (Settings.Profiles.Count == 1 ? " game has" : " games have") + " a profile.", 180, 154, 280));
+    var amCount = Note(Settings.Profiles.Count == 0 ? "No games have a profile yet." : Settings.Profiles.Count + (Settings.Profiles.Count == 1 ? " game has" : " games have") + " a profile.", 180, 190, 280);
+    Action amShow = () => { bool on = amUse.Checked; amState.Enabled = amNote.Enabled = amOpen.Enabled = amCount.Enabled = on; amState.ForeColor = on ? Color.White : Theme.Dim; };
+    amUse.CheckedChanged += delegate { Settings.UseAntiMicro = amUse.Checked; Settings.Save(); amShow(); };
+    amShow();
+    am.Controls.Add(amUse); am.Controls.Add(amState); am.Controls.Add(amNote); am.Controls.Add(amOpen); am.Controls.Add(amCount);
     Page("Controller", am);
 
     // Polling rate overclock (Windows): measure it here, change it with HIDUSBF
