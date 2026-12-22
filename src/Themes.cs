@@ -31,6 +31,42 @@ static class Themes {
 
   public static ThemePreset Find(string name) { return All.FirstOrDefault(t => t.Name == name) ?? All[0]; }
 
+  // ---------- holiday dress-up ----------
+  // Each holiday has a date range (recurring every year) and its own colours and greeting. While a holiday is on and
+  // "Dress Netbeast up for holidays" is ticked, Netbeast wears it; afterwards it goes straight back to your own theme.
+  public class Holiday {
+    public string Name, Greeting, Emoji; public int StartMonth, StartDay, EndMonth, EndDay; public ThemePreset Theme;
+    public Holiday(string name, string greeting, string emoji, int sm, int sd, int em, int ed, ThemePreset theme) {
+      Name = name; Greeting = greeting; Emoji = emoji; StartMonth = sm; StartDay = sd; EndMonth = em; EndDay = ed; Theme = theme;
+    }
+    public bool On(DateTime d) {
+      int now = d.Month * 100 + d.Day, a = StartMonth * 100 + StartDay, b = EndMonth * 100 + EndDay;
+      return a <= b ? (now >= a && now <= b) : (now >= a || now <= b);   // b<a means it wraps the new year
+    }
+  }
+
+  public static readonly Holiday[] Holidays = {
+    new Holiday("New Year", "Happy New Year", "\uD83C\uDF86", 12, 31, 1, 2,
+      new ThemePreset("", C(10, 11, 16), C(20, 21, 28), C(32, 33, 44), C(48, 49, 64), C(255, 200, 70), C(210, 215, 235))),
+    new Holiday("Valentine's Day", "Happy Valentine's Day", "\uD83D\uDC97", 2, 13, 2, 14,
+      new ThemePreset("", C(18, 10, 15), C(31, 18, 26), C(46, 28, 40), C(66, 40, 56), C(255, 70, 150), C(255, 165, 205))),
+    new Holiday("St. Patrick's Day", "Happy St. Patrick's Day", "\u2618", 3, 16, 3, 17,
+      new ThemePreset("", C(10, 16, 12), C(18, 30, 22), C(28, 46, 34), C(42, 64, 50), C(40, 185, 90), C(225, 195, 70))),
+    new Holiday("Independence Day", "Happy 4th of July", "\uD83C\uDF87", 7, 3, 7, 4,
+      new ThemePreset("", C(12, 14, 22), C(20, 24, 38), C(30, 36, 56), C(46, 54, 80), C(220, 50, 70), C(70, 130, 255))),
+    new Holiday("Halloween", "Happy Halloween", "\uD83C\uDF83", 10, 24, 10, 31,
+      new ThemePreset("", C(16, 12, 20), C(28, 20, 34), C(42, 30, 50), C(62, 46, 72), C(255, 120, 30), C(175, 95, 235))),
+    new Holiday("the holidays", "Happy Holidays", "\uD83C\uDF84", 12, 20, 12, 27,
+      new ThemePreset("", C(12, 18, 14), C(20, 30, 24), C(30, 44, 36), C(46, 64, 52), C(222, 52, 62), C(70, 200, 120))) };
+
+  public static Holiday ActiveHoliday() {
+    if (!Settings.HolidayThemes) return null;
+    var today = DateTime.Now;
+    foreach (var h in Holidays) if (h.On(today)) return h;
+    return null;
+  }
+  public static Holiday Applied;      // the holiday whose colours are live right now (null = your own theme)
+
   public static Color? FromHex(string hex) {
     int v;
     if (string.IsNullOrEmpty(hex) || hex.Length != 6 || !int.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out v)) return null;
@@ -38,11 +74,19 @@ static class Themes {
   }
   public static string Hex(Color c) { return c.R.ToString("X2") + c.G.ToString("X2") + c.B.ToString("X2"); }
 
-  // Loads the chosen theme into the colours every window uses
+  // Loads the chosen theme into the colours every window uses. During a holiday it wears the holiday's colours instead
+  // (your own theme is untouched in Settings, so it comes back by itself once the holiday is over).
   public static void Apply() {
-    var t = Find(Settings.Theme);
-    Theme.Bg = t.Bg; Theme.Panel = t.Panel; Theme.PanelHi = t.PanelHi; Theme.Line = t.Line; Theme.Cyan = t.Second;
-    Theme.Accent = FromHex(Settings.Accent) ?? t.Accent;
+    var h = ActiveHoliday();
+    Applied = h;
+    if (h != null) {
+      var t = h.Theme;
+      Theme.Bg = t.Bg; Theme.Panel = t.Panel; Theme.PanelHi = t.PanelHi; Theme.Line = t.Line; Theme.Cyan = t.Second; Theme.Accent = t.Accent;
+      return;
+    }
+    var p = Find(Settings.Theme);
+    Theme.Bg = p.Bg; Theme.Panel = p.Panel; Theme.PanelHi = p.PanelHi; Theme.Line = p.Line; Theme.Cyan = p.Second;
+    Theme.Accent = FromHex(Settings.Accent) ?? p.Accent;
   }
 }
 

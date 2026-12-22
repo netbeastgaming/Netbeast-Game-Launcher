@@ -67,7 +67,7 @@ static class Startup {
 class SettingsWindow : Form {
   readonly Label city = new Label { AutoSize = true, ForeColor = Color.White, Font = Theme.Font(11, FontStyle.Bold) };
   readonly Action cityChanged, newsChanged, displayChanged;
-  bool launchersChanged;
+  bool launchersChanged, needsRestart;
 
   SettingsWindow(Action onCityChanged, Action onNewsChanged = null, Action onDisplayChanged = null) {
     cityChanged = onCityChanged; newsChanged = onNewsChanged; displayChanged = onDisplayChanged;
@@ -79,13 +79,18 @@ class SettingsWindow : Form {
 
 
     // Theme
-    var theme = Section("\uD83C\uDFA8  Theme", 100);
+    var theme = Section("\uD83C\uDFA8  Theme", 160);
     theme.Controls.Add(Note("Current theme", 16, 42));
-    theme.Controls.Add(new Label { Text = Settings.Theme + (Settings.Accent != "" ? " with a custom accent" : ""), AutoSize = true, Location = new Point(16, 62), ForeColor = Color.White, Font = Theme.Font(11, FontStyle.Bold) });
+    var holiday = Themes.ActiveHoliday();
+    theme.Controls.Add(new Label { Text = holiday != null ? holiday.Emoji + " " + holiday.Name + " theme (your theme comes back after)" : Settings.Theme + (Settings.Accent != "" ? " with a custom accent" : ""), AutoSize = true, Location = new Point(16, 62), ForeColor = Color.White, Font = Theme.Font(11, FontStyle.Bold) });
     var themes = Theme.FlatButton("Open theme manager\u2026", 168, 36);
     themes.TextAlign = ContentAlignment.MiddleCenter; themes.Padding = Padding.Empty; themes.BackColor = Theme.Accent; themes.Location = new Point(292, 46);
     themes.Click += delegate { if (ThemeWindow.Open(this)) Program.Restart(); };
     theme.Controls.Add(themes);
+    var hol = Check("Dress Netbeast up for holidays", Settings.HolidayThemes, 104);
+    hol.CheckedChanged += delegate { Settings.HolidayThemes = hol.Checked; Settings.Save(); needsRestart = true; };
+    theme.Controls.Add(hol);
+    theme.Controls.Add(Note("Netbeast wears festive colours around New Year, Valentine's Day, St. Patrick's Day, the 4th of July, Halloween and the December holidays, then goes back to your theme.", 38, 128, 430));
     Page("Appearance", theme);
 
     // Weather
@@ -972,6 +977,7 @@ class SettingsWindow : Form {
     using (var f = new SettingsWindow(onCityChanged, onNewsChanged, onDisplayChanged)) {
       f.ShowDialog(owner);
       if (f.launchersChanged && onLaunchersChanged != null) onLaunchersChanged();
+      if (f.needsRestart) Program.Restart();
     }
   }
 }
