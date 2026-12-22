@@ -18,6 +18,7 @@ class MainForm : Form {
   readonly bool startHidden;
   bool firstShow = true, exiting, toldAboutTray;
   public bool JustUpdated;
+  public bool FadeIn;            // fade the window up from black when it opens right after the intro
 
   List<Game> games = new List<Game>();
   string filter = "All";
@@ -541,6 +542,7 @@ class MainForm : Form {
 
   protected override void OnShown(EventArgs e) {
     base.OnShown(e);
+    if (FadeIn && !Program.Linux && !startHidden) FadeUp();     // fade the window up from black as the intro fades out
     IntroAudio.Finish();          // the intro music ends as the main window opens
     Sfx.Hook(this);               // menu sounds for the buttons (game tiles get theirs as they're added)
     if (Settings.PlayerOpen && !Settings.Minimal) ShowPlayer(true);
@@ -676,11 +678,27 @@ class MainForm : Form {
     tray.Visible = true;
   }
 
+  // Fades the window up from black (0 -> its normal opacity) over about 0.45s, matching the intro's fade to black
+  void FadeUp() {
+    double target = Settings.Transparent ? Math.Max(50, Math.Min(100, Settings.OpacityLevel)) / 100.0 : 1.0;
+    Program.Try(() => Opacity = 0);
+    int step = 0;
+    var fade = new System.Windows.Forms.Timer { Interval = 16 };
+    fade.Tick += delegate {
+      step++;
+      double k = step / 28.0;
+      if (k >= 1) { Program.Try(() => Opacity = target); fade.Stop(); fade.Dispose(); }
+      else Program.Try(() => Opacity = target * k);
+    };
+    fade.Start();
+  }
+
   // ---------- window life ----------
   protected override void SetVisibleCore(bool value) {
     if (firstShow) {
       firstShow = false;
       if (startHidden) { if (!IsHandleCreated) CreateHandle(); value = false; }
+      else if (FadeIn && !Program.Linux && value) Program.Try(() => Opacity = 0);   // start invisible, then fade up in OnShown
     }
     base.SetVisibleCore(value);
   }

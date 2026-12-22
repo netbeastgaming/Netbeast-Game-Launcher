@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Windows.Forms;
 
 class Intro : Form {
@@ -131,18 +132,18 @@ class Intro : Form {
     g.SmoothingMode = SmoothingMode.AntiAlias;
     float p = Math.Max(0, Math.Min(1, t / Length));
     float fade = Math.Min(1, t / 0.4f);
-    var track = new RectangleF(150, 422, 500, 6);
+    var track = new RectangleF(150, 408, 500, 6);
     using (var shape = Theme.Round(track, 3)) using (var b = new SolidBrush(Color.FromArgb((int)(70 * fade), 255, 255, 255))) g.FillPath(b, shape);
     if (p > 0.005f) {
       var fill = new RectangleF(track.X, track.Y, Math.Max(6, track.Width * p), track.Height);
       using (var shape = Theme.Round(fill, 3))
-      using (var b = new LinearGradientBrush(new RectangleF(track.X - 1, track.Y, track.Width + 2, track.Height), Molten, Gold, 0f)) g.FillPath(b, shape);
+      using (var b = new LinearGradientBrush(new RectangleF(track.X - 1, track.Y, track.Width + 2, track.Height), Cyan, Purple, 0f)) g.FillPath(b, shape);
       // a soft glow at the leading edge
-      using (var glow = new SolidBrush(Color.FromArgb((int)(120 * fade), Gold))) g.FillEllipse(glow, fill.Right - 7, track.Y - 4, 14, 14);
+      using (var glow = new SolidBrush(Color.FromArgb((int)(140 * fade), Cyan))) g.FillEllipse(glow, fill.Right - 7, track.Y - 4, 14, 14);
     }
     using (var font = new Font("Segoe UI", 8.5f, FontStyle.Bold))
-    using (var dim = new SolidBrush(Color.FromArgb((int)(200 * fade), 205, 210, 230))) {
-      string stage = p < 0.3f ? "Starting up" : p < 0.6f ? "Loading your library" : p < 0.95f ? "Almost ready" : "Ready";
+    using (var dim = new SolidBrush(Color.FromArgb((int)(200 * fade), 205, 220, 240))) {
+      string stage = p < 0.3f ? "Booting up" : p < 0.6f ? "Loading your library" : p < 0.95f ? "Almost ready" : "Ready";
       g.DrawString(stage + "\u2026", font, dim, track.X, track.Y - 20);
       using (var right = new StringFormat { Alignment = StringAlignment.Far })
         g.DrawString((int)Math.Round(p * 100) + "%", font, dim, new RectangleF(track.X, track.Y - 20, track.Width, 18), right);
@@ -150,20 +151,22 @@ class Intro : Form {
   }
 
   // ---- fixed random layouts, made once ----
-  static float[] sparkAngle, sparkSpeed, sparkSize, emberX, emberSpeed, emberPhase, inAngle, inStart, inDist;
+  static float[] wX, wY, wZ, wL, sparkAngle, sparkSpeed, sparkSize;   // warp particles (transverse x,y, depth phase, luminance) + lock sparks
   static FontFamily titleFont;
-  const float Cx = 400, Cy = 220, Hit = 3.0f; // centre of the screen, moment of impact
-  // the eight armour plates lock in on these beats (the music's anvil strikes land on the same times)
+  const float Cx = 400, Cy = 220, Hit = 3.0f;   // centre of the screen, and the moment the logo locks in
+  const float Focal = 320f, VX = 400f, VY = 202f;   // perspective focal length and the vanishing point (= the logo's centre)
+  // kept for the music beat sync (the glow and core breathe with Netbeast's own track)
   public static readonly float[] PlateTimes = { 1.55f, 1.75f, 1.95f, 2.15f, 2.35f, 2.5f, 2.65f, 2.8f };
 
   static void Setup() {
     var r = new Random(42);
-    sparkAngle = new float[130]; sparkSpeed = new float[130]; sparkSize = new float[130];
-    for (int i = 0; i < 130; i++) { sparkAngle[i] = (float)(r.NextDouble() * Math.PI * 2); sparkSpeed[i] = 160 + (float)r.NextDouble() * 560; sparkSize[i] = 1.2f + (float)r.NextDouble() * 3; }
-    emberX = new float[70]; emberSpeed = new float[70]; emberPhase = new float[70];
-    for (int i = 0; i < 70; i++) { emberX[i] = (float)r.NextDouble() * 800; emberSpeed[i] = 25 + (float)r.NextDouble() * 80; emberPhase[i] = (float)r.NextDouble() * 10; }
-    inAngle = new float[160]; inStart = new float[160]; inDist = new float[160];
-    for (int i = 0; i < 160; i++) { inAngle[i] = (float)(r.NextDouble() * Math.PI * 2); inStart[i] = 1.0f + (float)r.NextDouble() * 1.8f; inDist[i] = 260 + (float)r.NextDouble() * 260; }
+    int nw = 240; wX = new float[nw]; wY = new float[nw]; wZ = new float[nw]; wL = new float[nw];
+    for (int i = 0; i < nw; i++) {
+      double ang = r.NextDouble() * Math.PI * 2, rad = 0.1 + r.NextDouble() * 1.05;
+      wX[i] = (float)(Math.Cos(ang) * rad); wY[i] = (float)(Math.Sin(ang) * rad * 0.82); wZ[i] = (float)r.NextDouble(); wL[i] = 0.55f + (float)r.NextDouble() * 0.45f;
+    }
+    sparkAngle = new float[120]; sparkSpeed = new float[120]; sparkSize = new float[120];
+    for (int i = 0; i < 120; i++) { sparkAngle[i] = (float)(r.NextDouble() * Math.PI * 2); sparkSpeed[i] = 220 + (float)r.NextDouble() * 640; sparkSize[i] = 1.2f + (float)r.NextDouble() * 2.4f; }
     try { titleFont = new FontFamily("Arial Black"); } catch { titleFont = new FontFamily("Arial"); }
   }
 
@@ -171,52 +174,17 @@ class Intro : Form {
   static float EaseOut(float x) { x = Clamp(x); return 1 - (float)Math.Pow(1 - x, 3); }
   static float EaseIn(float x) { x = Clamp(x); return x * x * x; }
   static float Back(float x) { x = Clamp(x); const float c = 2.2f; return 1 + (c + 1) * (float)Math.Pow(x - 1, 3) + c * (float)Math.Pow(x - 1, 2); }
+  static float Frac(float x) { return x - (float)Math.Floor(x); }
   static Color A(int a, Color c) { return Color.FromArgb(Math.Max(0, Math.Min(255, a)), c); }
 
-  static readonly Color Purple = Color.FromArgb(140, 80, 255), Cyan = Color.FromArgb(0, 220, 255), Gold = Color.FromArgb(255, 196, 40),
-    Molten = Color.FromArgb(255, 110, 20), Steel = Color.FromArgb(150, 160, 180), HotWhite = Color.FromArgb(255, 240, 210);
+  // neon palette
+  static readonly Color Cyan = Color.FromArgb(0, 224, 255), Purple = Color.FromArgb(150, 90, 255), Pink = Color.FromArgb(255, 54, 150),
+    Gold = Color.FromArgb(255, 200, 60), HotWhite = Color.FromArgb(240, 250, 255);
 
-  // "The forge": a power core ignites, molten sparks rush in, armour plates slam around it, and NETBEAST is struck from steel
-  public static void Scene(Graphics g, float t) {
-    if (sparkAngle == null) Setup();
-    g.SmoothingMode = SmoothingMode.AntiAlias;
-    g.Clear(Color.FromArgb(6, 7, 10));
-
-    // camera shake: a knock on each plate, a big kick on impact
-    float shake = 0;
-    foreach (var pt in PlateTimes) if (t >= pt && t < pt + 0.12f) shake = Math.Max(shake, 4 * (1 - (t - pt) / 0.12f));
-    if (t >= Hit && t < Hit + 0.7f) shake = Math.Max(shake, (Hit + 0.7f - t) / 0.7f * 16);
-    var jolt = new Random((int)(t * 60));
-    g.TranslateTransform((float)(jolt.NextDouble() * 2 - 1) * shake, (float)(jolt.NextDouble() * 2 - 1) * shake);
-
-    // furnace glow behind everything
-    float heat = t < Hit ? 0.15f + 0.6f * EaseIn((t - 0.4f) / (Hit - 0.4f)) : 1 - 0.45f * Clamp((t - Hit) / 2);
-    heat = Math.Min(1, heat * (1 + 0.35f * Beat(t)));                                   // the whole furnace breathes with the music
-    using (var path = new GraphicsPath()) {
-      path.AddEllipse(Cx - 520, Cy - 330, 1040, 660);
-      using (var glow = new PathGradientBrush(path) { CenterColor = A((int)(160 * heat), Color.FromArgb(150, 50, 10)), SurroundColors = new[] { Color.FromArgb(0, 0, 0, 0) } })
-        g.FillPath(glow, path);
-    }
-
-    Grid(g, t);
-    Fire(g, t);
-    Core(g, t);
-    Inflow(g, t);
-    Plates(g, t);
-    Impact(g, t);
-    Embers(g, t);
-    if (t >= Hit) Title(g, t);
-    if (t > 4.3f) Tagline(g, t);
-    if (t > 4.6f) PoweredBy(g, t);
-
-    g.ResetTransform();
-    // white-hot flash on impact
-    if (t >= Hit && t < Hit + 0.4f) using (var b = new SolidBrush(A((int)(255 * (1 - (t - Hit) / 0.4f)), HotWhite))) g.FillRectangle(b, 0, 0, 800, 450);
-    // letterbox bars and fades
-    using (var bars = new SolidBrush(Color.Black)) { g.FillRectangle(bars, 0, 0, 800, 28); g.FillRectangle(bars, 0, 422, 800, 28); }
-    float dark = Math.Max(Clamp(1 - t / 0.3f), Clamp((t - (Length - 0.6f)) / 0.6f));
-    if (dark > 0) using (var b = new SolidBrush(A((int)(255 * dark), Color.Black))) g.FillRectangle(b, 0, 0, 800, 450);
-  }
+  // How far the camera has flown: it accelerates toward the logo, then halts as the logo locks in
+  static float Travel(float t) { float a = Math.Min(t, Hit + 0.3f); return 2.4f * (a * a * 0.5f) * 3.2f; }
+  // How fast it's flying right now (drives the length of the light streaks); ramps up, then eases to a stop at the lock
+  static float WarpSpeed(float t) { return EaseOut(Clamp(t / 1.6f)) * Math.Max(0.1f, Clamp((Hit + 0.3f - t) / 0.9f)); }
 
   static PointF[] Hexagon(float cx, float cy, float r, float turn) {
     var pts = new PointF[6];
@@ -224,114 +192,117 @@ class Intro : Form {
     return pts;
   }
 
-  // A faint hexagon grid that fades in, then pulses away from the centre on impact
-  static void Grid(Graphics g, float t) {
-    float a = t < Hit ? Clamp((t - 0.2f) / 1.2f) * 0.5f : Math.Max(0.12f, 0.5f - (t - Hit) * 0.3f);
+  // "Flythrough": the camera accelerates through a tunnel of neon light gates and a warping starfield toward a point of light,
+  // out of which the NETBEAST logo rushes forward and locks in with a shockwave.
+  public static void Scene(Graphics g, float t) {
+    if (wX == null) Setup();
+    g.SmoothingMode = SmoothingMode.AntiAlias;
+    g.Clear(Color.FromArgb(6, 6, 16));
+
+    // the whole frame rolls very slightly as it flies, with a hard kick when the logo locks in
+    float shake = 0;
+    if (t >= Hit && t < Hit + 0.6f) shake = (Hit + 0.6f - t) / 0.6f * 14;
+    float roll = (float)Math.Sin(t * 0.7f) * 1.2f * Clamp(t / 1.0f) * Clamp((Hit - t) / 0.6f + 1);
+    var jolt = new Random((int)(t * 60));
+    g.TranslateTransform((float)(jolt.NextDouble() * 2 - 1) * shake, (float)(jolt.NextDouble() * 2 - 1) * shake + roll);
+
+    Core3D(g, t);
+    Tunnel(g, t);
+    Warp(g, t);
+    Shock(g, t);
+    if (t > Hit - 1.1f) Title(g, t);
+    if (t > 4.3f) Tagline(g, t);
+    if (t > 4.6f) PoweredBy(g, t);
+    Version(g, t);
+
+    g.ResetTransform();
+    // white flash as the logo locks in
+    if (t >= Hit && t < Hit + 0.35f) using (var b = new SolidBrush(A((int)(235 * (1 - (t - Hit) / 0.35f)), HotWhite))) g.FillRectangle(b, 0, 0, 800, 450);
+    // soft vignette, cinematic letterbox bars, and the fades (black at the very start and end -> fades out to the main window)
+    using (var path = new GraphicsPath()) {
+      path.AddEllipse(-180, -130, 1160, 710);
+      using (var pg = new PathGradientBrush(path) { CenterColor = Color.FromArgb(0, 0, 0, 0), SurroundColors = new[] { Color.FromArgb(150, 0, 0, 0) } }) g.FillPath(pg, path);
+    }
+    using (var bars = new SolidBrush(Color.Black)) { g.FillRectangle(bars, 0, 0, 800, 24); g.FillRectangle(bars, 0, 426, 800, 24); }
+    float dark = Math.Max(Clamp(1 - t / 0.3f), Clamp((t - (Length - 0.6f)) / 0.6f));
+    if (dark > 0) using (var b = new SolidBrush(A((int)(255 * dark), Color.Black))) g.FillRectangle(b, 0, 0, 800, 450);
+  }
+
+  // The point of light at the end of the tunnel that the camera flies toward, swelling with the beat (the logo emerges from it)
+  static void Core3D(Graphics g, float t) {
+    float a = Clamp((t - 0.2f) / 1.2f);
+    if (t >= Hit) a *= Clamp((Hit + 0.5f - t) / 0.5f);
     if (a <= 0) return;
-    float size = 34, w = size * 1.732f;
-    for (int row = -1; row < 16; row++)
-      for (int col = -1; col < 14; col++) {
-        float x = col * w + (row % 2 == 0 ? 0 : w / 2), y = row * size * 1.5f;
-        float d = (float)Math.Sqrt((x - Cx) * (x - Cx) + (y - Cy) * (y - Cy));
-        float wave = t >= Hit ? Math.Max(0, 1 - Math.Abs(d - (t - Hit) * 700) / 60) : 0;   // impact ring travelling outwards
-        int alpha = (int)(255 * a * (0.25f + 0.75f * Math.Max(0, 1 - d / 520)) * 0.35f + 200 * wave);
-        using (var pen = new Pen(A(alpha, wave > 0.05f ? Molten : Steel), 1))
-          g.DrawPolygon(pen, Hexagon(x, y, size, (float)Math.PI / 6));
-      }
-  }
-
-  // The power core: six segments light up one by one, rings turn around it, and it heats to white
-  static void Core(Graphics g, float t) {
-    if (t < 0.3f || t > Hit + 0.15f) return;
-    float lit = Clamp((t - 0.4f) / 1.0f) * 6;        // segments lit
-    float hot = EaseIn((t - 1.4f) / (Hit - 1.4f));    // orange to white-hot
-    var col = Color.FromArgb(255, (int)(110 + 140 * hot), (int)(20 + 200 * hot));
-    float r = 46;
-    // turning HUD rings
-    for (int i = 0; i < 3; i++) {
-      float rr = r + 26 + i * 18, spin = t * (i % 2 == 0 ? 70 : -50) + i * 40;
-      using (var pen = new Pen(A((int)(150 * Clamp((t - 0.3f) / 0.5f)), i == 1 ? Steel : col), i == 0 ? 3 : 1.5f))
-        for (int k = 0; k < 3; k++) g.DrawArc(pen, Cx - rr, Cy - rr, rr * 2, rr * 2, spin + k * 120, 70);
+    float grow = 0.3f + 0.7f * EaseIn(Clamp(t / Hit));
+    float r = 44 + 130 * grow * (1 + 0.15f * Beat(t));
+    using (var path = new GraphicsPath()) {
+      path.AddEllipse(VX - r, VY - r, r * 2, r * 2);
+      using (var glow = new PathGradientBrush(path) { CenterColor = A((int)(200 * a), Blend(Cyan, HotWhite, 0.4f)), SurroundColors = new[] { Color.FromArgb(0, 0, 0, 0) } }) g.FillPath(glow, path);
     }
-    // segments
-    var outer = Hexagon(Cx, Cy, r, -(float)Math.PI / 2);
-    var inner = Hexagon(Cx, Cy, r * 0.55f, -(float)Math.PI / 2);
-    for (int i = 0; i < 6; i++) {
-      float on = Clamp(lit - i);
-      var seg = new[] { outer[i], outer[(i + 1) % 6], inner[(i + 1) % 6], inner[i] };
-      using (var b = new SolidBrush(on > 0 ? A((int)(80 + 175 * on), col) : Color.FromArgb(40, 44, 54))) g.FillPolygon(b, seg);
-      using (var pen = new Pen(Color.FromArgb(20, 22, 28), 3)) g.DrawPolygon(pen, seg);
-    }
-    // the centre glows hotter as the forge fills
-    float glow = 8 + 30 * hot;
-    using (var b = new SolidBrush(A((int)(120 + 135 * hot), HotWhite))) g.FillEllipse(b, Cx - glow / 2, Cy - glow / 2, glow, glow);
-    for (int i = 1; i <= 3; i++) using (var b = new SolidBrush(A((int)(40 * Clamp(lit / 6) + 30 * hot), Molten))) g.FillEllipse(b, Cx - r - i * 16, Cy - r - i * 16, (r + i * 16) * 2, (r + i * 16) * 2);
-  }
-
-  // Molten sparks streaming in towards the core, faster as the impact nears
-  static void Inflow(Graphics g, float t) {
-    if (t < 1.0f || t > Hit) return;
-    for (int i = 0; i < inAngle.Length; i++) {
-      float p = (t - inStart[i]) / 0.55f;
-      if (p < 0 || p > 1) continue;
-      float d = inDist[i] * (1 - EaseIn(p)), tail = 18 + 40 * p;
-      float cos = (float)Math.Cos(inAngle[i]), sin = (float)Math.Sin(inAngle[i]) * 0.7f;
-      using (var pen = new Pen(A((int)(230 * Math.Min(1, p * 3)), i % 3 == 0 ? HotWhite : i % 3 == 1 ? Gold : Molten), 1.5f + p * 1.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-        g.DrawLine(pen, Cx + cos * d, Cy + sin * d, Cx + cos * (d + tail), Cy + sin * (d + tail));
+    float r2 = r * 0.4f;
+    using (var path = new GraphicsPath()) {
+      path.AddEllipse(VX - r2, VY - r2, r2 * 2, r2 * 2);
+      using (var glow = new PathGradientBrush(path) { CenterColor = A((int)(230 * a), HotWhite), SurroundColors = new[] { Color.FromArgb(0, 0, 0, 0) } }) g.FillPath(glow, path);
     }
   }
 
-  // Eight steel plates fly in from the edges and lock around the core, each with a spark flash
-  static void Plates(Graphics g, float t) {
-    if (t < 1.25f || t > Hit + 0.05f) return;
-    for (int i = 0; i < PlateTimes.Length; i++) {
-      float lockAt = PlateTimes[i], p = (t - (lockAt - 0.3f)) / 0.3f;
-      if (p < 0) continue;
-      double a = i * Math.PI / 4 - Math.PI / 2;
-      float fly = (1 - EaseIn(Clamp(p))) * 420;
-      float r0 = 112 + fly, r1 = 150 + fly, half = 0.33f;
-      var plate = new[] {
-        new PointF(Cx + (float)Math.Cos(a - half) * r0, Cy + (float)Math.Sin(a - half) * r0),
-        new PointF(Cx + (float)Math.Cos(a - half * 0.8) * r1, Cy + (float)Math.Sin(a - half * 0.8) * r1),
-        new PointF(Cx + (float)Math.Cos(a + half * 0.8) * r1, Cy + (float)Math.Sin(a + half * 0.8) * r1),
-        new PointF(Cx + (float)Math.Cos(a + half) * r0, Cy + (float)Math.Sin(a + half) * r0) };
-      using (var b = new LinearGradientBrush(new RectangleF(Cx - r1, Cy - r1, r1 * 2, r1 * 2), Color.FromArgb(205, 212, 225), Color.FromArgb(70, 76, 92), (float)(a * 180 / Math.PI))) g.FillPolygon(b, plate);
-      using (var pen = new Pen(Color.FromArgb(230, 240, 250), 1.2f)) g.DrawPolygon(pen, plate);
-      float since = t - lockAt;
-      if (since >= 0 && since < 0.18f) {   // spark flash where it locks
-        float x = Cx + (float)Math.Cos(a) * 112, y = Cy + (float)Math.Sin(a) * 112, k = 1 - since / 0.18f;
-        using (var b = new SolidBrush(A((int)(120 * k), Gold))) g.FillEllipse(b, x - 14 * k, y - 14 * k, 28 * k, 28 * k);
-        using (var b = new SolidBrush(A((int)(255 * k), HotWhite))) g.FillEllipse(b, x - 5 * k, y - 5 * k, 10 * k, 10 * k);
-      }
+  // A tunnel of hexagonal light gates rushing past the camera, twisting as they come
+  static void Tunnel(Graphics g, float t) {
+    float a = Clamp((t - 0.1f) / 0.9f);
+    if (a <= 0) return;
+    int K = 16; float spacing = 1.5f, span = K * spacing, travel = Travel(t), rWorld = 2.1f;
+    for (int k = 0; k < K; k++) {
+      float z = Frac(((k + 1) * spacing - travel) / span) * span;
+      if (z < 0.22f) continue;
+      float rad = rWorld * Focal / z;
+      if (rad > 1700) continue;
+      int al = (int)(150 * a * Clamp(z / 1.2f) * Clamp((span - z) / 4f));
+      if (al <= 3) continue;
+      var col = Blend(k % 2 == 0 ? Purple : Cyan, Pink, 0.2f);
+      float twist = z * 16f;
+      using (var pen = new Pen(A(al, col), Math.Max(1f, rad * 0.009f)))
+        g.DrawPolygon(pen, Hexagon(VX, VY, rad, (float)(twist * Math.PI / 180)));
     }
   }
 
-  // Shockwave rings and a burst of molten sparks on impact
-  static void Impact(Graphics g, float t) {
+  // The warping starfield: points of light streaming out from the vanishing point as the camera flies into them
+  static void Warp(Graphics g, float t) {
+    float a = Clamp(t / 0.6f);
+    if (a <= 0) return;
+    float sp = WarpSpeed(t), Zf = 10f, travel = Travel(t);
+    for (int i = 0; i < wX.Length; i++) {
+      float z = Zf * (1 - Frac(wZ[i] + travel / Zf)) + 0.05f;
+      float zp = z + (0.3f + sp * 2.4f);
+      float s1 = Focal / z, s0 = Focal / zp;
+      float x1 = VX + wX[i] * s1, y1 = VY + wY[i] * s1, x0 = VX + wX[i] * s0, y0 = VY + wY[i] * s0;
+      int al = (int)(235 * a * Clamp((Zf - z) / Zf) * Clamp(z / 0.6f) * Clamp((Zf - z) / 1.5f) * wL[i]);
+      if (al <= 3) continue;
+      var col = i % 3 == 0 ? Cyan : i % 3 == 1 ? Pink : Color.White;
+      using (var pen = new Pen(A(al, col), Math.Max(1f, s1 * 0.016f)) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+        g.DrawLine(pen, x0, y0, x1, y1);
+    }
+  }
+
+  // Shockwave rings and a burst of pixel sparks the moment the logo locks in
+  static void Shock(Graphics g, float t) {
     float p = t - Hit;
     if (p < 0) return;
     for (int i = 0; i < 3; i++) {
-      float q = (p - i * 0.12f) / 0.9f;
+      float q = (p - i * 0.09f) / 0.7f;
       if (q < 0 || q > 1) continue;
-      float r = 20 + EaseOut(q) * 620;
-      using (var pen = new Pen(A((int)(230 * (1 - q)), i == 1 ? Molten : i == 2 ? Steel : HotWhite), 6 * (1 - q) + 1)) g.DrawEllipse(pen, Cx - r, Cy - r * 0.42f, r * 2, r * 0.84f);
+      float r = 30 + EaseOut(q) * 640;
+      using (var pen = new Pen(A((int)(220 * (1 - q)), i == 0 ? HotWhite : i == 1 ? Cyan : Pink), 5 * (1 - q) + 1)) g.DrawEllipse(pen, VX - r, VY - r, r * 2, r * 2);
     }
-    if (p > 1.8f) return;
+    if (p > 1.0f) return;
     for (int i = 0; i < sparkAngle.Length; i++) {
-      float dist = sparkSpeed[i] * p * (1 - p * 0.3f), drop = 160 * p * p;
-      float x = Cx + (float)Math.Cos(sparkAngle[i]) * dist, y = Cy + (float)Math.Sin(sparkAngle[i]) * dist * 0.6f + drop;
-      float fade = 1 - p / 1.8f;
-      var col = i % 4 == 0 ? Gold : i % 4 == 1 ? Molten : i % 4 == 2 ? HotWhite : Color.FromArgb(255, 70, 30);
-      using (var b = new SolidBrush(A((int)(255 * fade), col))) g.FillEllipse(b, x - sparkSize[i], y - sparkSize[i], sparkSize[i] * 2, sparkSize[i] * 2);
+      float dist = sparkSpeed[i] * p * (1 - p * 0.4f);
+      float x = VX + (float)Math.Cos(sparkAngle[i]) * dist, y = VY + (float)Math.Sin(sparkAngle[i]) * dist * 0.85f;
+      float fade = 1 - p / 1.0f, s = sparkSize[i];
+      var col = i % 3 == 0 ? Cyan : i % 3 == 1 ? Pink : HotWhite;
+      using (var b = new SolidBrush(A((int)(255 * fade), col))) g.FillRectangle(b, x - s, y - s, s * 2, s * 2);
     }
   }
 
-  // Glowing embers rising from the bottom after impact
-  // Forge fire along the bottom: low flames that grow with the heat, a burst up the screen on impact, then a steady burn.
-  // Three layers (deep red, orange, white-hot core), each a flickering row of flame tongues.
-  // How hard the music is hitting right now: the heartbeat's lub-dub, each anvil strike, and the groove's kick and snare.
-  // Built from the same timings the music uses, so the picture moves with what you hear.
-  internal static bool BuiltInMusic = false;    // the fire leaps with the beats of Netbeast's own track only (another song can't be followed)
   static float Beat(float t) {
     if (!BuiltInMusic) return 0;
     double p = 0;
@@ -348,60 +319,9 @@ class Intro : Form {
     }
     return (float)Math.Min(1.6, p);
   }
+  internal static bool BuiltInMusic = false;    // the picture leaps with the beats of Netbeast's own track only (another song can't be followed)
 
-  static void Fire(Graphics g, float t) {
-    if (t < 0.35f) return;
-    float beat = Beat(t);
-    float grow = t < Hit ? 0.25f + 0.75f * EaseIn((t - 0.35f) / (Hit - 0.35f)) : 0;
-    float burst = t >= Hit ? (float)Math.Exp(-(t - Hit) * 2.2f) : 0;              // the blast, dying down
-    float size = (t < Hit ? grow : 0.55f + 1.6f * burst) * (1 + (t < Hit ? 0.45f : 0.9f) * beat);   // steady burn afterwards; every beat makes it leap
-    float fadeIn = Clamp((t - 0.35f) / 0.5f);
-    const float floor = 424;
-    var layers = new[] {
-      new { Scale = 1.00f, Speed = 1.0f, Top = Color.FromArgb(0, 150, 20, 0), Bottom = Color.FromArgb(200, 190, 40, 5) },
-      new { Scale = 0.70f, Speed = 1.35f, Top = Color.FromArgb(0, 255, 110, 20), Bottom = Color.FromArgb(225, 255, 120, 20) },
-      new { Scale = 0.40f, Speed = 1.8f, Top = Color.FromArgb(0, 255, 220, 120), Bottom = Color.FromArgb(235, 255, 236, 180) } };
-    foreach (var L in layers) {
-      float maxH = 150 * size * L.Scale;
-      if (maxH < 2) continue;
-      var pts = new List<PointF> { new PointF(-10, floor) };
-      for (float x = -10; x <= 810; x += 8) {
-        double tt = t * L.Speed;
-        // tongues: sharp peaks that drift and flicker, a slow swell across the width, and a hint of the core's position
-        double tongues = Math.Pow(Math.Max(0, Math.Sin(x * 0.045 + tt * 6.1 + L.Scale * 3)), 3) * 0.55
-                       + Math.Pow(Math.Max(0, Math.Sin(x * 0.083 - tt * 8.7 + 1.3)), 4) * 0.35
-                       + Math.Pow(Math.Max(0, Math.Sin(x * 0.021 + tt * 3.3 + 2.1)), 2) * 0.30;
-        double swell = 0.55 + 0.45 * Math.Sin(x * 0.006 + tt * 1.7) * Math.Sin(tt * 2.3 + x * 0.002);
-        double centre = 1 + 0.6 * Math.Exp(-Math.Pow((x - Cx) / 170.0, 2));            // hottest under the core
-        float h = (float)(maxH * (0.25 + tongues) * swell * centre);
-        pts.Add(new PointF(x, floor - h));
-      }
-      pts.Add(new PointF(810, floor));
-      var box = new RectangleF(0, floor - maxH * 2.2f - 2, 800, maxH * 2.2f + 4);
-      using (var brush = new LinearGradientBrush(box, A((int)(L.Top.A * fadeIn), L.Top), A((int)(L.Bottom.A * fadeIn), L.Bottom), 90f))
-        g.FillPolygon(brush, pts.ToArray());
-    }
-    // heat glow on the floor of the frame
-    using (var path = new GraphicsPath()) {
-      path.AddEllipse(Cx - 460, floor - 90, 920, 180);
-      using (var glow = new PathGradientBrush(path) { CenterColor = A((int)((110 + 90 * Math.Min(1, beat)) * fadeIn * Math.Min(1, size)), Color.FromArgb(255, 120, 30)), SurroundColors = new[] { Color.FromArgb(0, 0, 0, 0) } })
-        g.FillPath(glow, path);
-    }
-  }
-
-  static void Embers(Graphics g, float t) {
-    if (t < 0.6f) return;
-    float a = t < Hit ? 0.45f * Clamp((t - 0.6f) / 0.8f) : 0.45f + 0.55f * Clamp((t - Hit) / 0.6f);   // a few sparks rise from the fire from the start
-    for (int i = 0; i < emberX.Length; i++) {
-      if (t < Hit && i % 2 == 1) continue;                                          // fewer before the impact
-      float y = 450 - ((t - 0.6f) * emberSpeed[i] + emberPhase[i] * 40) % 460;
-      float x = emberX[i] + (float)Math.Sin(t * 1.5f + emberPhase[i]) * 12;
-      float s = 1.5f + (i % 3);
-      using (var b = new SolidBrush(A((int)(190 * a * (y / 450f)), i % 3 == 0 ? Gold : Molten))) g.FillEllipse(b, x, y, s, s);
-    }
-  }
-
-  // The Netbeast logo is struck in the forge: slams in, glows white-hot, cools to its own colours, and a shine sweeps across
+  // ---- the NETBEAST logo spawns in ----
   const float LogoSize = 236;
   static Region logoShape;          // where the logo isn't see-through, at its size on screen (for the shine)
   static RectangleF LogoBox(float scale) {
@@ -424,28 +344,60 @@ class Intro : Form {
     return region;
   }
 
+  // brief glitch pulses just after the logo lands, dying away
+  static float Glitch(float t) {
+    float p = t - Hit;
+    if (p < 0 || p > 2.2f) return 0;
+    if (p > 0.50f && p < 0.60f) return 1;
+    if (p > 1.08f && p < 1.15f) return 1;
+    if (p > 1.68f && p < 1.73f) return 1;
+    return 0;
+  }
+
+  static RectangleF Offset(RectangleF b, float dx, float dy) { return new RectangleF(b.X + dx, b.Y + dy, b.Width, b.Height); }
+  static void DrawLogoTinted(Graphics g, Image logo, RectangleF box, int a, float rM, float gM, float bM) {
+    var m = new ColorMatrix(new[] {
+      new[] { rM, 0f, 0f, 0f, 0f }, new[] { 0f, gM, 0f, 0f, 0f }, new[] { 0f, 0f, bM, 0f, 0f },
+      new[] { 0f, 0f, 0f, a / 255f, 0f }, new[] { 0f, 0f, 0f, 0f, 1f } });
+    using (var look = new ImageAttributes()) {
+      look.SetColorMatrix(m);
+      var mode = g.InterpolationMode; g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+      g.DrawImage(logo, Rectangle.Round(box), 0, 0, logo.Width, logo.Height, GraphicsUnit.Pixel, look);
+      g.InterpolationMode = mode;
+    }
+  }
+
+  // The Netbeast logo spawns like a boss entering: slams in with a white flash, an RGB-split glitch that settles, a neon glow, and a shine sweep
   static void Title(Graphics g, float t) {
     var logo = AppLogo.Image;
     if (logo == null) { TitleText(g, t); return; }
     float p = t - Hit;
-    float scale = 3.4f - 2.4f * Back(p / 0.5f);
+    float q = Clamp((t - (Hit - 1.1f)) / 1.1f);                                   // 0..1 as the logo rushes forward out of the light
+    float scale = p < 0 ? 1f / (1f + 9f * (1 - q) * (1 - q)) : 1f + 0.10f * Clamp(1 - p / 0.22f);   // perspective growth, then a small lock-in punch
     var box = LogoBox(scale);
-    float alpha = Clamp(p / 0.12f);
-    float cool = Clamp((p - 0.2f) / 1.4f);           // 0 = glowing hot, 1 = cooled
+    float alpha = p < 0 ? Clamp((t - (Hit - 1.0f)) / 0.45f) : 1f;
+    float settle = Clamp(p / 0.9f);
 
-    // heat glow behind the logo, fading as it cools
+    // neon glow behind the logo, breathing with the beat
     using (var path = new GraphicsPath()) {
-      path.AddEllipse(RectangleF.Inflate(box, box.Width * 0.18f, box.Height * 0.12f));
-      using (var glow = new PathGradientBrush(path) { CenterColor = A((int)(150 * alpha * (1 - 0.65f * cool)), Molten), SurroundColors = new[] { Color.FromArgb(0, 0, 0, 0) } })
+      path.AddEllipse(RectangleF.Inflate(box, box.Width * 0.22f, box.Height * 0.16f));
+      using (var glow = new PathGradientBrush(path) { CenterColor = A((int)(150 * alpha * (0.5f + 0.5f * settle) + 40 * Beat(t)), Blend(Cyan, Purple, 0.5f)), SurroundColors = new[] { Color.FromArgb(0, 0, 0, 0) } })
         g.FillPath(glow, path);
     }
-    // the logo itself: white-hot at first, cooling to its own colours
-    float hot = 0.85f * (1 - cool);
-    var heat = Blend(HotWhite, Color.FromArgb(255, 150, 50), Clamp(p / 0.6f));
-    var m = new System.Drawing.Imaging.ColorMatrix(new[] {
-      new[] { 1 - hot, 0f, 0f, 0f, 0f }, new[] { 0f, 1 - hot, 0f, 0f, 0f }, new[] { 0f, 0f, 1 - hot, 0f, 0f },
-      new[] { 0f, 0f, 0f, alpha, 0f }, new[] { heat.R / 255f * hot, heat.G / 255f * hot, heat.B / 255f * hot, 0f, 1f } });
-    using (var look = new System.Drawing.Imaging.ImageAttributes()) {
+
+    // chromatic (RGB) split: strong while it's flying in, settling as it locks, with a kick on each glitch pulse
+    float split = (p < 0 ? (1 - q) * 8 : (1 - Clamp(p / 0.5f)) * 6) + Glitch(t) * 5;
+    if (split > 0.6f) {
+      DrawLogoTinted(g, logo, Offset(box, -split, 0), (int)(150 * alpha), 0f, 1f, 1f);   // cyan copy to the left
+      DrawLogoTinted(g, logo, Offset(box, split, 0), (int)(150 * alpha), 1f, 0f, 0f);    // red copy to the right
+    }
+
+    // the logo itself: a white flash on lock-in, settling to its own colours
+    float hot = p < 0 ? 0.3f * (1 - q) : 0.8f * (1 - Clamp(p / 0.4f));
+    var m = new ColorMatrix(new[] {
+      new[] { 1f, 0f, 0f, 0f, 0f }, new[] { 0f, 1f, 0f, 0f, 0f }, new[] { 0f, 0f, 1f, 0f, 0f },
+      new[] { 0f, 0f, 0f, alpha, 0f }, new[] { hot, hot, hot, 0f, 1f } });
+    using (var look = new ImageAttributes()) {
       look.SetColorMatrix(m);
       var mode = g.InterpolationMode; g.InterpolationMode = InterpolationMode.HighQualityBilinear;
       g.DrawImage(logo, Rectangle.Round(box), 0, 0, logo.Width, logo.Height, GraphicsUnit.Pixel, look);
@@ -467,47 +419,39 @@ class Intro : Form {
         g.Clip = old;
       }
     }
-
-    // molten drips falling from the bottom of the logo while it's still hot
-    if (p > 0.2f && p < 2.6f) {
-      var r = new Random(7);
-      float bottom = box.Y + box.Height * 0.86f;
-      for (int i = 0; i < 9; i++) {
-        float x = box.X + box.Width * 0.2f + (float)r.NextDouble() * box.Width * 0.6f, start = 0.2f + (float)r.NextDouble() * 1.2f, q = p - start;
-        if (q < 0 || q > 1.1f) continue;
-        float y = bottom + 160 * q * q;
-        using (var b = new SolidBrush(A((int)(230 * (1 - q / 1.1f)), i % 2 == 0 ? Gold : Molten))) g.FillEllipse(b, x - 2.5f, y, 5, 8);
-      }
-    }
   }
 
-  // NETBEAST is struck from steel: slams in, glows molten at the edges, cools to chrome, and a shine sweeps across
-  static void TitleText(Graphics g, float t) {     // (when the logo cannot be loaded)
+  // NETBEAST in neon (when the logo image cannot be loaded): spawns in with an RGB-split glitch, a neon glow and a shine sweep
+  static void TitleText(Graphics g, float t) {
     float p = t - Hit;
-    float scale = 3.4f - 2.4f * Back(p / 0.5f);
+    float q = Clamp((t - (Hit - 1.1f)) / 1.1f);
+    float scale = p < 0 ? 1f / (1f + 9f * (1 - q) * (1 - q)) : 1f + 0.10f * Clamp(1 - p / 0.22f);
     using (var path = new GraphicsPath()) {
       using (var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-        path.AddString("NETBEAST", titleFont, (int)FontStyle.Bold, 92, new RectangleF(0, Cy - 70, 800, 140), fmt);
-      using (var m = new Matrix()) { m.Translate(Cx, Cy); m.Scale(scale, scale); m.Translate(-Cx, -Cy); path.Transform(m); }
+        path.AddString("NETBEAST", titleFont, (int)FontStyle.Bold, 88, new RectangleF(0, Cy - 84, 800, 132), fmt);
+      using (var mx = new Matrix()) { mx.Translate(Cx, Cy - 18); mx.Scale(scale, scale); mx.Translate(-Cx, -(Cy - 18)); path.Transform(mx); }
       var bounds = path.GetBounds();
-      float alpha = Clamp(p / 0.12f);
-      float cool = Clamp((p - 0.2f) / 1.4f);           // 0 = glowing hot, 1 = cooled steel
+      float alpha = p < 0 ? Clamp((t - (Hit - 1.0f)) / 0.45f) : 1f;
+      float settle = Clamp(p / 0.9f);
 
-      // heat glow around the letters, fading as the metal cools
-      foreach (var w in new[] { 28f, 16f, 7f })
-        using (var pen = new Pen(A((int)((w > 20 ? 40 : w > 10 ? 70 : 130) * alpha * (1 - 0.6f * cool)), Molten), w) { LineJoin = LineJoin.Round }) g.DrawPath(pen, path);
+      // neon outer glow
+      foreach (var w in new[] { 26f, 15f, 7f })
+        using (var pen = new Pen(A((int)((w > 20 ? 45 : w > 10 ? 80 : 150) * alpha * (0.5f + 0.5f * settle)), Blend(Cyan, Purple, 0.4f)), w) { LineJoin = LineJoin.Round }) g.DrawPath(pen, path);
 
-      // steel fill: white-hot at first, cooling to brushed chrome
-      var top = Blend(HotWhite, Color.FromArgb(245, 248, 255), cool);
-      var mid = Blend(Color.FromArgb(255, 170, 60), Color.FromArgb(170, 180, 200), cool);
-      var low = Blend(Color.FromArgb(220, 70, 10), Color.FromArgb(70, 78, 98), cool);
-      using (var fill = new LinearGradientBrush(new RectangleF(bounds.X, bounds.Y - 1, bounds.Width, bounds.Height + 2), top, low, 90f)) {
-        fill.InterpolationColors = new ColorBlend {
-          Colors = new[] { A((int)(255 * alpha), top), A((int)(255 * alpha), mid), A((int)(255 * alpha), low), A((int)(255 * alpha), mid) },
-          Positions = new[] { 0f, 0.48f, 0.52f, 1f } };
-        g.FillPath(fill, path);
+      // chromatic split
+      float split = (1 - settle) * 8 + Glitch(t) * 5;
+      if (split > 0.6f) {
+        var old = g.Transform;
+        using (var b = new SolidBrush(A((int)(130 * alpha), Cyan))) { g.TranslateTransform(-split, 0); g.FillPath(b, path); g.Transform = old; }
+        using (var b = new SolidBrush(A((int)(130 * alpha), Pink))) { g.TranslateTransform(split, 0); g.FillPath(b, path); g.Transform = old; }
       }
-      using (var edge = new Pen(A((int)(255 * alpha), Blend(Gold, Molten, cool)), 2) { LineJoin = LineJoin.Round }) g.DrawPath(edge, path);
+
+      // fill: white-hot flash settling to cyan/purple
+      var top = Blend(HotWhite, Color.FromArgb(210, 245, 255), settle);
+      var low = Blend(Color.FromArgb(120, 200, 255), Purple, settle);
+      using (var fill = new LinearGradientBrush(new RectangleF(bounds.X, bounds.Y - 1, bounds.Width, bounds.Height + 2), A((int)(255 * alpha), top), A((int)(255 * alpha), low), 90f))
+        g.FillPath(fill, path);
+      using (var edge = new Pen(A((int)(255 * alpha), Cyan), 1.6f) { LineJoin = LineJoin.Round }) g.DrawPath(edge, path);
 
       // shine sweeping across the letters
       float sweep = (t - 4.0f) / 0.7f;
@@ -520,17 +464,6 @@ class Intro : Form {
         }
         g.Clip = old;
       }
-
-      // molten drips falling from the bottom of the letters while they're still hot
-      if (p > 0.2f && p < 2.6f) {
-        var r = new Random(7);
-        for (int i = 0; i < 9; i++) {
-          float x = bounds.X + 20 + (float)r.NextDouble() * (bounds.Width - 40), start = 0.2f + (float)r.NextDouble() * 1.2f, q = p - start;
-          if (q < 0 || q > 1.1f) continue;
-          float y = bounds.Bottom - 6 + 180 * q * q;
-          using (var b = new SolidBrush(A((int)(230 * (1 - q / 1.1f)), i % 2 == 0 ? Gold : Molten))) g.FillEllipse(b, x - 2.5f, y, 5, 8);
-        }
-      }
     }
   }
 
@@ -539,7 +472,6 @@ class Intro : Form {
     return Color.FromArgb((int)(a.R + (b.R - a.R) * k), (int)(a.G + (b.G - a.G) * k), (int)(a.B + (b.B - a.B) * k));
   }
 
-  // Tagline typed out letter by letter with a blinking cursor
   // "POWERED BY" and a row of the real app icons installed on this PC (Spotify + the game launchers). Null/empty = nothing shown.
   internal static List<Bitmap> Powered;
   internal static bool poweredLoaded;
@@ -560,17 +492,17 @@ class Intro : Form {
     if (Powered == null || Powered.Count == 0) return;
     float fade = Clamp((t - 4.7f) / 0.5f);
     if (fade <= 0) return;
-    float y = AppLogo.Image != null ? Cy + 138 : Cy + 100;
+    float y = AppLogo.Image != null ? Cy + 138 : Cy + 112;
     using (var f = new Font("Arial", 7.5f, FontStyle.Bold))
     using (var fmt = new StringFormat { Alignment = StringAlignment.Center })
-    using (var b = new SolidBrush(A((int)(170 * fade), Color.FromArgb(205, 210, 230))))
+    using (var b = new SolidBrush(A((int)(170 * fade), Color.FromArgb(205, 215, 240))))
       g.DrawString("P O W E R E D   B Y", f, b, Cx, y, fmt);
     int size = 20, gap = 10, n = Powered.Count;
     float totalW = n * size + (n - 1) * gap;
     float ix = Cx - totalW / 2, iy = y + 18;
     var mode = g.InterpolationMode; g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-    using (var look = new System.Drawing.Imaging.ImageAttributes()) {
-      look.SetColorMatrix(new System.Drawing.Imaging.ColorMatrix { Matrix33 = fade });
+    using (var look = new ImageAttributes()) {
+      look.SetColorMatrix(new ColorMatrix { Matrix33 = fade });
       foreach (var icon in Powered) {
         if (icon != null) g.DrawImage(icon, new Rectangle((int)ix, (int)iy, size, size), 0, 0, icon.Width, icon.Height, GraphicsUnit.Pixel, look);
         ix += size + gap;
@@ -579,18 +511,29 @@ class Intro : Form {
     g.InterpolationMode = mode;
   }
 
+  // The version, as a small neon build tag in the top-left corner
+  static void Version(Graphics g, float t) {
+    float a = Clamp((t - 0.4f) / 0.8f) * 0.85f;
+    if (a <= 0) return;
+    using (var f = new Font("Consolas", 8.5f, FontStyle.Bold))
+    using (var b = new SolidBrush(A((int)(200 * a), Blend(Cyan, Purple, 0.4f))))
+      g.DrawString("v" + Program.Version, f, b, 26, 30);
+  }
+
+  // Tagline typed out letter by letter, HUD/terminal style, with a blinking cursor and a neon underline
   static void Tagline(Graphics g, float t) {
     const string text = "ALL YOUR GAMES.  ONE HUB.";
-    int n = Math.Min(text.Length, (int)((t - 4.3f) * 20));
-    using (var f = new Font("Arial", 14, FontStyle.Bold)) {
+    int n = Math.Min(text.Length, (int)((t - 4.3f) * 22));
+    using (var f = new Font("Consolas", 13.5f, FontStyle.Bold)) {
       var full = g.MeasureString(text, f);
-      float x = Cx - full.Width / 2, y = AppLogo.Image != null ? Cy + 108 : Cy + 72;      // below the logo
-      using (var b = new SolidBrush(Gold)) g.DrawString(text.Substring(0, n), f, b, x, y);
+      float x = Cx - full.Width / 2, y = AppLogo.Image != null ? Cy + 104 : Cy + 78;
+      using (var glow = new SolidBrush(A(90, Cyan))) g.DrawString(text.Substring(0, n), f, glow, x + 0.8f, y + 0.8f);
+      using (var b = new SolidBrush(Color.FromArgb(222, 236, 255))) g.DrawString(text.Substring(0, n), f, b, x, y);
       if (((int)(t * 3)) % 2 == 0 || n < text.Length) {
         float w = g.MeasureString(text.Substring(0, n) + ".", f).Width - g.MeasureString(".", f).Width;
-        using (var b = new SolidBrush(Molten)) g.FillRectangle(b, x + w + 4, y + 4, 10, 18);
+        using (var b = new SolidBrush(Pink)) g.FillRectangle(b, x + w + 3, y + 3, 9, 17);
       }
-      using (var pen = new Pen(A(170, Molten), 2)) g.DrawLine(pen, Cx - full.Width / 2 * n / text.Length, y + 30, Cx + full.Width / 2 * n / text.Length, y + 30);
+      using (var pen = new Pen(A(170, Blend(Cyan, Purple, 0.5f)), 2)) g.DrawLine(pen, Cx - full.Width / 2 * n / text.Length, y + 28, Cx + full.Width / 2 * n / text.Length, y + 28);
     }
   }
 }
