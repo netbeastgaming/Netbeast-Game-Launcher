@@ -130,6 +130,16 @@ static class Settings {
   public static List<string> Added = new List<string>();
   public static List<EmulatorSetup> Emulators = new List<EmulatorSetup>();
 
+  // Back to the defaults: keeps only your own data (favourites, games you added, learned TikTok categories); Netbeast restarts after
+  public static void ResetToDefault() {
+    var keep = new[] { "favorites", "added", "tiktokCategories" };
+    var lines = new List<string>();
+    try { if (File.Exists(file)) lines = File.ReadAllLines(file).Where(l => keep.Any(k => l.StartsWith(k + "="))).ToList(); } catch { }
+    if (lines.Count == 0) lines.Add("reset=1");        // a file must exist, or Netbeast would import old settings again
+    Directory.CreateDirectory(Path.GetDirectoryName(file));
+    File.WriteAllLines(file, lines.ToArray());
+  }
+
   public static void Load() {
     try {
       if (!File.Exists(file)) { Import(); return; }

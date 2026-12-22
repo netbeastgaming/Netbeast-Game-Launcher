@@ -371,6 +371,23 @@ class SettingsWindow : Form {
     updates.Controls.Add(updateNote); updates.Controls.Add(updateButton); updates.Controls.Add(autoCheck);
     Page("General", updates);
 
+    // Reset to default
+    var reset = Section("\u21BA  Reset", 146);
+    reset.Controls.Add(Note("Puts every setting back the way it was when Netbeast was first installed, then restarts Netbeast. Your favourites, the games you added, your connected accounts, save backups and play history are kept.", 16, 42, 450));
+    reset.Controls[reset.Controls.Count - 1].Height = 54;
+    var resetButton = Theme.FlatButton("Reset to default\u2026", 170, 32);
+    resetButton.TextAlign = ContentAlignment.MiddleCenter; resetButton.Padding = Padding.Empty; resetButton.BackColor = Color.FromArgb(150, 40, 55); resetButton.Location = new Point(16, 100);
+    resetButton.FlatAppearance.MouseOverBackColor = Color.FromArgb(185, 50, 70);
+    resetButton.Click += delegate {
+      if (MessageBox.Show(this, "Reset all settings to their defaults?\n\nNetbeast will restart. Your favourites, added games, connected accounts, save backups and play history stay as they are.",
+            "Reset to default", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+      Settings.ResetToDefault();
+      Startup.Set(false);                                // "Start with Windows" is off by default
+      Program.Restart();
+    };
+    reset.Controls.Add(resetButton);
+    Page("General", reset);
+
     // My channels
     var channels = Section("\uD83D\uDCFA  My channels", 166);
     channels.Controls.Add(new StreamLink("twitch.tv/netbeast", "Watch me live \u2014 click to open", "https://www.twitch.tv/netbeast", false) { Location = new Point(14, 42) });
@@ -571,6 +588,19 @@ class SettingsWindow : Form {
     box.Controls.Add(now);
     box.Controls.Add(Note("Sign-ins are kept encrypted for your Windows account.", 206, y + 40, 260));
     box.Height = y + 84;
+    // everything below "Turn on streamer mode" is greyed out while it's off
+    var title = box.Controls[0];
+    Action follow = () => {
+      foreach (Control c in box.Controls) {
+        if (c == on || c == title) continue;
+        c.Enabled = on.Checked;
+        var b = c as Button;                           // coloured buttons fade too
+        if (b != null && !on.Checked && !(b.Tag is Color)) { b.Tag = b.BackColor; b.BackColor = Theme.PanelHi; }
+        else if (b != null && on.Checked && b.Tag is Color) { b.BackColor = (Color)b.Tag; b.Tag = null; }
+      }
+    };
+    on.CheckedChanged += delegate { follow(); };
+    follow();
     return box;
   }
 

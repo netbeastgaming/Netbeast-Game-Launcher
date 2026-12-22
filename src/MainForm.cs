@@ -97,12 +97,19 @@ class MainForm : Form {
       HoverCard.Show(t, t.Game, TipFor(t.Game), g => AchievementsWindow.Open(this, g));
     };
     var fpsTimer = new System.Windows.Forms.Timer { Interval = 200 };
+    int gameCheckAt = 0; bool outsideGame = false;
     int fpsBusy = 0;
     fpsTimer.Tick += delegate {
       if (badgeShown != Settings.StreamerMode) ShowStreamBadge();   // streamer mode switched on or off in Settings
-      if (Program.Linux || sampleMode || Interlocked.Exchange(ref fpsBusy, 1) == 1) return;
+      if (Program.Linux || sampleMode || !Visible || WindowState == FormWindowState.Minimized) return;   // the FPS display isn't showing
+      if (Interlocked.Exchange(ref fpsBusy, 1) == 1) return;
       ThreadPool.QueueUserWorkItem(delegate {
         try {
+          // count frames only while a game is running (also one started outside Netbeast, checked every few seconds)
+          if (PlayTracker.Current == null && Environment.TickCount - gameCheckAt >= 0) { gameCheckAt = Environment.TickCount + 4000; outsideGame = FpsWatch.RunningGame() != null; }
+          bool gameOn = PlayTracker.Current != null || outsideGame;
+          Sensor.WantFps(gameOn);
+          if (!gameOn) { monitor.ShowFps(-1, null, null); fpsBusy = 0; return; }
           var playing = FpsWatch.Current();
           string noFps = !playing.HasValue && PlayTracker.Current != null && PlayTracker.Detected && !Sensor.Running ? PlayTracker.Current.Name : null;
           monitor.ShowFps(playing.HasValue ? playing.Value.Value : -1, playing.HasValue ? playing.Value.Key.Name : null, noFps);
@@ -543,6 +550,7 @@ class MainForm : Form {
 
   protected override void OnFormClosed(FormClosedEventArgs e) {
     hoverWait.Stop(); HoverCard.HideNow();
+    Sensor.WantFps(false);
     IntroAudio.StopNow();
     Sensor.StopLocalFps();
     Sensor.RequestStop();
@@ -750,6 +758,8 @@ class MainForm : Form {
   const string PadHint = "\uD83C\uDFAE  A Play   \u00B7   X Options   \u00B7   LB / RB Stores   \u00B7   Y Search   \u00B7   B Back   \u00B7   Start Settings   \u00B7   View Drives";
 
   void PollPad() {
+    // only while a Netbeast window is in front: nothing to do (and no reason to keep the CPU busy) while you play
+    if (Form.ActiveForm == null || WindowState == FormWindowState.Minimized) { padBefore = Pad.None; return; }
     var now = Settings.Controller ? Gamepad.Read() : Pad.None;
     var pressed = now & ~padBefore;
     var dirs = now & Pad.Directions;
