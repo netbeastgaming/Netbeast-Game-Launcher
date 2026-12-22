@@ -30,32 +30,126 @@ class Intro : Form {
     };
     // the intro always plays to the end: Alt+F4 doesn't cut it short (Windows shutting down still closes it)
     FormClosing += (o, e) => { if (!finished && e.CloseReason == CloseReason.UserClosing) e.Cancel = true; };
-    // the person's own song: chosen in Settings, or a file called intro.mp3 / intro.wav / intro.wma next to Netbeast.exe
+    OpenMusic();
+    MusicMenu();
+    Shown += delegate { StartMusic(); timer.Start(); };
+    FormClosed += delegate {
+      timer.Dispose();
+      if (finished) { IntroAudio.Hold(music, song); return; }      // keep playing until the main window opens
+      CloseMusic();
+    };
+  }
+
+  // The song: a Spotify song (Windows), one chosen in Settings, or a file called intro.mp3 / intro.wav / intro.wma next to Netbeast.exe
+  void OpenMusic() {
+    if (!Settings.IntroMusic) return;
     string songFile = Settings.IntroSong != "" && System.IO.File.Exists(Settings.IntroSong) ? Settings.IntroSong : null;
     if (songFile == null) Program.Try(() => {
       var dir = System.IO.Path.GetDirectoryName(Updater.ExePath);
       foreach (var name in new[] { "intro.mp3", "intro.wav", "intro.wma" })
         if (songFile == null && System.IO.File.Exists(System.IO.Path.Combine(dir, name))) songFile = System.IO.Path.Combine(dir, name);
     });
-    // a Spotify song, played through Spotify's own player (Windows)
-    if (Settings.IntroMusic && Settings.IntroSpotify != "" && !Program.Linux) Program.Try(() => song = SpotifyIntro.Open(Settings.IntroSpotify));
-    if (song != null) songFile = null;
-    bool ownSong = Settings.IntroMusic && songFile != null;
-    if (ownSong && !Program.Linux) Program.Try(() => song = SongPlayer.Open(songFile));
-    else if (ownSong && songFile.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)) Program.Try(() => { music = new System.Media.SoundPlayer(songFile); music.Load(); });
-    // (Netbeast's own synthesised track is no longer used: the intro song is a Spotify song, or a music file you choose)
-    Shown += delegate {
-      Program.Try(() => { if (song != null) song.Play(); else if (music != null) music.Play(); });
-      clock.Restart();          // keep the pictures in step with the music
-      if (song is SpotifySong) { waiting = true; waitSince = DateTime.Now; clock.Reset(); }
-      timer.Start();
+    if (Settings.IntroSpotify != "" && !Program.Linux) Program.Try(() => song = SpotifyIntro.Open(Settings.IntroSpotify));
+    if (song != null || songFile == null) return;
+    if (!Program.Linux) Program.Try(() => song = SongPlayer.Open(songFile));
+    else if (songFile.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)) Program.Try(() => { music = new System.Media.SoundPlayer(songFile); music.Load(); });
+  }
+
+  // Plays the song and starts the movie from the beginning, in step with it (a Spotify song: once it can be heard)
+  void StartMusic() {
+    Program.Try(() => { if (song != null) song.Play(); else if (music != null) music.Play(); });
+    clock.Restart();
+    waiting = false;
+    if (song is SpotifySong) { waiting = true; waitSince = DateTime.Now; clock.Reset(); }
+  }
+
+  void CloseMusic() {
+    var m = music; music = null; var s = song; song = null;
+    Program.Try(() => { if (m != null) { m.Stop(); m.Dispose(); } });
+    Program.Try(() => { if (s != null) s.Close(); });
+  }
+
+  // ---- the music button in the corner: the same music choices as in Settings ----
+  Button musicButton;
+  ToolStripMenuItem nowItem, playItem, signInItem, defaultItem;
+  string spotifyTitle;
+  int paused;
+
+  // the movie waits while a menu or window is open, so the intro can't end in the middle of a choice
+  void Pause() { if (paused++ == 0) { clock.Stop(); timer.Stop(); } }
+  void Resume() { if (--paused == 0) { clock.Start(); if (waiting) waitSince = DateTime.Now; timer.Start(); } }
+
+  void MusicMenu() {
+    musicButton = new Button { Text = "♫  Music", Size = new Size(92, 28), Location = new Point(ClientSize.Width - 104, 12), FlatStyle = FlatStyle.Flat,
+                               BackColor = Color.FromArgb(28, 28, 34), ForeColor = Color.FromArgb(220, 225, 240), Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                               Cursor = Cursors.Hand, TabStop = false };
+    musicButton.FlatAppearance.BorderColor = Color.FromArgb(70, 70, 84);
+    musicButton.FlatAppearance.MouseOverBackColor = Color.FromArgb(48, 48, 58);
+    Controls.Add(musicButton);
+    var menu = new ContextMenuStrip { ShowImageMargin = false, ShowCheckMargin = true, Renderer = new DarkMenu() };
+    nowItem = new ToolStripMenuItem("") { Enabled = false };
+    playItem = new ToolStripMenuItem("Play intro music") { CheckOnClick = true };
+    var spotifyItem = new ToolStripMenuItem("Use Spotify music…") { Visible = !Program.Linux };
+    var fileItem = new ToolStripMenuItem("Use my own song…");
+    defaultItem = new ToolStripMenuItem("Use the default song");
+    signInItem = new ToolStripMenuItem("Sign in to Spotify (for the full song)");
+    menu.Items.AddRange(new ToolStripItem[] { nowItem, new ToolStripSeparator(), playItem, spotifyItem, fileItem, defaultItem, signInItem });
+    menu.Opening += delegate { Pause(); ShowChoices(); };
+    menu.Closed += delegate { Resume(); };
+    musicButton.Click += delegate { menu.Show(musicButton, new Point(musicButton.Width - menu.Width, musicButton.Height + 2)); };
+
+    playItem.Click += delegate { Settings.IntroMusic = playItem.Checked; Settings.Save(); Restart(); };
+    spotifyItem.Click += delegate {
+      Pause();
+      try {
+        var pasted = SettingsWindow.PromptFor(this, "Use Spotify music", "In Spotify, right-click a song, playlist or album \u2192 Share \u2192 Copy link, then paste it here. A playlist plays from its first song.\n\nWithout a Spotify Premium sign-in, Spotify plays 30-second previews.", "");
+        if (pasted == null) return;
+        var uri = SpotifyLinks.TrackUri(pasted);
+        if (uri == null) { MessageBox.Show(this, "That doesn't look like a Spotify link. It should start with https://open.spotify.com/track/, /playlist/ or /album/", "Use Spotify music"); return; }
+        Settings.IntroSpotify = uri; Settings.IntroMusic = true; Settings.Save(); Restart();
+      } finally { Resume(); }
     };
-    FormClosed += delegate {
-      timer.Dispose();
-      if (finished) { IntroAudio.Hold(music, song); return; }      // keep playing until the main window has loaded
-      Program.Try(() => { if (music != null) { music.Stop(); music.Dispose(); } });
-      Program.Try(() => { if (song != null) song.Close(); });
+    fileItem.Click += delegate {
+      Pause();
+      try {
+        using (var d = new OpenFileDialog { Title = "Choose a song for the intro", Filter = Program.Linux ? "WAV files (*.wav)|*.wav" : "Music files (*.mp3;*.wav;*.wma)|*.mp3;*.wav;*.wma" }) {
+          if (d.ShowDialog(this) != DialogResult.OK) return;
+          Settings.IntroSong = d.FileName; Settings.IntroSpotify = ""; Settings.IntroMusic = true; Settings.Save(); Restart();   // a file replaces a Spotify song
+        }
+      } finally { Resume(); }
     };
+    defaultItem.Click += delegate { Settings.IntroSong = ""; Settings.IntroSpotify = Settings.DefaultIntroSpotify; Settings.IntroMusic = true; Settings.Save(); Restart(); };
+    signInItem.Click += delegate {
+      Pause();
+      try { Program.Try(() => SpotifySignIn.Run(this)); } finally { Resume(); }
+      Restart();        // signed in: the full song this time
+    };
+  }
+
+  void ShowChoices() {
+    bool own = Settings.IntroSong != "" && System.IO.File.Exists(Settings.IntroSong);
+    bool sp = Settings.IntroSpotify != "" && !Program.Linux;
+    nowItem.Text = sp ? "Spotify " + SpotifyLinks.Kind(Settings.IntroSpotify) + ": " + (spotifyTitle ?? "loading the name\u2026")
+                 : own ? "Song: " + System.IO.Path.GetFileName(Settings.IntroSong) : Program.Linux ? "Song: none (choose a WAV file)" : "Song: none";
+    playItem.Checked = Settings.IntroMusic;
+    signInItem.Visible = sp;
+    defaultItem.Visible = !Program.Linux && (own || Settings.IntroSpotify != Settings.DefaultIntroSpotify);
+    if (sp && spotifyTitle == null) {
+      var uri = Settings.IntroSpotify;
+      new System.Threading.Thread(() => {
+        var t = SpotifyLinks.Title(uri);
+        Program.Try(() => BeginInvoke((Action)(() => { if (Settings.IntroSpotify == uri && !IsDisposed) { spotifyTitle = t ?? SpotifyLinks.Url(uri); ShowChoices(); } })));
+      }) { IsBackground = true }.Start();
+    }
+  }
+
+  // a new music choice: the new song plays and the movie starts again with it
+  void Restart() {
+    spotifyTitle = null;
+    CloseMusic();
+    OpenMusic();
+    StartMusic();
+    Invalidate();
   }
 
   protected override void OnPaint(PaintEventArgs e) {

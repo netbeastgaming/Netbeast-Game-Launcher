@@ -77,7 +77,7 @@ class MainForm : Form {
     StreamerMode.Status += msg => Program.Try(() => BeginInvoke((Action)(() => { status.Text = msg; streamNote = msg.Replace("Streamer mode: ", "Last change: "); ShowStreamBadge(); })));
     var side = BuildSidebar();
     var top = BuildTopBar();
-    var content = new Panel { Dock = DockStyle.Fill };
+    var content = contentPanel = new Panel { Dock = DockStyle.Fill };
     content.Controls.Add(grid); content.Controls.Add(empty); content.Controls.Add(status); content.Controls.Add(nowPlaying);
     // docked controls are laid out from the last added to the first
     Controls.Add(content); Controls.Add(top); Controls.Add(side); Controls.Add(ticker); Controls.Add(monitor);
@@ -227,18 +227,22 @@ class MainForm : Form {
     gridButton.Click += delegate { SetView(false); };
     listButton.Click += delegate { SetView(true); };
     fullButton.Click += delegate { ToggleFullScreen(); };
-    // while the intro music is still playing: a button to stop it
-    musicButton = ViewButton("\u25A0  Stop music", "Stop the music (Ctrl+M)");
-    musicButton.Width = 124; musicButton.Font = Theme.Font(9.5f, FontStyle.Bold);
-    musicButton.BackColor = Theme.Accent;
-    musicButton.Click += delegate { IntroAudio.Finish(); ShowMusicButton(); };
-    views.Controls.Add(musicButton);
     views.Controls.Add(gridButton); views.Controls.Add(listButton); views.Controls.Add(fullButton);
     viewsPanel = views;
-    ShowMusicButton();
+    // the Spotify player (Windows): opens a panel on the right
+    if (!Program.Linux) {
+      playerButton = ViewButton("\u266B", "Spotify player");
+      playerButton.Click += delegate { TogglePlayer(); };
+      views.Controls.Add(playerButton);
+    }
+    // voice commands (Windows): the microphone button turns them on and off
+    if (!Program.Linux) {
+      voiceButton = ViewButton("\uD83C\uDFA4", "");
+      voiceButton.Font = new Font("Segoe UI Emoji", 12);
+      voiceButton.Click += delegate { Settings.VoiceCommands = !Settings.VoiceCommands; Settings.Save(); ApplyVoice(true); };
+      views.Controls.Add(voiceButton);
+    }
     ShowStreamBadge();
-    musicTimer.Tick += delegate { ShowMusicButton(); };
-    musicTimer.Start();
     ShowViewButtons();
     top.Controls.Add(box);
     top.Controls.Add(views);
@@ -248,16 +252,64 @@ class MainForm : Form {
   }
 
   // ---------- view: grid or list, and full screen ----------
-  Button gridButton, listButton, fullButton, musicButton;
-  FlowLayoutPanel viewsPanel;
-  readonly System.Windows.Forms.Timer musicTimer = new System.Windows.Forms.Timer { Interval = 400 };
+  Button gridButton, listButton, fullButton, playerButton, voiceButton;
+  bool voiceWakeWas;
 
-  void ShowMusicButton() {
-    bool on = IntroAudio.Playing;
-    musicButton.Visible = on;
-    FitViews();
-    if (!on) musicTimer.Stop();
+  // ---------- voice commands: "Netbeast, open <game>" / "Netbeast, close the game" ----------
+  void ApplyVoice(bool tellProblems) {
+    if (Program.Linux || voiceButton == null) return;
+    Voice.OnOpen = g => {
+      status.Text = "\uD83C\uDFA4 Opening " + g.Name + "\u2026";
+      if (!Visible) Program.Try(() => tray.ShowBalloonTip(2500, "Opening " + g.Name, "You asked for it by voice.", ToolTipIcon.Info));
+      Play(g);
+    };
+    Voice.OnClose = g => CloseGame(g);
+    Voice.OnHeard = t => status.Text = t;
+    if (Settings.VoiceCommands) {
+      voiceWakeWas = Settings.VoiceWake;
+      if (!Voice.Start(games.Where(g => !Settings.Hidden.Contains(g.Store)), Settings.VoiceWake)) {
+        Settings.VoiceCommands = false; Settings.Save();
+        if (tellProblems) MessageBox.Show(this, Voice.Problem, "Voice commands", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        else status.Text = Voice.Problem;
+      } else if (tellProblems) status.Text = "\uD83C\uDFA4 Listening: say " + (Settings.VoiceWake ? "\u201CNetbeast, open\u201D" : "\u201COpen\u201D") + " and a game, or \u201C" + (Settings.VoiceWake ? "Netbeast, " : "") + "close the game\u201D";
+    } else Voice.Stop();
+    voiceButton.BackColor = Voice.Listening ? Theme.Accent : Theme.PanelHi;
+    tips.SetToolTip(voiceButton, Voice.Listening
+      ? "Voice commands are on. Say \u201C" + (Settings.VoiceWake ? "Netbeast, " : "") + "open\u201D and a game\u2019s name, or \u201C" + (Settings.VoiceWake ? "Netbeast, " : "") + "close the game\u201D.\nClick to turn them off."
+      : "Voice commands: open and close games by saying \u201CNetbeast, open\u201D and a game\u2019s name. Click to turn them on.");
   }
+
+  // Closes a game (the one running, when g is null): asked to quit first, as if you closed its window; stopped after 10 seconds if still running
+  void CloseGame(Game g) {
+    var target = g ?? PlayTracker.Current ?? FpsWatch.RunningGame();
+    if (target == null) { status.Text = "\uD83C\uDFA4 No game is running"; return; }
+    var procs = FpsWatch.Processes(target, PlayTracker.Current != null && PlayTracker.Current.Name == target.Name ? PlayTracker.GameNames : null);
+    if (procs.Count == 0) { status.Text = "\uD83C\uDFA4 " + target.Name + " isn't running"; return; }
+    status.Text = "\uD83C\uDFA4 Closing " + target.Name + "\u2026";
+    if (!Visible) Program.Try(() => tray.ShowBalloonTip(2500, "Closing " + target.Name, "You asked for it by voice.", ToolTipIcon.Info));
+    foreach (var p in procs) { var q = p; Program.Try(() => q.CloseMainWindow()); }
+    ThreadPool.QueueUserWorkItem(delegate {
+      var until = DateTime.Now.AddSeconds(10);
+      while (DateTime.Now < until && procs.Any(p => { try { return !p.HasExited; } catch { return false; } })) Thread.Sleep(250);
+      foreach (var p in procs) { Program.Try(() => { if (!p.HasExited) p.Kill(); }); p.Dispose(); }
+    });
+  }
+  Control player;
+  Panel contentPanel;
+
+  // ---------- the Spotify player: a panel on the right; hiding it keeps the music playing ----------
+  void TogglePlayer() { ShowPlayer(player == null || !player.Visible); }
+  void ShowPlayer(bool on) {
+    if (Program.Linux) return;
+    if (on && player == null) {
+      Program.Try(() => { player = SpotifyPlayerPanel.Make(() => ShowPlayer(false)); contentPanel.Controls.Add(player); player.SendToBack(); });   // beside the games, under the top bar
+      if (player == null) return;
+    }
+    if (player != null) player.Visible = on;
+    if (playerButton != null) playerButton.BackColor = on ? Theme.Accent : Theme.PanelHi;
+    if (Settings.PlayerOpen != on) { Settings.PlayerOpen = on; Settings.Save(); }
+  }
+  FlowLayoutPanel viewsPanel;
 
   Button streamBadge;
   string streamNote = "";
@@ -274,7 +326,8 @@ class MainForm : Form {
   void FitViews() {
     if (viewsPanel == null) return;
     int w = 12 + 4 * 46;                                     // sort, grid, list, full screen
-    if (IntroAudio.Playing) w += 130;
+    if (playerButton != null) w += 46;                       // Spotify player
+    if (voiceButton != null) w += 46;                        // voice commands
     if (streamBadge != null && Settings.StreamerMode) w += 156;
     if (viewsPanel.Width != w) viewsPanel.Width = w;
   }
@@ -342,7 +395,6 @@ class MainForm : Form {
   }
 
   protected override bool ProcessCmdKey(ref Message msg, Keys keyData) {
-    if (keyData == (Keys.Control | Keys.M) && IntroAudio.Playing) { IntroAudio.Finish(); ShowMusicButton(); return true; }
     if (keyData == Keys.F11) { ToggleFullScreen(); return true; }
     if (keyData == Keys.Escape && fullScreen) { ToggleFullScreen(); return true; }
     return base.ProcessCmdKey(ref msg, keyData);
@@ -372,6 +424,9 @@ class MainForm : Form {
 
   protected override void OnShown(EventArgs e) {
     base.OnShown(e);
+    IntroAudio.Finish();          // the intro music ends as the main window opens
+    if (Settings.PlayerOpen) ShowPlayer(true);
+    ApplyVoice(false);
     if (Settings.FullScreen && !fullScreen) ToggleFullScreen();
     StartHelperIfOn();
   }
@@ -428,10 +483,11 @@ class MainForm : Form {
   }
 
   void OpenSettings() {
-    var hoverWas = Settings.HoverCard;
+    var hoverWas = Settings.HoverCard; var voiceWas = Settings.VoiceCommands;
     HoverCard.HideNow();
     SettingsWindow.Open(this, () => weather.CityChanged(), () => { ShowGames(); Rescan(true); }, ApplyNews, () => Program.Try(() => Displays.Place(this)));
     if (hoverWas != Settings.HoverCard && !IsDisposed) ShowGames();
+    if (!IsDisposed && (voiceWas != Settings.VoiceCommands || (Settings.VoiceCommands && voiceWakeWas != Settings.VoiceWake))) ApplyVoice(true);
   }
 
   void ApplyNews() {
@@ -554,6 +610,7 @@ class MainForm : Form {
     IntroAudio.StopNow();
     Sensor.StopLocalFps();
     Sensor.RequestStop();
+    Voice.Stop();
     tray.Visible = false; tray.Dispose(); statsTimer.Dispose();
     base.OnFormClosed(e);
   }
@@ -586,7 +643,7 @@ class MainForm : Form {
     ThreadPool.QueueUserWorkItem(delegate {
       List<Game> list;
       try { list = Library.Scan(); } catch { list = new List<Game>(); }
-      ui.Post(delegate { if (round != scanRound) return; scanning = false; games = list; ShowGames(); }, null);
+      ui.Post(delegate { if (round != scanRound) return; scanning = false; games = list; ShowGames(); if (Settings.VoiceCommands) ApplyVoice(false); }, null);
       Program.Try(() => FpsWatch.Build(list));
       foreach (var g in list) {
         if (round != scanRound) return;
@@ -759,8 +816,11 @@ class MainForm : Form {
 
   void PollPad() {
     // only while a Netbeast window is in front: nothing to do (and no reason to keep the CPU busy) while you play
-    if (Form.ActiveForm == null || WindowState == FormWindowState.Minimized) { padBefore = Pad.None; return; }
-    var now = Settings.Controller ? Gamepad.Read() : Pad.None;
+    // checks 60 times a second only while a controller is connected and Netbeast is in front; otherwise a few times a second
+    if (Form.ActiveForm == null || WindowState == FormWindowState.Minimized || !Settings.Controller) { padBefore = Pad.None; if (padTimer.Interval != 250) padTimer.Interval = 250; return; }
+    var now = Gamepad.Read();
+    int want = Gamepad.Connected ? 16 : 100;
+    if (padTimer.Interval != want) padTimer.Interval = want;
     var pressed = now & ~padBefore;
     var dirs = now & Pad.Directions;
     if ((pressed & Pad.Directions) != 0) padRepeat = Environment.TickCount + 350;

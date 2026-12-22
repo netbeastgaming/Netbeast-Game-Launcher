@@ -308,6 +308,20 @@ class SettingsWindow : Form {
     startup.Height = Math.Max(startup.Height, 284);
     Page("General", startup);
 
+    // Voice commands (Windows)
+    if (!Program.Linux) {
+      var voice = Section("\uD83C\uDFA4  Voice commands", 186);
+      var voiceOn = Check("Open and close games with my voice", Settings.VoiceCommands, 44);
+      var wake = Check("Only when I say \u201CNetbeast\u201D first", Settings.VoiceWake, 74);
+      var voiceNote = Note("Say \u201CNetbeast, open Fortnite\u201D or \u201CNetbeast, close the game\u201D. Uses Windows\u2019 own speech recognition, on this PC: nothing you say is recorded or sent anywhere. A closed game gets 10 seconds to save and quit before it\u2019s stopped.", 38, 104, 430);
+      voiceNote.Height = 70;
+      wake.Enabled = Settings.VoiceCommands;
+      voiceOn.CheckedChanged += delegate { Settings.VoiceCommands = voiceOn.Checked; wake.Enabled = voiceOn.Checked; Settings.Save(); };
+      wake.CheckedChanged += delegate { Settings.VoiceWake = wake.Checked; Settings.Save(); };
+      voice.Controls.Add(voiceOn); voice.Controls.Add(wake); voice.Controls.Add(voiceNote);
+      Page("General", voice);
+    }
+
     // Game news
     var news = Section("\uD83D\uDCF0  Game news", 104);
     var showNews = Check("Show the game news ticker", Settings.ShowNews, 42);
@@ -807,7 +821,8 @@ class SettingsWindow : Form {
   string spotifyTitle;
 
   // A small dark box asking for one line of text; null when cancelled
-  string Prompt(string title, string text, string value) {
+  string Prompt(string title, string text, string value) { return PromptFor(this, title, text, value); }
+  internal static string PromptFor(IWin32Window owner, string title, string text, string value) {
     using (var f = new Form { Text = title, ClientSize = new Size(460, 190), FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
                               MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, BackColor = Theme.Bg, ForeColor = Color.White, Font = Theme.Font(10) }) {
       Native.BlackTitleBar(f);
@@ -817,7 +832,7 @@ class SettingsWindow : Form {
       var ok = Theme.FlatButton("OK", 100, 34); ok.TextAlign = ContentAlignment.MiddleCenter; ok.Padding = Padding.Empty; ok.BackColor = Theme.Accent; ok.Location = new Point(226, 140); ok.DialogResult = DialogResult.OK;
       var cancel = Theme.FlatButton("Cancel", 100, 34); cancel.TextAlign = ContentAlignment.MiddleCenter; cancel.Padding = Padding.Empty; cancel.BackColor = Theme.PanelHi; cancel.Location = new Point(340, 140); cancel.DialogResult = DialogResult.Cancel;
       f.Controls.Add(ok); f.Controls.Add(cancel); f.AcceptButton = ok; f.CancelButton = cancel;
-      return f.ShowDialog(this) == DialogResult.OK ? box.Text : null;
+      return f.ShowDialog(owner) == DialogResult.OK ? box.Text : null;
     }
   }
 

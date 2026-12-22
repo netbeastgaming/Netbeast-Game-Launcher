@@ -11,6 +11,19 @@ static class FpsWatch {
   static readonly string[] skip = { "setup", "unins", "crash", "redist", "prereq", "helper", "report", "anticheat", "launcher",
     "vc_redist", "dxsetup", "ue4prereq", "easyanticheat", "battleye", "cefprocess", "webhelper", "updater", "unitycrashhandler" };
 
+  // The running programs of a game (any library game when g is null), for closing it
+  public static List<Process> Processes(Game g, ICollection<string> alsoNames) {
+    var map = index; var found = new List<Process>();
+    Process[] all; try { all = Process.GetProcesses(); } catch { return found; }
+    foreach (var p in all) {
+      string name; try { name = p.ProcessName.ToLowerInvariant(); } catch { p.Dispose(); continue; }
+      Game owner; bool mine = map.TryGetValue(name, out owner) && (g == null || owner == g || (owner.Name == g.Name));
+      if (!mine && alsoNames != null && (alsoNames.Contains(name) || alsoNames.Contains(name + ".exe"))) mine = true;
+      if (mine && p.Id != Process.GetCurrentProcess().Id) found.Add(p); else p.Dispose();
+    }
+    return found;
+  }
+
   // A game from the library that's running right now (started any way: Netbeast, Steam, a desktop shortcut...), or null
   public static Game RunningGame() {
     var map = index;

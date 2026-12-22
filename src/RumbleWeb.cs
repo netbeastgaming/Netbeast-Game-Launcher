@@ -278,6 +278,73 @@ class SpotifyHost : Form {
   internal static void Mute(Form f) { var h = f as SpotifyHost; if (h != null && !h.IsDisposed && h.view.CoreWebView2 != null) Program.Try(() => h.view.CoreWebView2.IsMuted = true); }
 }
 
+// The Spotify player in the main window: Spotify's own embedded player for a song, playlist or album the person picks.
+// Signed in to Spotify (with Premium), whole songs play; otherwise Spotify plays 30-second previews.
+class SpotifyPlayerPanel : Panel {
+  readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(18, 18, 18) };
+  readonly Label title = new Label { AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.White, UseMnemonic = false };
+  readonly Label note = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Color.Gainsboro, Visible = false, Padding = new Padding(16) };
+
+  [MethodImpl(MethodImplOptions.NoInlining)]
+  public static Control Make(Action hide) { return new SpotifyPlayerPanel(hide); }
+
+  SpotifyPlayerPanel(Action hide) {
+    Dock = DockStyle.Right; Width = 360; BackColor = Theme.Panel; Padding = new Padding(10, 10, 14, 10);
+    var head = new Panel { Dock = DockStyle.Top, Height = 34 };
+    title.Font = Theme.Font(10.5f, FontStyle.Bold); title.Text = "\u266B  Spotify";
+    var links = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 196, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Padding = new Padding(0, 8, 0, 0) };
+    Func<string, LinkLabel> link = t => new LinkLabel { Text = t, AutoSize = true, LinkColor = Theme.Cyan, ActiveLinkColor = Color.White, Margin = new Padding(8, 0, 0, 0), Font = Theme.Font(9) };
+    var close = link("Hide"); var change = link("Change\u2026"); var signIn = link("Sign in");
+    links.Controls.Add(close); links.Controls.Add(change); links.Controls.Add(signIn);
+    head.Controls.Add(title); head.Controls.Add(links);
+    var body = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(18, 18, 18), Padding = new Padding(0, 6, 0, 0) };
+    body.Controls.Add(view); body.Controls.Add(note);
+    Controls.Add(body); Controls.Add(head);
+    new ToolTip().SetToolTip(close, "Hide the player (the music keeps playing)");
+    close.LinkClicked += delegate { hide(); };
+    change.LinkClicked += delegate {
+      var pasted = SettingsWindow.PromptFor(FindForm(), "Spotify player", "In Spotify, right-click a song, playlist or album \u2192 Share \u2192 Copy link, then paste it here.\n\nWithout a Spotify Premium sign-in, Spotify plays 30-second previews.", SpotifyLinks.Url(Current()));
+      if (pasted == null) return;
+      var uri = SpotifyLinks.TrackUri(pasted);
+      if (uri == null) { MessageBox.Show(FindForm(), "That doesn't look like a Spotify link. It should start with https://open.spotify.com/track/, /playlist/ or /album/", "Spotify player"); return; }
+      Settings.PlayerSpotify = uri; Settings.Save(); Load();
+    };
+    signIn.LinkClicked += delegate { Program.Try(() => SpotifySignIn.Run(FindForm())); Load(); };
+    HandleCreated += async delegate {
+      try {
+        await view.EnsureCoreWebView2Async(await SpotifyHost.Env());
+        view.CoreWebView2.Settings.AreDevToolsEnabled = false;
+        // links in the player (an artist, "Open in Spotify") open in the browser instead of inside the panel
+        view.CoreWebView2.NewWindowRequested += (o, e) => { e.Handled = true; OpenOutside(e.Uri); };
+        view.CoreWebView2.NavigationStarting += (o, e) => {
+          Uri at; if (Uri.TryCreate(e.Uri, UriKind.Absolute, out at) && !(at.Host == "open.spotify.com" && at.AbsolutePath.StartsWith("/embed/"))) { e.Cancel = true; OpenOutside(e.Uri); }
+        };
+        Load();
+      } catch (WebView2RuntimeNotFoundException) { Show("The Spotify player needs Microsoft Edge WebView2, which isn't installed on this PC."); }
+      catch (Exception x) { Show("The Spotify player couldn't open: " + x.Message); }
+    };
+  }
+
+  static string Current() { return SpotifyLinks.TrackUri(Settings.PlayerSpotify) ?? Settings.DefaultPlayerSpotify; }
+  static void OpenOutside(string url) {
+    Uri at; if (url == null || !Uri.TryCreate(url, UriKind.Absolute, out at) || at.Scheme != "https") return;
+    Program.Try(() => System.Diagnostics.Process.Start(url));
+  }
+  void Show(string what) { note.Text = what; note.Visible = true; view.Visible = false; }
+
+  new void Load() {
+    if (view.CoreWebView2 == null) return;
+    var p = Current().Split(':');
+    view.CoreWebView2.Navigate("https://open.spotify.com/embed/" + p[1] + "/" + p[2] + "?theme=0");
+    var uri = Current();
+    title.Text = "\u266B  Spotify " + SpotifyLinks.Kind(uri);
+    new System.Threading.Thread(() => {
+      var t = SpotifyLinks.Title(uri);
+      if (t != null) Program.Try(() => BeginInvoke((Action)(() => { if (Current() == uri) title.Text = "\u266B  " + t; })));
+    }) { IsBackground = true }.Start();
+  }
+}
+
 // "Sign in to Spotify": Spotify's own sign-in page, so a Premium account can play the whole song
 class SpotifySignIn : Form {
   readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill };

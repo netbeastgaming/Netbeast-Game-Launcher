@@ -31,6 +31,7 @@ static class Gamepad {
     return false;
   }
 
+  public static bool Connected { get { return Program.Linux ? reader != null : slot >= 0; } }
   public static Pad Read() {
     if (Program.Linux) return LinuxRead();
     XState s;
