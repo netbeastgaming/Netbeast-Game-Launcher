@@ -6,17 +6,11 @@ A dark-themed game hub that puts all your games in one place. Runs on Windows an
 
 ![Netbeast home screen](media/home.png)
 
-| Steam friends | Settings |
-|---|---|
-| ![Steam friends list](media/steam-friends.png) | ![Settings](media/settings.png) |
-| **Minimal mode** | **Holiday theme** |
-| ![Minimal mode](media/minimal-mode.png) | ![Holiday theme](media/holiday-theme.png) |
-
 ### The "forge" intro
 
 ![Netbeast intro animation](media/netbeast-intro.gif)
 
-<sub>These are rendered in the build environment to preview the layout; on Windows the text uses the system fonts. A full-quality version of the intro is in [media/netbeast-intro.mp4](media/netbeast-intro.mp4).</sub>
+<sub>The intro preview is rendered from the animation; on Windows the text uses the system fonts. A full-quality version is in [media/netbeast-intro.mp4](media/netbeast-intro.mp4).</sub>
 
 ## Features
 
