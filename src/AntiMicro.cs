@@ -65,6 +65,7 @@ static class AntiMicro {
 
   // A game started: load its profile (AntiMicroX passes this on to a copy that's already running)
   public static void GameStarted(Game g) {
+    if (!Settings.UseAntiMicro) return;
     var p = ProfileFor(g);
     if (p == null || Exe == null) return;
     Program.Try(() => { Run("--tray --profile \"" + p + "\""); loadedFor = g; });
@@ -74,6 +75,7 @@ static class AntiMicro {
   // AntiMicroX's --unload wants a controller after it ("missing value after --unload" without one), so unload each
   // connected controller by its number. A number with no controller is simply ignored.
   public static void GameEnded(Game g) {
+    if (!Settings.UseAntiMicro) { loadedFor = null; return; }
     if (loadedFor == null || (g != null && loadedFor != g)) return;
     loadedFor = null;
     Program.Try(() => {
