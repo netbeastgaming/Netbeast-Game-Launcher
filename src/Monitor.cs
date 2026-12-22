@@ -248,6 +248,8 @@ class MonitorBar : Control {
 
   public void Display(Snapshot s) { if (InvokeRequired) { BeginInvoke((Action)(() => Display(s))); return; } var keep = snap; snap = s; snap.Fps = keep.Fps; snap.FpsGame = keep.FpsGame; snap.PlayingNoFps = keep.PlayingNoFps; Invalidate(); }
   public void SetSpecs(string text) { if (InvokeRequired) { BeginInvoke((Action)(() => SetSpecs(text))); return; } specs = text; Invalidate(); }
+  string statusLine = "";
+  public void SetStatus(string text) { text = text ?? ""; if (statusLine == text) return; if (InvokeRequired) { BeginInvoke((Action)(() => SetStatus(text))); return; } statusLine = text; Invalidate(); }
 
   // Clicking CPU TEMP when the helper isn't running starts it (Windows asks permission)
   public event Action CpuTempClicked;
@@ -262,7 +264,7 @@ class MonitorBar : Control {
     bool over = settingsArea.Contains(e.Location), overF = friendsArea.Contains(e.Location), overC = closeArea.Contains(e.Location);
     if (over != overSettings) { overSettings = over; Invalidate(Rectangle.Ceiling(settingsArea)); var h = SettingsHover; if (h != null) h(over ? "Settings" : null); }
     if (overF != overFriends) { overFriends = overF; Invalidate(Rectangle.Ceiling(friendsArea)); var h = SettingsHover; if (h != null) h(overF ? "Steam friends" : null); }
-    if (overC != overClose) { overClose = overC; Invalidate(Rectangle.Ceiling(closeArea)); }
+    if (overC != overClose) { overClose = overC; Invalidate(Rectangle.Ceiling(closeArea)); var h = SettingsHover; if (h != null) h(overC ? "Close game launchers" : null); }
     over |= overF || overC;
     Cursor = over || (cpuTempArea.Contains(e.Location) && !Program.Linux && Settings.CpuTemp && !Sensor.Running) ? Cursors.Hand : Cursors.Default;
   }
@@ -330,19 +332,29 @@ class MonitorBar : Control {
       using (var b = new SolidBrush(Theme.Dim))
         g.DrawString("FPS: turn on CPU temp in Settings", Theme.Font(8.5f), b, new RectangleF(x + 290, 12, Math.Max(0, Width - 24 - (x + 290)), 18), fmt);
     }
-    // "Close game launchers" button on the bottom row (Windows only)
+    // "Close game launchers" — a compact icon button on the bottom row (Windows only); hover shows its name
     float specsRight = Width - 48;
     if (!Program.Linux) {
-      var label = "\u2715  Close game launchers";
-      var font = Theme.Font(9, FontStyle.Bold);
-      float w = g.MeasureString(label, font).Width + 24;
-      closeArea = new RectangleF(Width - 24 - w, 36, w, 23);
+      closeArea = new RectangleF(Width - 24 - 32, 32, 32, 28);
       using (var p = Theme.Round(closeArea, 6)) using (var b = new SolidBrush(overClose ? Theme.Accent : Theme.PanelHi)) g.FillPath(b, p);
+      using (var icon = new Font("Segoe UI Symbol", 12.5f))
       using (var b = new SolidBrush(Color.White))
       using (var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-        g.DrawString(label, font, b, closeArea, fmt);
-      specsRight = closeArea.X - 24 - 24;
+        g.DrawString("\u23FB", icon, b, new RectangleF(closeArea.X, closeArea.Y, closeArea.Width, closeArea.Height), fmt);
+      specsRight = closeArea.X - 24;
     } else closeArea = RectangleF.Empty;
+    // the status line, drawn just to the left of the Close-launchers icon
+    float rowRight = (!Program.Linux ? closeArea.X : (float)Width - 24) - 14;
+    if (statusLine != "") {
+      var sfont = Theme.Font(9);
+      float maxW = Math.Max(0, (rowRight - 24) * 0.66f);
+      float sw = Math.Min(g.MeasureString(statusLine, sfont).Width + 2, maxW);
+      var srect = new RectangleF(rowRight - sw, 39, sw, 20);
+      using (var b = new SolidBrush(Color.FromArgb(205, 212, 228)))
+      using (var fmt = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+        g.DrawString(statusLine, sfont, b, srect, fmt);
+      specsRight = srect.X - 16;
+    }
     using (var b = new SolidBrush(Theme.Dim))
     using (var fmt = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
       g.DrawString(specs, Theme.Font(9), b, new RectangleF(24, 39, Math.Max(40, specsRight - 24), 20), fmt);

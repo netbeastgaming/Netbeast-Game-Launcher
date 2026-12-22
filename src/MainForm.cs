@@ -36,6 +36,9 @@ class MainForm : Form {
   readonly GameGrid grid = new GameGrid();
   readonly TextBox search = new TextBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, Font = Theme.Font(12) };
   readonly Label status = new Label { Dock = DockStyle.Bottom, Height = 30, ForeColor = Theme.Dim, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(22, 0, 0, 0) };
+  string statusBase = "";                 // the resting summary ("N games · …") the status line returns to
+  DateTime statusStamp;                   // when the status text last changed, so transient messages can time out
+  readonly System.Windows.Forms.Timer statusRevert = new System.Windows.Forms.Timer { Interval = 1000 };
   readonly Label empty = new Label { Dock = DockStyle.Fill, ForeColor = Theme.Dim, TextAlign = ContentAlignment.MiddleCenter, Font = Theme.Font(12), Visible = false };
   readonly MonitorBar monitor = new MonitorBar();
   readonly WeatherCard weather = new WeatherCard();
@@ -81,10 +84,18 @@ class MainForm : Form {
       }
     }) { IsBackground = true }.Start();
     StreamerMode.Status += msg => Program.Try(() => BeginInvoke((Action)(() => { if (!Settings.StreamerMode) return; streamNote = msg.Replace("Streamer mode: ", "Last change: "); lastStreamerMsg = msg; if (friends != null) friends.SetStreamer(msg); ShowStreamBadge(); })));
+    // the status line is shown in the bottom bar (left of the Close-launchers icon); this label is just its off-screen text holder
+    status.TextChanged += delegate { statusStamp = DateTime.UtcNow; monitor.SetStatus(status.Text); };
+    statusRevert.Tick += delegate {
+      if (statusBase == "" || scanning || Voice.Listening) return;
+      if (status.Text != statusBase && (DateTime.UtcNow - statusStamp).TotalSeconds >= 6) status.Text = statusBase;
+    };
+    statusRevert.Start();
+    Disposed += delegate { statusRevert.Dispose(); };
     var side = BuildSidebar();
     var top = BuildTopBar();
     var content = contentPanel = new Panel { Dock = DockStyle.Fill };
-    content.Controls.Add(grid); content.Controls.Add(empty); content.Controls.Add(status); content.Controls.Add(nowPlaying);
+    content.Controls.Add(grid); content.Controls.Add(empty); content.Controls.Add(nowPlaying);   // status now lives in the bottom monitor bar, not under the games
     // docked controls are laid out from the last added to the first
     Controls.Add(content); Controls.Add(top); Controls.Add(side); Controls.Add(ticker); Controls.Add(monitor);
     ticker.Visible = Settings.ShowNews;
@@ -288,7 +299,7 @@ class MainForm : Form {
     ApplyNews();
     if (on) { if (player != null) player.Visible = false; }
     else if (Settings.PlayerOpen) ShowPlayer(true);
-    if (on) { if (friends != null) friends.Visible = false; monitor.FriendsOn = false; PlaceStatus(); }
+    if (on) { if (friends != null) friends.Visible = false; monitor.FriendsOn = false; }
     else if (Settings.FriendsOpen) ShowFriends(true);
     ShowMini();
     if (voiceButton != null) ApplyVoice(false);
@@ -381,24 +392,7 @@ class MainForm : Form {
     }
     if (friends != null) friends.Visible = on && !Settings.Minimal;
     monitor.FriendsOn = friends != null && friends.Visible; monitor.Invalidate();
-    PlaceStatus();
     if (Settings.FriendsOpen != on) { Settings.FriendsOpen = on; Settings.Save(); }
-  }
-
-  // The status line normally lives at the bottom under the games; while the Steam friends panel is open it
-  // moves into that panel (under the list), and falls back under the games whenever the panel is closed.
-  void PlaceStatus() {
-    bool inFriends = friends != null && friends.Visible;
-    var parent = inFriends ? (Control)friends : (Control)contentPanel;
-    if (status.Parent != parent) { if (status.Parent != null) status.Parent.Controls.Remove(status); parent.Controls.Add(status); }
-    status.Dock = DockStyle.Bottom;
-    if (inFriends) {
-      status.Height = 46; status.Padding = new Padding(10, 5, 8, 5); status.TextAlign = ContentAlignment.TopLeft;
-      friends.Controls.SetChildIndex(status, 1);   // just under the friends list, above the Refresh bar and streamer strip
-    } else {
-      status.Height = 30; status.Padding = new Padding(22, 0, 0, 0); status.TextAlign = ContentAlignment.MiddleLeft;
-      if (nowPlaying != null && contentPanel.Controls.Contains(nowPlaying)) contentPanel.Controls.SetChildIndex(nowPlaying, contentPanel.Controls.Count - 1);
-    }
   }
   Panel miniHolder, sidePanel;
 
@@ -859,6 +853,7 @@ class MainForm : Form {
     if (!scanning && padUsed) status.Text = PadHint;
     else if (!scanning)
       status.Text = (driveFilter != null ? "Showing games on " + Storage.Short(driveFilter) + " \u2014 click here to show all drives   \u00B7   " : "") + games.Count + " games   \u00B7   " + (Library.EpicNote != "" ? Library.EpicNote + "   \u00B7   " : "") + "\u2605 = likely runs without its launcher   \u00B7   right-click a game for more";
+    if (!scanning) statusBase = status.Text;     // the resting summary a transient message reverts to
   }
 
   ContextMenuStrip TileMenu(Game g) {
