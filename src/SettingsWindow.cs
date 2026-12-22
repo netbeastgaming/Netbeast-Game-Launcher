@@ -479,6 +479,8 @@ class SettingsWindow : Form {
     updates.Controls.Add(updateNote); updates.Controls.Add(updateButton); updates.Controls.Add(autoCheck);
     Page("General", updates);
 
+    Page("General", CrashSection());
+
     // Reset to default
     var reset = Section("\u21BA  Reset", 146);
     reset.Controls.Add(Note("Puts every setting back the way it was when Netbeast was first installed, then restarts Netbeast. Your favourites, the games you added, your connected accounts, save backups and play history are kept.", 16, 42, 450));
@@ -872,6 +874,23 @@ class SettingsWindow : Form {
       show(); launchersChanged = true;
     };
     box.Controls.Add(who); box.Controls.Add(button);
+    return box;
+  }
+
+  Control CrashSection() {
+    var box = Section("\uD83D\uDC1E  Crash reports", 212);
+    var on = Check("Send a crash report to the developer if Netbeast crashes", Settings.SendCrashReports, 42);
+    on.CheckedChanged += delegate { Settings.SendCrashReports = on.Checked; Settings.Save(); };
+    box.Controls.Add(on);
+    box.Controls.Add(Note("If Netbeast ever crashes it saves the details to crash.log and \u2014 with this on \u2014 sends them to the developer so it can be fixed. You're always shown what happened, and reports leave out your Windows user name.", 38, 68, 452));
+    var webLabel = new Label { Text = "Send to (Discord webhook URL) \u2014 optional, for your own builds:", AutoSize = true, Location = new Point(16, 132), ForeColor = Theme.Dim, Font = Theme.Font(8.5f) };
+    var web = new TextBox { Location = new Point(16, 154), Width = 338, BackColor = Theme.PanelHi, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
+    if (Settings.CrashWebhook != "") web.Text = Settings.CrashWebhook; else Theme.Placeholder(web, "https://discord.com/api/webhooks/\u2026");
+    web.Leave += delegate { Settings.CrashWebhook = web.Text.Trim(); Settings.Save(); };
+    var view = Theme.FlatButton("View crash log", 132, 30);
+    view.TextAlign = ContentAlignment.MiddleCenter; view.Padding = Padding.Empty; view.BackColor = Theme.PanelHi; view.Location = new Point(362, 153);
+    view.Click += delegate { Program.Try(() => { if (System.IO.File.Exists(CrashReport.LogPath)) Program.Open(CrashReport.LogPath); else MessageBox.Show("No crashes have been logged \u2014 nice.", "Crash log", MessageBoxButtons.OK, MessageBoxIcon.Information); }); };
+    box.Controls.AddRange(new Control[] { webLabel, web, view });
     return box;
   }
 

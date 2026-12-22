@@ -52,8 +52,8 @@ static class Program {
     Application.SetCompatibleTextRenderingDefault(false);
     Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
     Ui = new WindowsFormsSynchronizationContext();
-    Application.ThreadException += (o, e) => Report(e.Exception);
-    AppDomain.CurrentDomain.UnhandledException += (o, e) => Report(e.ExceptionObject as Exception);
+    Application.ThreadException += (o, e) => CrashReport.Handle(e.Exception, "UI thread");
+    AppDomain.CurrentDomain.UnhandledException += (o, e) => CrashReport.Handle(e.ExceptionObject as Exception, "background thread");
 
     bool tray = args.Any(a => a.Equals("/tray", StringComparison.OrdinalIgnoreCase));
     Settings.Load();
@@ -66,14 +66,7 @@ static class Program {
     Environment.Exit(0);
   }
 
-  public static void Report(Exception x) {
-    var log = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Netbeast-error.txt");
-    try { File.AppendAllText(log, DateTime.Now + Environment.NewLine + x + Environment.NewLine + Environment.NewLine); } catch { }
-    try {
-      MessageBox.Show((x == null ? "Unknown error" : x.Message) + "\n\nDetails were saved to Netbeast-error.txt on your desktop.",
-        "Netbeast error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-    } catch { }
-  }
+  public static void Report(Exception x) { CrashReport.Handle(x, "reported"); }
 
   public static void Try(Action a) { try { a(); } catch { } }
   public static bool Try2(Action a) { try { a(); return true; } catch { return false; } }
@@ -127,6 +120,8 @@ static class Settings {
   public static string PlayerSpotify = DefaultPlayerSpotify;
   public static bool PlayerOpen, MiniPlayer = true;
   public static bool MenuSounds = true;
+  public static bool SendCrashReports = true;      // send a crash report to the developer when Netbeast crashes
+  public static string CrashWebhook = "";          // where to send it (a Discord webhook URL); empty = use the one built into this copy
   public static bool Minimal;
   public static bool FriendsOpen;
   public static bool DefenderAsked;
@@ -203,6 +198,8 @@ static class Settings {
         else if (k == "playerOpen") PlayerOpen = v == "1";
         else if (k == "miniPlayer") MiniPlayer = v != "0";
         else if (k == "menuSounds") MenuSounds = v != "0";
+        else if (k == "sendCrashReports") SendCrashReports = v != "0";
+        else if (k == "crashWebhook") CrashWebhook = v;
         else if (k == "minimalMode") Minimal = v == "1";
         else if (k == "friendsOpen") FriendsOpen = v == "1";
         else if (k == "defenderAsked") DefenderAsked = v == "1";
@@ -234,7 +231,7 @@ static class Settings {
   public static void Save() {
     try {
       var lines = new List<string> { "city=" + City, "autoClose=" + (AutoClose ? "1" : "0"), "skipIntro=" + (SkipIntro ? "1" : "0"), "introMusic=" + (IntroMusic ? "1" : "0"), "checkUpdates=" + (CheckUpdates ? "1" : "0"), "showNews=" + (ShowNews ? "1" : "0"), "driveRescan=" + (DriveRescan ? "1" : "0"), "controller=" + (Controller ? "1" : "0"), "epicDirect=" + (EpicDirect ? "1" : "0"), "steamDirect=" + (SteamDirect ? "1" : "0"), "listView=" + (ListView ? "1" : "0"), "cpuTemp=" + (CpuTemp ? "1" : "0"), "fullScreen=" + (FullScreen ? "1" : "0"), "theme=" + Theme, "accent=" + Accent, "priority=" + Priority, "monitor=" + Monitor, "lastBounds=" + LastBounds, "hidden=" + string.Join(",", Hidden.ToArray()), "favorites=" + string.Join("|", Favorites.ToArray()), "sort=" + Sort, "introSong=" + IntroSong, "backupDir=" + BackupDir, "autoBackup=" + (AutoBackup ? "1" : "0"), "hoverCard=" + (HoverCard ? "1" : "0"), "transparent=" + (Transparent ? "1" : "0"), "opacity=" + OpacityLevel, "hidusbf=" + HidusbfSetup, "streamerMode=" + (StreamerMode ? "1" : "0"), "helperAtStartup=" + (HelperAtStartup ? "1" : "0"), "perfGroup=" + (PerfGroupJoined ? "1" : "0"), "streamTwitch=" + (StreamTwitch ? "1" : "0"), "streamOnlyLive=" + (StreamOnlyLive ? "1" : "0"),
-      "streamPlaying=" + StreamPlayingTitle, "streamIdle=" + StreamIdleTitle, "streamKick=" + (StreamKick ? "1" : "0"), "streamYouTube=" + (StreamYouTube ? "1" : "0"), "streamRumble=" + (StreamRumble ? "1" : "0"), "streamTikTok=" + (StreamTikTok ? "1" : "0"), "tiktokCategories=" + TikTokCategories, "introSpotifySong=" + IntroSpotify, "playerSpotify=" + PlayerSpotify, "playerOpen=" + (PlayerOpen ? "1" : "0"), "miniPlayer=" + (MiniPlayer ? "1" : "0"), "menuSounds=" + (MenuSounds ? "1" : "0"), "minimalMode=" + (Minimal ? "1" : "0"), "friendsOpen=" + (FriendsOpen ? "1" : "0"), "defenderAsked=" + (DefenderAsked ? "1" : "0"), "useAntiMicro=" + (UseAntiMicro ? "1" : "0"), "holidayThemes=" + (HolidayThemes ? "1" : "0"), "voiceCommands=" + (VoiceCommands ? "1" : "0"), "voiceWake=" + (VoiceWake ? "1" : "0"),
+      "streamPlaying=" + StreamPlayingTitle, "streamIdle=" + StreamIdleTitle, "streamKick=" + (StreamKick ? "1" : "0"), "streamYouTube=" + (StreamYouTube ? "1" : "0"), "streamRumble=" + (StreamRumble ? "1" : "0"), "streamTikTok=" + (StreamTikTok ? "1" : "0"), "tiktokCategories=" + TikTokCategories, "introSpotifySong=" + IntroSpotify, "playerSpotify=" + PlayerSpotify, "playerOpen=" + (PlayerOpen ? "1" : "0"), "miniPlayer=" + (MiniPlayer ? "1" : "0"), "menuSounds=" + (MenuSounds ? "1" : "0"), "sendCrashReports=" + (SendCrashReports ? "1" : "0"), "crashWebhook=" + CrashWebhook, "minimalMode=" + (Minimal ? "1" : "0"), "friendsOpen=" + (FriendsOpen ? "1" : "0"), "defenderAsked=" + (DefenderAsked ? "1" : "0"), "useAntiMicro=" + (UseAntiMicro ? "1" : "0"), "holidayThemes=" + (HolidayThemes ? "1" : "0"), "voiceCommands=" + (VoiceCommands ? "1" : "0"), "voiceWake=" + (VoiceWake ? "1" : "0"),
       "streamChangeTitle=" + (StreamChangeTitle ? "1" : "0"), "streamIdleCategory=" + StreamIdleCategory, "profiles=" + string.Join("\t", Profiles.Select(kv => kv.Key + "|" + kv.Value).ToArray()) };
       lines.AddRange(Added.Distinct(StringComparer.OrdinalIgnoreCase).Select(a => "added=" + a));
       lines.AddRange(Emulators.Select(e => "emu=" + e.Save()));

@@ -10,7 +10,7 @@ if not exist "%CSC%" (
 if not exist bin mkdir bin
 rem The official release keeps its Google secret in src\BuiltInKeys.cs (not in the repo). Without it, YouTube uses your own keys.
 if not exist src\BuiltInKeys.cs (
-  > src\BuiltInKeys.cs echo static class BuiltInKeys { public const string GoogleSecret = ""; }
+  > src\BuiltInKeys.cs echo static class BuiltInKeys { public const string GoogleSecret = ""; public const string CrashWebhook = ""; }
 )
 "%CSC%" /nologo /target:winexe /optimize+ /win32icon:src\Netbeast.ico /out:bin\Netbeast.exe ^
   /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Management.dll /r:System.Xml.dll /r:System.Xml.Linq.dll /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll ^
