@@ -82,7 +82,7 @@ class SettingsWindow : Form {
     var theme = Section("\uD83C\uDFA8  Theme", 160);
     theme.Controls.Add(Note("Current theme", 16, 42));
     var holiday = Themes.ActiveHoliday();
-    theme.Controls.Add(new Label { Text = holiday != null ? holiday.Emoji + " " + holiday.Name + " theme (your theme comes back after)" : Settings.Theme + (Settings.Accent != "" ? " with a custom accent" : ""), AutoSize = true, Location = new Point(16, 62), ForeColor = Color.White, Font = Theme.Font(11, FontStyle.Bold) });
+    theme.Controls.Add(new Label { Text = holiday != null ? holiday.Emoji + " " + holiday.Name + " theme" : Settings.Theme + (Settings.Accent != "" ? " with a custom accent" : ""), AutoSize = false, AutoEllipsis = true, Size = new Size(264, 24), Location = new Point(16, 62), ForeColor = Color.White, Font = Theme.Font(11, FontStyle.Bold) });
     var themes = Theme.FlatButton("Open theme manager\u2026", 168, 36);
     themes.TextAlign = ContentAlignment.MiddleCenter; themes.Padding = Padding.Empty; themes.BackColor = Theme.Accent; themes.Location = new Point(292, 46);
     themes.Click += delegate { if (ThemeWindow.Open(this)) Program.Restart(); };
