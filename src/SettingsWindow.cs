@@ -269,11 +269,31 @@ class SettingsWindow : Form {
     var pickSong = Theme.FlatButton("Use my own song\u2026", 150, 32);
     pickSong.TextAlign = ContentAlignment.MiddleCenter; pickSong.Padding = Padding.Empty; pickSong.BackColor = Theme.PanelHi; pickSong.Location = new Point(296, 172);
     var resetSong = new LinkLabel { Text = "Use Netbeast's music", AutoSize = true, Location = new Point(300, 210), LinkColor = Theme.Cyan, ActiveLinkColor = Color.White };
+    var spotify = Theme.FlatButton("Use a Spotify song\u2026", 150, 32);
+    spotify.TextAlign = ContentAlignment.MiddleCenter; spotify.Padding = Padding.Empty; spotify.BackColor = Color.FromArgb(30, 150, 75); spotify.Location = new Point(296, 210);
+    spotify.FlatAppearance.MouseOverBackColor = Color.FromArgb(40, 180, 90);
+    var spotifySignIn = new LinkLabel { Text = "Sign in to Spotify (for the full song)", AutoSize = true, Location = new Point(38, 248), LinkColor = Theme.Cyan, ActiveLinkColor = Color.White };
+    resetSong.Location = new Point(300, 250);
+    spotify.Visible = spotifySignIn.Visible = !Program.Linux;
     Action showSong = () => {
       bool own = Settings.IntroSong != "" && System.IO.File.Exists(Settings.IntroSong);
-      song.Text = own ? "Song: " + System.IO.Path.GetFileName(Settings.IntroSong) : "Song: Netbeast's own heavy rock track";
-      resetSong.Visible = own;
+      bool sp = Settings.IntroSpotify != "" && !Program.Linux;
+      song.Text = sp ? "Song: Spotify \u2014 " + (spotifyTitle ?? "loading the name\u2026") : own ? "Song: " + System.IO.Path.GetFileName(Settings.IntroSong) : "Song: Netbeast's own heavy rock track";
+      resetSong.Visible = own || sp;
+      spotifySignIn.Visible = sp;
+      if (sp && spotifyTitle == null) {
+        var uri = Settings.IntroSpotify;
+        new System.Threading.Thread(() => { var t = SpotifyLinks.Title(uri); Program.Try(() => BeginInvoke((Action)(() => { if (Settings.IntroSpotify == uri) { spotifyTitle = t ?? SpotifyLinks.Url(uri); song.Text = "Song: Spotify \u2014 " + spotifyTitle; } }))); }) { IsBackground = true }.Start();
+      }
     };
+    spotify.Click += delegate {
+      var pasted = Prompt("Use a Spotify song", "In Spotify, right-click a song \u2192 Share \u2192 Copy Song Link, then paste it here.\n\nWithout a Spotify Premium sign-in, Spotify plays its 30-second preview.", "");
+      if (pasted == null) return;
+      var uri = SpotifyLinks.TrackUri(pasted);
+      if (uri == null) { MessageBox.Show(this, "That doesn't look like a Spotify song link. It should look like https://open.spotify.com/track/\u2026", "Use a Spotify song"); return; }
+      Settings.IntroSpotify = uri; Settings.IntroMusic = true; music.Checked = true; Settings.Save(); spotifyTitle = null; showSong();
+    };
+    spotifySignIn.LinkClicked += delegate { Program.Try(() => SpotifySignIn.Run(this)); };
     showSong();
     pickSong.Click += delegate {
       using (var d = new OpenFileDialog { Title = "Choose a song for the intro", Filter = Program.Linux ? "WAV files (*.wav)|*.wav" : "Music files (*.mp3;*.wav;*.wma)|*.mp3;*.wav;*.wma" }) {
@@ -281,8 +301,10 @@ class SettingsWindow : Form {
         Settings.IntroSong = d.FileName; Settings.IntroMusic = true; music.Checked = true; Settings.Save(); showSong();
       }
     };
-    resetSong.LinkClicked += delegate { Settings.IntroSong = ""; Settings.Save(); showSong(); };
-    startup.Controls.Add(song); startup.Controls.Add(pickSong); startup.Controls.Add(resetSong);
+    resetSong.LinkClicked += delegate { Settings.IntroSong = ""; Settings.IntroSpotify = ""; Settings.Save(); showSong(); };
+    pickSong.Click += delegate { if (Settings.IntroSong != "") { Settings.IntroSpotify = ""; Settings.Save(); showSong(); } };   // a file replaces a Spotify song
+    startup.Controls.Add(song); startup.Controls.Add(pickSong); startup.Controls.Add(spotify); startup.Controls.Add(spotifySignIn); startup.Controls.Add(resetSong);
+    startup.Height = Math.Max(startup.Height, 284);
     Page("General", startup);
 
     // Game news
@@ -779,6 +801,23 @@ class SettingsWindow : Form {
     var c = string.IsNullOrEmpty(Settings.City) ? WeatherCard.DefaultCity : Settings.City;
     int bar = c.IndexOf('|');
     city.Text = bar > 0 ? c.Substring(0, bar) : c;
+  }
+
+  string spotifyTitle;
+
+  // A small dark box asking for one line of text; null when cancelled
+  string Prompt(string title, string text, string value) {
+    using (var f = new Form { Text = title, ClientSize = new Size(460, 190), FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
+                              MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, BackColor = Theme.Bg, ForeColor = Color.White, Font = Theme.Font(10) }) {
+      Native.BlackTitleBar(f);
+      f.Controls.Add(new Label { Text = text, Location = new Point(20, 16), Size = new Size(420, 76), ForeColor = Color.Gainsboro });
+      var box = new TextBox { Text = value, Location = new Point(20, 98), Width = 420, BackColor = Theme.PanelHi, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
+      f.Controls.Add(box);
+      var ok = Theme.FlatButton("OK", 100, 34); ok.TextAlign = ContentAlignment.MiddleCenter; ok.Padding = Padding.Empty; ok.BackColor = Theme.Accent; ok.Location = new Point(226, 140); ok.DialogResult = DialogResult.OK;
+      var cancel = Theme.FlatButton("Cancel", 100, 34); cancel.TextAlign = ContentAlignment.MiddleCenter; cancel.Padding = Padding.Empty; cancel.BackColor = Theme.PanelHi; cancel.Location = new Point(340, 140); cancel.DialogResult = DialogResult.Cancel;
+      f.Controls.Add(ok); f.Controls.Add(cancel); f.AcceptButton = ok; f.CancelButton = cancel;
+      return f.ShowDialog(this) == DialogResult.OK ? box.Text : null;
+    }
   }
 
   static Panel Section(string title, int height) {
