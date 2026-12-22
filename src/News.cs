@@ -54,7 +54,7 @@ static class News {
 
 class NewsTicker : Control {
   readonly SynchronizationContext ui = Program.Ui ?? new WindowsFormsSynchronizationContext();
-  readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer { Interval = 16 };
+  readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer { Interval = 33 };     // 30 steps a second
   readonly System.Windows.Forms.Timer refresh = new System.Windows.Forms.Timer { Interval = 30 * 60 * 1000 };
   readonly List<KeyValuePair<RectangleF, NewsItem>> spots = new List<KeyValuePair<RectangleF, NewsItem>>();
   List<NewsItem> items = new List<NewsItem>();
@@ -67,15 +67,54 @@ class NewsTicker : Control {
   public NewsTicker() {
     Dock = DockStyle.Bottom; Height = 36; DoubleBuffered = true;
     SetStyle(ControlStyles.ResizeRedraw, true);
-    tick.Tick += delegate { if (hovered == null && items.Count > 0) { offset += 1.1f; Invalidate(); } };
+    tick.Tick += delegate { if (hovered == null && items.Count > 0 && Showing()) { offset += 2.2f; Invalidate(); } };
     refresh.Tick += delegate { Load(); };
   }
 
   public void Start() { tick.Start(); refresh.Start(); if (items.Count == 0) Load(); }
+
+  // Only move when someone can see it: not while Netbeast is minimized or in the tray, or while a game is running
+  bool Showing() {
+    if (!Visible) return false;
+    var f = FindForm();
+    if (f == null || !f.Visible || f.WindowState == FormWindowState.Minimized) return false;
+    return PlayTracker.Current == null;
+  }
+
+  // The headlines are drawn once into a strip; each step just slides that picture (redrawing all the text 60 times a second was costly)
+  Bitmap strip; NewsItem stripHover; List<NewsItem> stripItems; int stripHeight;
+  void Forget() { if (strip != null) { strip.Dispose(); strip = null; } }
+  Bitmap Strip(Graphics like) {
+    if (strip != null && stripItems == items && stripHover == hovered && stripHeight == Height) return strip;
+    Forget();
+    var titleFont = Theme.Font(9.5f); var sourceFont = Theme.Font(8.5f, FontStyle.Bold);
+    foreach (var n in items)
+      if (n.Width == 0) n.Width = like.MeasureString(n.Source, sourceFont).Width + 8 + like.MeasureString(n.Title, titleFont).Width + Gap;
+    int w = Math.Max(1, (int)Math.Ceiling(items.Sum(n => n.Width)));
+    var b = new Bitmap(w, Math.Max(1, Height));
+    using (var g = Graphics.FromImage(b)) {
+      g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+      g.Clear(Color.FromArgb(17, 18, 26));
+      float x = 0;
+      using (var gold = new SolidBrush(Theme.Gold)) using (var dot = new SolidBrush(Theme.Accent)) using (var pen = new Pen(Theme.Cyan))
+        foreach (var n in items) {
+          var sw = g.MeasureString(n.Source, sourceFont).Width;
+          g.DrawString(n.Source, sourceFont, gold, x, 10);
+          var tx = x + sw + 8; var tw = n.Width - sw - 8 - Gap;
+          bool over = n == hovered;
+          g.DrawString(n.Title, titleFont, over ? Brushes.White : Brushes.Gainsboro, tx, 8.5f);
+          if (over) g.DrawLine(pen, tx + 2, 27, tx + tw - 2, 27);
+          g.FillEllipse(dot, x + n.Width - Gap / 2 - 3, 15, 6, 6);
+          x += n.Width;
+        }
+    }
+    strip = b; stripItems = items; stripHover = hovered; stripHeight = Height;
+    return strip;
+  }
   public void Stop() { tick.Stop(); refresh.Stop(); }
 
   protected override void Dispose(bool disposing) {
-    if (disposing) { tick.Dispose(); refresh.Dispose(); }
+    if (disposing) { tick.Dispose(); refresh.Dispose(); Forget(); }
     base.Dispose(disposing);
   }
 
@@ -115,31 +154,22 @@ class NewsTicker : Control {
     g.Clear(Color.FromArgb(17, 18, 26));
     using (var line = new Pen(Theme.Line)) g.DrawLine(line, 0, 0, Width, 0);
     spots.Clear();
-    var titleFont = Theme.Font(9.5f); var sourceFont = Theme.Font(8.5f, FontStyle.Bold);
+    var titleFont = Theme.Font(9.5f);
 
     if (message != null) {
       using (var dim = new SolidBrush(Theme.Dim)) g.DrawString(message, titleFont, dim, BadgeWidth + 16, 9);
     } else if (items.Count > 0) {
-      foreach (var n in items)
-        if (n.Width == 0) n.Width = g.MeasureString(n.Source, sourceFont).Width + 8 + g.MeasureString(n.Title, titleFont).Width + Gap;
+      var picture = Strip(g);
       float total = items.Sum(n => n.Width);
       if (total > 0) offset %= total;
       g.SetClip(new RectangleF(BadgeWidth, 0, Width - BadgeWidth, Height));
-      float x = BadgeWidth + 14 - offset;
-      int i = 0;
-      while (x < Width && i < items.Count * 3) {
+      float start = BadgeWidth + 14 - offset;
+      for (float x0 = start; x0 < Width; x0 += total) { g.DrawImageUnscaled(picture, (int)Math.Round(x0), 0); if (total <= 0) break; }
+      // where each headline is now, for hovering and clicking
+      float x = start; int i = 0;
+      while (x < Width && i < items.Count * 3 && total > 0) {
         var n = items[i % items.Count];
-        if (x + n.Width > BadgeWidth) {
-          var sw = g.MeasureString(n.Source, sourceFont).Width;
-          using (var gold = new SolidBrush(Theme.Gold)) g.DrawString(n.Source, sourceFont, gold, x, 10);
-          var tx = x + sw + 8;
-          var tw = n.Width - sw - 8 - Gap;
-          bool over = n == hovered;
-          g.DrawString(n.Title, titleFont, over ? Brushes.White : Brushes.Gainsboro, tx, 8.5f);
-          if (over) using (var pen = new Pen(Theme.Cyan)) g.DrawLine(pen, tx + 2, 27, tx + tw - 2, 27);
-          using (var dot = new SolidBrush(Theme.Accent)) g.FillEllipse(dot, x + n.Width - Gap / 2 - 3, 15, 6, 6);
-          spots.Add(new KeyValuePair<RectangleF, NewsItem>(new RectangleF(x, 0, n.Width - Gap / 2, Height), n));
-        }
+        if (x + n.Width > BadgeWidth) spots.Add(new KeyValuePair<RectangleF, NewsItem>(new RectangleF(x, 0, n.Width - Gap / 2, Height), n));
         x += n.Width; i++;
       }
       g.ResetClip();

@@ -30,6 +30,17 @@ static class Sensor {
   static string TempFile { get { return Path.Combine(Dir, "cputemp.txt"); } }
   static string FpsFile { get { return Path.Combine(Dir, "fps.txt"); } }
   static string StopFile { get { return Path.Combine(Dir, "helper.stop"); } }
+  // Netbeast keeps this file fresh while a game is running; frames are only counted then (counting every app's frames all the time cost CPU)
+  static string WantFile { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Netbeast", "fps-wanted.txt"); } }
+  static DateTime wantTouched;
+  public static void WantFps(bool on) {
+    if (Program.Linux) return;
+    if (!on) { if (wantTouched != DateTime.MinValue) { wantTouched = DateTime.MinValue; Program.Try(() => File.Delete(WantFile)); } StopLocalFps(); return; }
+    if ((DateTime.UtcNow - wantTouched).TotalSeconds < 2) return;
+    wantTouched = DateTime.UtcNow;
+    Program.Try(() => { Directory.CreateDirectory(Path.GetDirectoryName(WantFile)); File.WriteAllText(WantFile, DateTime.UtcNow.Ticks.ToString()); });
+  }
+  static bool Wanted { get { try { return File.Exists(WantFile) && (DateTime.UtcNow - File.GetLastWriteTimeUtc(WantFile)).TotalSeconds < 6; } catch { return false; } } }
   static string MarkerFile { get { return Path.Combine(Dir, "pawnio-installed-by-netbeast"); } }
   static string HelperDir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Netbeast"); } }
   static string HelperExe { get { return Path.Combine(HelperDir, "NetbeastHelper.exe"); } }
@@ -235,8 +246,7 @@ static class Sensor {
       Program.Try(() => File.Delete(StopFile));
       Program.Try(CleanOldSetup);
       if (args.Contains("/install")) Program.Try(InstallPawn);
-      var fps = new FpsCounter();
-      Program.Try(fps.Start);
+      FpsCounter fps = null;                          // started only while Netbeast says a game is running
       var cpu = new CpuReader();
       int failures = 0;
       for (int tick = 0; !File.Exists(StopFile); tick++) {
@@ -248,12 +258,17 @@ static class Sensor {
           } else failures++;
           Program.Try(() => File.WriteAllText(TempFile, t.ToString()));
         }
-        Program.Try(fps.Flush);
-        var lines = fps.Snapshot().Where(kv => kv.Value > 0).Select(kv => kv.Key + " " + kv.Value).ToArray();
-        Program.Try(() => WriteWhole(FpsFile, lines));
-        Thread.Sleep(100);                            // FPS ten times a second
+        bool want = Wanted;
+        if (want && fps == null) { var c = new FpsCounter(); try { c.Start(); fps = c; } catch { } }
+        else if (!want && fps != null) { Program.Try(fps.Stop); fps = null; }
+        if (fps != null) {
+          Program.Try(fps.Flush);
+          var lines = fps.Snapshot().Where(kv => kv.Value > 0).Select(kv => kv.Key + " " + kv.Value).ToArray();
+          Program.Try(() => WriteWhole(FpsFile, lines));
+        } else if (tick % 10 == 0) Program.Try(() => WriteWhole(FpsFile, new string[0]));   // still here, just not counting
+        Thread.Sleep(fps != null ? 100 : 250);        // FPS ten times a second while playing; otherwise mostly asleep
       }
-      Program.Try(fps.Stop);
+      if (fps != null) Program.Try(fps.Stop);
       cpu.Close();
       Program.Try(() => File.Delete(TempFile));
       Program.Try(() => File.Delete(FpsFile));
