@@ -253,26 +253,29 @@ class MonitorBar : Control {
   public event Action CpuTempClicked;
   public event Action SettingsClicked;      // the Settings button beside CPU TEMP
   public event Action FriendsClicked;       // the Steam friends button beside it
-  RectangleF cpuTempArea, settingsArea, friendsArea;
-  bool overSettings, overFriends;
+  public event Action CloseLaunchersClicked; // the "Close game launchers" button on the bottom row
+  RectangleF cpuTempArea, settingsArea, friendsArea, closeArea;
+  bool overSettings, overFriends, overClose;
   public bool FriendsOn;                    // the friends list is showing (the button is lit)
   protected override void OnMouseMove(MouseEventArgs e) {
     base.OnMouseMove(e);
-    bool over = settingsArea.Contains(e.Location), overF = friendsArea.Contains(e.Location);
+    bool over = settingsArea.Contains(e.Location), overF = friendsArea.Contains(e.Location), overC = closeArea.Contains(e.Location);
     if (over != overSettings) { overSettings = over; Invalidate(Rectangle.Ceiling(settingsArea)); var h = SettingsHover; if (h != null) h(over ? "Settings" : null); }
     if (overF != overFriends) { overFriends = overF; Invalidate(Rectangle.Ceiling(friendsArea)); var h = SettingsHover; if (h != null) h(overF ? "Steam friends" : null); }
-    over |= overF;
+    if (overC != overClose) { overClose = overC; Invalidate(Rectangle.Ceiling(closeArea)); }
+    over |= overF || overC;
     Cursor = over || (cpuTempArea.Contains(e.Location) && !Program.Linux && Settings.CpuTemp && !Sensor.Running) ? Cursors.Hand : Cursors.Default;
   }
   protected override void OnMouseLeave(EventArgs e) {
     base.OnMouseLeave(e);
-    if (overSettings || overFriends) { overSettings = overFriends = false; Invalidate(); var h = SettingsHover; if (h != null) h(null); }
+    if (overSettings || overFriends || overClose) { overSettings = overFriends = overClose = false; Invalidate(); var h = SettingsHover; if (h != null) h(null); }
   }
   public event Action<string> SettingsHover;      // the name of the button under the mouse, or null
   protected override void OnMouseClick(MouseEventArgs e) {
     base.OnMouseClick(e);
     if (settingsArea.Contains(e.Location)) { var s = SettingsClicked; if (s != null) s(); return; }
     if (friendsArea.Contains(e.Location)) { var fc = FriendsClicked; if (fc != null) fc(); return; }
+    if (closeArea.Contains(e.Location)) { var cl = CloseLaunchersClicked; if (cl != null) cl(); return; }
     if (cpuTempArea.Contains(e.Location) && !Program.Linux && Settings.CpuTemp && !Sensor.Running) { var c = CpuTempClicked; if (c != null) c(); }
   }
 
@@ -327,9 +330,22 @@ class MonitorBar : Control {
       using (var b = new SolidBrush(Theme.Dim))
         g.DrawString("FPS: turn on CPU temp in Settings", Theme.Font(8.5f), b, new RectangleF(x + 290, 12, Math.Max(0, Width - 24 - (x + 290)), 18), fmt);
     }
+    // "Close game launchers" button on the bottom row (Windows only)
+    float specsRight = Width - 48;
+    if (!Program.Linux) {
+      var label = "\u2715  Close game launchers";
+      var font = Theme.Font(9, FontStyle.Bold);
+      float w = g.MeasureString(label, font).Width + 24;
+      closeArea = new RectangleF(Width - 24 - w, 36, w, 23);
+      using (var p = Theme.Round(closeArea, 6)) using (var b = new SolidBrush(overClose ? Theme.Accent : Theme.PanelHi)) g.FillPath(b, p);
+      using (var b = new SolidBrush(Color.White))
+      using (var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+        g.DrawString(label, font, b, closeArea, fmt);
+      specsRight = closeArea.X - 24 - 24;
+    } else closeArea = RectangleF.Empty;
     using (var b = new SolidBrush(Theme.Dim))
     using (var fmt = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
-      g.DrawString(specs, Theme.Font(9), b, new RectangleF(24, 39, Width - 48, 20), fmt);
+      g.DrawString(specs, Theme.Font(9), b, new RectangleF(24, 39, Math.Max(40, specsRight - 24), 20), fmt);
   }
 
   static void Temperature(Graphics g, float x, string label, int t, int warm, int hot, string missing) {
