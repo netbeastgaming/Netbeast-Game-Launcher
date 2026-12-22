@@ -71,10 +71,12 @@ class Intro : Form {
 
   // ---- the mute button in the corner: quiet for this intro (the music settings are in Settings) ----
   Button muteButton;
+  ToolTip muteTip;
   bool muted;
   void MusicMenu() {
-    muteButton = new Button { Size = new Size(92, 28), Location = new Point(ClientSize.Width - 104, 12), FlatStyle = FlatStyle.Flat,
-                              BackColor = Color.FromArgb(28, 28, 34), ForeColor = Color.FromArgb(220, 225, 240), Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+    muteButton = new Button { Size = new Size(36, 32), Location = new Point(ClientSize.Width - 48, 12), FlatStyle = FlatStyle.Flat,
+                              BackColor = Color.FromArgb(28, 28, 34), ForeColor = Color.FromArgb(220, 225, 240), Font = new Font("Segoe UI Symbol", 12f),
+                              TextAlign = ContentAlignment.MiddleCenter, Padding = Padding.Empty,
                               Cursor = Cursors.Hand, TabStop = false };
     muteButton.FlatAppearance.BorderColor = Color.FromArgb(70, 70, 84);
     muteButton.FlatAppearance.MouseOverBackColor = Color.FromArgb(48, 48, 58);
@@ -83,7 +85,9 @@ class Intro : Form {
     Controls.Add(muteButton);
   }
   void ShowMute() {
-    muteButton.Text = muted ? "\u266B  Unmute" : "\u266B  Mute";
+    muteButton.Text = muted ? "\uD83D\uDD07" : "\uD83D\uDD0A";          // speaker crossed out / speaker
+    if (muteTip == null) muteTip = new ToolTip();
+    muteTip.SetToolTip(muteButton, muted ? "Unmute the music" : "Mute the music");
     muteButton.Visible = song != null || music != null;          // nothing to mute without a song
   }
   void SetMuted(bool on) {
