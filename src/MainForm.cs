@@ -59,6 +59,7 @@ class MainForm : Form {
     GameTile.ListMode = Settings.ListView;
     monitor.SettingsClicked += () => { Sfx.Select(); OpenSettings(); };
     monitor.FriendsClicked += () => { Sfx.Select(); ShowFriends(friends == null || !friends.Visible); };
+    monitor.CloseLaunchersClicked += CloseLaunchers;
     monitor.SettingsHover += name => { if (name != null) Sfx.Hover(); };
     grid.ControlAdded += (o, e) => { var tile = e.Control; tile.MouseEnter += delegate { Sfx.Hover(); }; };
     monitor.CpuTempClicked += () => { status.Text = "Starting the CPU temperature helper\u2026"; StartHelperNow(); };
@@ -337,6 +338,19 @@ class MainForm : Form {
   }
 
   // Closes a game (the one running, when g is null): asked to quit first, as if you closed its window; stopped after 10 seconds if still running
+  // "Close game launchers" button: shuts down every open launcher (Steam, Epic, EA, Ubisoft, Battle.net, Rockstar, GOG)
+  void CloseLaunchers() {
+    Sfx.Select();
+    if (!LauncherCloser.AnyOpen()) { status.Text = "No game launchers are open."; return; }
+    if (MessageBox.Show(this, "Close all open game launchers (Steam, Epic, EA, Ubisoft, Battle.net, Rockstar and GOG)?\n\nAny downloads or updates in progress will be interrupted. Steam stays open if a Steam game is still running.",
+        "Close game launchers", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+    status.Text = "Closing game launchers\u2026";
+    ThreadPool.QueueUserWorkItem(delegate {
+      int n = LauncherCloser.CloseAll();
+      Program.Try(() => BeginInvoke((Action)(() => status.Text = n == 0 ? "No launchers were closed." : n == 1 ? "Closed 1 launcher." : "Closed " + n + " launchers.")));
+    });
+  }
+
   void CloseGame(Game g) {
     var target = g ?? PlayTracker.Current ?? FpsWatch.RunningGame();
     if (target == null) { status.Text = "\uD83C\uDFA4 No game is running"; return; }

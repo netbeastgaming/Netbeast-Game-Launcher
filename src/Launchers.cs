@@ -36,21 +36,47 @@ static class LauncherCloser {
     t.Start();
   }
 
-  static void Close(string store) {
+  static int Close(string store) {
+    int closed = 0;
     if (store == "Steam") {
       using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam")) {
-        if (k == null || Convert.ToInt32(k.GetValue("RunningAppID", 0)) != 0) return; // another Steam game is running
+        if (k == null || Convert.ToInt32(k.GetValue("RunningAppID", 0)) != 0) return 0; // another Steam game is running
+        if (Process.GetProcessesByName("steam").Length == 0) return 0;
         var exe = k.GetValue("SteamExe") as string;
-        if (exe != null) Process.Start(exe.Replace('/', '\\'), "-shutdown");
+        if (exe != null) { Program.Try(() => Process.Start(exe.Replace('/', '\\'), "-shutdown")); closed = 1; }
       }
     } else if (store == "Epic") {
-      foreach (var p in Process.GetProcessesByName("EpicGamesLauncher")) Program.Try(p.Kill);
+      foreach (var p in Process.GetProcessesByName("EpicGamesLauncher")) { Program.Try(p.Kill); closed++; }
     } else if (store == "Ubisoft" || store == "EA" || store == "Battle.net") {
-      var names = store == "Ubisoft" ? new[] { "upc", "UbisoftConnect" } : store == "EA" ? new[] { "EADesktop" } : new[] { "Battle.net" };
-      foreach (var n in names) foreach (var p in Process.GetProcessesByName(n)) Program.Try(p.Kill);
+      var names = store == "Ubisoft" ? new[] { "upc", "UbisoftConnect", "UplayWebCore" }
+                : store == "EA" ? new[] { "EADesktop", "EABackgroundService", "EALauncher" }
+                : new[] { "Battle.net", "Agent", "Blizzard Battle.net" };
+      foreach (var n in names) foreach (var p in Process.GetProcessesByName(n)) { Program.Try(p.Kill); closed++; }
     } else if (store == "Rockstar") {
       foreach (var p in Process.GetProcessesByName("Launcher"))
-        Program.Try(() => { if (p.MainModule.FileName.IndexOf("Rockstar", StringComparison.OrdinalIgnoreCase) >= 0) p.Kill(); });
+        Program.Try(() => { if (p.MainModule.FileName.IndexOf("Rockstar", StringComparison.OrdinalIgnoreCase) >= 0) { p.Kill(); closed++; } });
+    } else if (store == "GOG") {
+      foreach (var n in new[] { "GalaxyClient", "GalaxyClientService" }) foreach (var p in Process.GetProcessesByName(n)) { Program.Try(p.Kill); closed++; }
     }
+    return closed;
+  }
+
+  static readonly string[] allStores = { "Steam", "Epic", "EA", "Ubisoft", "Battle.net", "Rockstar", "GOG" };
+
+  // Which launchers are open right now (so the button can say what it'll close, or that none are open)
+  public static bool AnyOpen() {
+    if (Program.Linux) return false;
+    return Running("steam") || Running("EpicGamesLauncher") || Running("EADesktop") || Running("EALauncher")
+        || Running("upc") || Running("UbisoftConnect") || Running("Battle.net") || Running("GalaxyClient")
+        || Process.GetProcessesByName("Launcher").Any(p => { try { return p.MainModule.FileName.IndexOf("Rockstar", StringComparison.OrdinalIgnoreCase) >= 0; } catch { return false; } });
+  }
+  static bool Running(string name) { return Process.GetProcessesByName(name).Length > 0; }
+
+  // Closes every open game launcher Netbeast knows. Steam is left running if a Steam game is still open.
+  public static int CloseAll() {
+    if (Program.Linux) return 0;
+    int n = 0;
+    foreach (var store in allStores) n += Close(store);
+    return n;
   }
 }

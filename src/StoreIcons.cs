@@ -159,6 +159,12 @@ static class StoreIcons {
     }
   }
 
+  // A launcher's real installed icon, or null when it isn't installed (no Netbeast-symbol fallback) — for the intro's "Powered by" row
+  internal static Bitmap Real(string store) {
+    if (Program.Linux) return null;
+    try { var exe = LauncherExe(store); return exe == null ? null : FromExe(exe); } catch { return null; }
+  }
+
   // ---------- Netbeast's own symbols ----------
   internal static Bitmap Symbol(string store) {
     var b = new Bitmap(Size, Size);

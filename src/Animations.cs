@@ -207,6 +207,7 @@ class Intro : Form {
     Embers(g, t);
     if (t >= Hit) Title(g, t);
     if (t > 4.3f) Tagline(g, t);
+    if (t > 4.6f) PoweredBy(g, t);
 
     g.ResetTransform();
     // white-hot flash on impact
@@ -539,6 +540,45 @@ class Intro : Form {
   }
 
   // Tagline typed out letter by letter with a blinking cursor
+  // "POWERED BY" and a row of the real app icons installed on this PC (Spotify + the game launchers). Null/empty = nothing shown.
+  internal static List<Bitmap> Powered;
+  internal static bool poweredLoaded;
+  static void EnsurePowered() {
+    if (poweredLoaded) return;
+    poweredLoaded = true;
+    var list = new List<Bitmap>();
+    Program.Try(() => {
+      var sp = StoreIcons.Spotify(); if (sp != null) list.Add(sp);
+      foreach (var s in new[] { "Steam", "Epic", "EA", "Ubisoft", "GOG", "Battle.net", "Rockstar", "Amazon" }) {
+        var ic = StoreIcons.Real(s); if (ic != null) list.Add(ic);
+      }
+    });
+    Powered = list;
+  }
+  static void PoweredBy(Graphics g, float t) {
+    EnsurePowered();
+    if (Powered == null || Powered.Count == 0) return;
+    float fade = Clamp((t - 4.7f) / 0.5f);
+    if (fade <= 0) return;
+    float y = AppLogo.Image != null ? Cy + 138 : Cy + 100;
+    using (var f = new Font("Arial", 7.5f, FontStyle.Bold))
+    using (var fmt = new StringFormat { Alignment = StringAlignment.Center })
+    using (var b = new SolidBrush(A((int)(170 * fade), Color.FromArgb(205, 210, 230))))
+      g.DrawString("P O W E R E D   B Y", f, b, Cx, y, fmt);
+    int size = 20, gap = 10, n = Powered.Count;
+    float totalW = n * size + (n - 1) * gap;
+    float ix = Cx - totalW / 2, iy = y + 18;
+    var mode = g.InterpolationMode; g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+    using (var look = new System.Drawing.Imaging.ImageAttributes()) {
+      look.SetColorMatrix(new System.Drawing.Imaging.ColorMatrix { Matrix33 = fade });
+      foreach (var icon in Powered) {
+        if (icon != null) g.DrawImage(icon, new Rectangle((int)ix, (int)iy, size, size), 0, 0, icon.Width, icon.Height, GraphicsUnit.Pixel, look);
+        ix += size + gap;
+      }
+    }
+    g.InterpolationMode = mode;
+  }
+
   static void Tagline(Graphics g, float t) {
     const string text = "ALL YOUR GAMES.  ONE HUB.";
     int n = Math.Min(text.Length, (int)((t - 4.3f) * 20));
