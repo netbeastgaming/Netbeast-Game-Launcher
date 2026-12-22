@@ -177,6 +177,7 @@ class SpotifyHost : Form {
 
   readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill };
   readonly SpotifySong song;
+  string firstSong = ""; long lastPos;
   protected override bool ShowWithoutActivation { get { return true; } }
   protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ExStyle |= 0x80 | 0x08000000; return p; } }   // no taskbar button, never takes focus
 
@@ -194,20 +195,36 @@ class SpotifyHost : Form {
         view.CoreWebView2.SetVirtualHostNameToFolderMapping("netbeast-intro.local", dir, CoreWebView2HostResourceAccessKind.Allow);
         view.CoreWebView2.WebMessageReceived += (o, e) => {
           var m = e.TryGetWebMessageAsString() ?? "";
-          if (m.Contains("\"isPaused\":false")) song.started = true;
-          long pos, dur;
-          if (song.started && long.TryParse(Json.Number(m, "position"), out pos) && long.TryParse(Json.Number(m, "duration"), out dur) && dur > 0 && pos >= dur - 400) song.ended = true;
-          if (m.StartsWith("error")) song.failed = true;
+          if (m.StartsWith("error")) { song.failed = true; return; }
+          if (song.ended) return;
+          // only the first song plays: stop when it reaches its end, when a different song starts, or when it jumps back to the start
+          bool started = song.started;
+          bool done = FirstSongOver(m, ref started, ref firstSong, ref lastPos);
+          song.started = started;
+          if (done) { song.ended = true; Program.Try(() => { view.CoreWebView2.IsMuted = true; var _ = view.CoreWebView2.ExecuteScriptAsync("window.nbc && window.nbc.pause()"); }); }
         };
         view.CoreWebView2.Navigate("https://netbeast-intro.local/intro.html");
       } catch { song.failed = true; }
     };
   }
 
+  // Reads one update from Spotify's player; true once the first song is over (end reached, a different song, or back to the start)
+  internal static bool FirstSongOver(string m, ref bool started, ref string firstSong, ref long lastPos) {
+    var playing = Json.Text(m, "playingURI");
+    long pos, dur; bool hasPos = long.TryParse(Json.Number(m, "position"), out pos); long.TryParse(Json.Number(m, "duration"), out dur);
+    if (!started && m.Contains("\"isPaused\":false")) { started = true; firstSong = playing; }
+    if (!started) return false;
+    bool done = (dur > 0 && hasPos && pos >= dur - 1200)
+             || (firstSong != "" && playing != "" && playing != firstSong)
+             || (hasPos && lastPos > 5000 && pos < lastPos - 5000);
+    if (hasPos) lastPos = pos;
+    return done;
+  }
+
   static string Page(string uri) {
     return "<!doctype html><html><body style=\"margin:0;background:#000\"><div id=\"e\"></div><script>" +
       "window.onSpotifyIframeApiReady=function(api){api.createController(document.getElementById('e'),{uri:'" + uri + "',width:300,height:380},function(c){" +
-      "c.addListener('ready',function(){c.play();});" +
+      "window.nbc=c;c.addListener('ready',function(){c.play();});" +
       "c.addListener('playback_update',function(e){window.chrome.webview.postMessage(JSON.stringify(e.data));});});};" +
       "window.onerror=function(m){window.chrome.webview.postMessage('error '+m);};" +
       "</script><script src=\"https://open.spotify.com/embed/iframe-api/v1\" async></script></body></html>";
