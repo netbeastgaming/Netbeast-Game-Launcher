@@ -35,7 +35,7 @@ class Intro : Form {
     Shown += delegate { StartMusic(); timer.Start(); };
     FormClosed += delegate {
       timer.Dispose();
-      if (finished) { IntroAudio.Hold(music, song); return; }      // keep playing until the main window opens
+      if (finished && !muted) { IntroAudio.Hold(music, song); return; }      // keep playing until the main window opens
       CloseMusic();
     };
   }
@@ -69,87 +69,30 @@ class Intro : Form {
     Program.Try(() => { if (s != null) s.Close(); });
   }
 
-  // ---- the music button in the corner: the same music choices as in Settings ----
-  Button musicButton;
-  ToolStripMenuItem nowItem, playItem, signInItem, defaultItem;
-  string spotifyTitle;
-  int paused;
-
-  // the movie waits while a menu or window is open, so the intro can't end in the middle of a choice
-  void Pause() { if (paused++ == 0) { clock.Stop(); timer.Stop(); } }
-  void Resume() { if (--paused == 0) { clock.Start(); if (waiting) waitSince = DateTime.Now; timer.Start(); } }
-
+  // ---- the mute button in the corner: quiet for this intro (the music settings are in Settings) ----
+  Button muteButton;
+  bool muted;
   void MusicMenu() {
-    musicButton = new Button { Text = "♫  Music", Size = new Size(92, 28), Location = new Point(ClientSize.Width - 104, 12), FlatStyle = FlatStyle.Flat,
-                               BackColor = Color.FromArgb(28, 28, 34), ForeColor = Color.FromArgb(220, 225, 240), Font = new Font("Segoe UI", 9f, FontStyle.Bold),
-                               Cursor = Cursors.Hand, TabStop = false };
-    musicButton.FlatAppearance.BorderColor = Color.FromArgb(70, 70, 84);
-    musicButton.FlatAppearance.MouseOverBackColor = Color.FromArgb(48, 48, 58);
-    Controls.Add(musicButton);
-    var menu = new ContextMenuStrip { ShowImageMargin = false, ShowCheckMargin = true, Renderer = new DarkMenu() };
-    nowItem = new ToolStripMenuItem("") { Enabled = false };
-    playItem = new ToolStripMenuItem("Play intro music") { CheckOnClick = true };
-    var spotifyItem = new ToolStripMenuItem("Use Spotify music…") { Visible = !Program.Linux };
-    var fileItem = new ToolStripMenuItem("Use my own song…");
-    defaultItem = new ToolStripMenuItem("Use the default song");
-    signInItem = new ToolStripMenuItem("Sign in to Spotify (for the full song)");
-    menu.Items.AddRange(new ToolStripItem[] { nowItem, new ToolStripSeparator(), playItem, spotifyItem, fileItem, defaultItem, signInItem });
-    menu.Opening += delegate { Pause(); ShowChoices(); };
-    menu.Closed += delegate { Resume(); };
-    musicButton.Click += delegate { menu.Show(musicButton, new Point(musicButton.Width - menu.Width, musicButton.Height + 2)); };
-
-    playItem.Click += delegate { Settings.IntroMusic = playItem.Checked; Settings.Save(); Restart(); };
-    spotifyItem.Click += delegate {
-      Pause();
-      try {
-        var pasted = SettingsWindow.PromptFor(this, "Use Spotify music", "In Spotify, right-click a song, playlist or album \u2192 Share \u2192 Copy link, then paste it here. A playlist plays from its first song.\n\nWithout a Spotify Premium sign-in, Spotify plays 30-second previews.", "");
-        if (pasted == null) return;
-        var uri = SpotifyLinks.TrackUri(pasted);
-        if (uri == null) { MessageBox.Show(this, "That doesn't look like a Spotify link. It should start with https://open.spotify.com/track/, /playlist/ or /album/", "Use Spotify music"); return; }
-        Settings.IntroSpotify = uri; Settings.IntroMusic = true; Settings.Save(); Restart();
-      } finally { Resume(); }
-    };
-    fileItem.Click += delegate {
-      Pause();
-      try {
-        using (var d = new OpenFileDialog { Title = "Choose a song for the intro", Filter = Program.Linux ? "WAV files (*.wav)|*.wav" : "Music files (*.mp3;*.wav;*.wma)|*.mp3;*.wav;*.wma" }) {
-          if (d.ShowDialog(this) != DialogResult.OK) return;
-          Settings.IntroSong = d.FileName; Settings.IntroSpotify = ""; Settings.IntroMusic = true; Settings.Save(); Restart();   // a file replaces a Spotify song
-        }
-      } finally { Resume(); }
-    };
-    defaultItem.Click += delegate { Settings.IntroSong = ""; Settings.IntroSpotify = Settings.DefaultIntroSpotify; Settings.IntroMusic = true; Settings.Save(); Restart(); };
-    signInItem.Click += delegate {
-      Pause();
-      try { Program.Try(() => SpotifySignIn.Run(this)); } finally { Resume(); }
-      Restart();        // signed in: the full song this time
-    };
+    muteButton = new Button { Size = new Size(92, 28), Location = new Point(ClientSize.Width - 104, 12), FlatStyle = FlatStyle.Flat,
+                              BackColor = Color.FromArgb(28, 28, 34), ForeColor = Color.FromArgb(220, 225, 240), Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                              Cursor = Cursors.Hand, TabStop = false };
+    muteButton.FlatAppearance.BorderColor = Color.FromArgb(70, 70, 84);
+    muteButton.FlatAppearance.MouseOverBackColor = Color.FromArgb(48, 48, 58);
+    muteButton.Click += delegate { SetMuted(!muted); };
+    ShowMute();
+    Controls.Add(muteButton);
   }
-
-  void ShowChoices() {
-    bool own = Settings.IntroSong != "" && System.IO.File.Exists(Settings.IntroSong);
-    bool sp = Settings.IntroSpotify != "" && !Program.Linux;
-    nowItem.Text = sp ? "Spotify " + SpotifyLinks.Kind(Settings.IntroSpotify) + ": " + (spotifyTitle ?? "loading the name\u2026")
-                 : own ? "Song: " + System.IO.Path.GetFileName(Settings.IntroSong) : Program.Linux ? "Song: none (choose a WAV file)" : "Song: none";
-    playItem.Checked = Settings.IntroMusic;
-    signInItem.Visible = sp;
-    defaultItem.Visible = !Program.Linux && (own || Settings.IntroSpotify != Settings.DefaultIntroSpotify);
-    if (sp && spotifyTitle == null) {
-      var uri = Settings.IntroSpotify;
-      new System.Threading.Thread(() => {
-        var t = SpotifyLinks.Title(uri);
-        Program.Try(() => BeginInvoke((Action)(() => { if (Settings.IntroSpotify == uri && !IsDisposed) { spotifyTitle = t ?? SpotifyLinks.Url(uri); ShowChoices(); } })));
-      }) { IsBackground = true }.Start();
-    }
+  void ShowMute() {
+    muteButton.Text = muted ? "\u266B  Unmute" : "\u266B  Mute";
+    muteButton.Visible = song != null || music != null;          // nothing to mute without a song
   }
-
-  // a new music choice: the new song plays and the movie starts again with it
-  void Restart() {
-    spotifyTitle = null;
-    CloseMusic();
-    OpenMusic();
-    StartMusic();
-    Invalidate();
+  void SetMuted(bool on) {
+    muted = on;
+    Program.Try(() => {
+      if (song != null) song.Volume(on ? 0 : 1000);
+      else if (music != null) { if (on) music.Stop(); else music.Play(); }
+    });
+    ShowMute();
   }
 
   protected override void OnPaint(PaintEventArgs e) {

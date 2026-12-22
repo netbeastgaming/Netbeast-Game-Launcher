@@ -176,7 +176,8 @@ class MainForm : Form {
     var weatherHolder = new Panel { Dock = DockStyle.Bottom, Height = weather.Height + 8, Padding = new Padding(0, 8, 12, 0) };
     weather.Dock = DockStyle.Fill;
     weatherHolder.Controls.Add(weather);
-    side.Controls.Add(flow); side.Controls.Add(weatherHolder);
+    miniHolder = new Panel { Dock = DockStyle.Bottom, Height = 0 };     // the mini Spotify player, above the weather
+    side.Controls.Add(flow); side.Controls.Add(miniHolder); side.Controls.Add(weatherHolder);
     return side;
   }
 
@@ -294,7 +295,20 @@ class MainForm : Form {
       foreach (var p in procs) { Program.Try(() => { if (!p.HasExited) p.Kill(); }); p.Dispose(); }
     });
   }
-  Control player;
+  Control player, mini;
+  Panel miniHolder;
+
+  // the mini Spotify player in the left menu (Windows)
+  void ShowMini() {
+    if (Program.Linux || miniHolder == null) return;
+    if (Settings.MiniPlayer && mini == null) Program.Try(() => {
+      mini = SpotifyMiniPlayer.Make(() => { Settings.MiniPlayer = false; Settings.Save(); ShowMini(); });
+      mini.Dock = DockStyle.Fill; miniHolder.Controls.Add(mini);
+    });
+    bool on = Settings.MiniPlayer && mini != null;
+    miniHolder.Height = on ? 112 : 0;
+    if (mini != null) mini.Visible = on;
+  }
   Panel contentPanel;
 
   // ---------- the Spotify player: a panel on the right; hiding it keeps the music playing ----------
@@ -426,6 +440,7 @@ class MainForm : Form {
     base.OnShown(e);
     IntroAudio.Finish();          // the intro music ends as the main window opens
     if (Settings.PlayerOpen) ShowPlayer(true);
+    ShowMini();
     ApplyVoice(false);
     if (Settings.FullScreen && !fullScreen) ToggleFullScreen();
     StartHelperIfOn();
@@ -483,10 +498,11 @@ class MainForm : Form {
   }
 
   void OpenSettings() {
-    var hoverWas = Settings.HoverCard; var voiceWas = Settings.VoiceCommands;
+    var hoverWas = Settings.HoverCard; var voiceWas = Settings.VoiceCommands; var miniWas = Settings.MiniPlayer;
     HoverCard.HideNow();
     SettingsWindow.Open(this, () => weather.CityChanged(), () => { ShowGames(); Rescan(true); }, ApplyNews, () => Program.Try(() => Displays.Place(this)));
     if (hoverWas != Settings.HoverCard && !IsDisposed) ShowGames();
+    if (miniWas != Settings.MiniPlayer && !IsDisposed) ShowMini();
     if (!IsDisposed && (voiceWas != Settings.VoiceCommands || (Settings.VoiceCommands && voiceWakeWas != Settings.VoiceWake))) ApplyVoice(true);
   }
 
