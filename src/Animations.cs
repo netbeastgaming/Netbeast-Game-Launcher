@@ -400,8 +400,88 @@ class Intro : Form {
     }
   }
 
-  // NETBEAST is struck from steel: slams in, glows molten at the edges, cools to chrome, and a shine sweeps across
+  // The Netbeast logo is struck in the forge: slams in, glows white-hot, cools to its own colours, and a shine sweeps across
+  const float LogoSize = 236;
+  static Region logoShape;          // where the logo isn't see-through, at its size on screen (for the shine)
+  static RectangleF LogoBox(float scale) {
+    float size = LogoSize * scale;
+    return new RectangleF(Cx - size / 2, Cy - 18 - size / 2, size, size);
+  }
+  static Region LogoShape(Image logo, RectangleF box) {
+    var region = new Region(); region.MakeEmpty();
+    int n = (int)box.Width;
+    using (var small = new Bitmap(logo, n, n)) {
+      for (int y = 0; y < n; y++) {
+        int start = -1;
+        for (int x = 0; x <= n; x++) {
+          bool solid = x < n && small.GetPixel(x, y).A > 100;
+          if (solid && start < 0) start = x;
+          if (!solid && start >= 0) { region.Union(new RectangleF(box.X + start, box.Y + y, x - start, 1)); start = -1; }
+        }
+      }
+    }
+    return region;
+  }
+
   static void Title(Graphics g, float t) {
+    var logo = AppLogo.Image;
+    if (logo == null) { TitleText(g, t); return; }
+    float p = t - Hit;
+    float scale = 3.4f - 2.4f * Back(p / 0.5f);
+    var box = LogoBox(scale);
+    float alpha = Clamp(p / 0.12f);
+    float cool = Clamp((p - 0.2f) / 1.4f);           // 0 = glowing hot, 1 = cooled
+
+    // heat glow behind the logo, fading as it cools
+    using (var path = new GraphicsPath()) {
+      path.AddEllipse(RectangleF.Inflate(box, box.Width * 0.18f, box.Height * 0.12f));
+      using (var glow = new PathGradientBrush(path) { CenterColor = A((int)(150 * alpha * (1 - 0.65f * cool)), Molten), SurroundColors = new[] { Color.FromArgb(0, 0, 0, 0) } })
+        g.FillPath(glow, path);
+    }
+    // the logo itself: white-hot at first, cooling to its own colours
+    float hot = 0.85f * (1 - cool);
+    var heat = Blend(HotWhite, Color.FromArgb(255, 150, 50), Clamp(p / 0.6f));
+    var m = new System.Drawing.Imaging.ColorMatrix(new[] {
+      new[] { 1 - hot, 0f, 0f, 0f, 0f }, new[] { 0f, 1 - hot, 0f, 0f, 0f }, new[] { 0f, 0f, 1 - hot, 0f, 0f },
+      new[] { 0f, 0f, 0f, alpha, 0f }, new[] { heat.R / 255f * hot, heat.G / 255f * hot, heat.B / 255f * hot, 0f, 1f } });
+    using (var look = new System.Drawing.Imaging.ImageAttributes()) {
+      look.SetColorMatrix(m);
+      var mode = g.InterpolationMode; g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+      g.DrawImage(logo, Rectangle.Round(box), 0, 0, logo.Width, logo.Height, GraphicsUnit.Pixel, look);
+      g.InterpolationMode = mode;
+    }
+
+    // shine sweeping across the logo (only where the logo is)
+    float sweep = (t - 4.0f) / 0.7f;
+    if (sweep > 0 && sweep < 1 && scale <= 1.001f) {
+      if (logoShape == null) Program.Try(() => logoShape = LogoShape(logo, LogoBox(1)));
+      if (logoShape != null) {
+        var old = g.Clip;
+        g.SetClip(logoShape, CombineMode.Intersect);
+        float x = box.X - 120 + sweep * (box.Width + 240);
+        using (var band = new GraphicsPath()) {
+          band.AddPolygon(new[] { new PointF(x, box.Y - 10), new PointF(x + 50, box.Y - 10), new PointF(x + 10, box.Bottom + 10), new PointF(x - 40, box.Bottom + 10) });
+          using (var b = new SolidBrush(Color.FromArgb(150, 255, 255, 255))) g.FillPath(b, band);
+        }
+        g.Clip = old;
+      }
+    }
+
+    // molten drips falling from the bottom of the logo while it's still hot
+    if (p > 0.2f && p < 2.6f) {
+      var r = new Random(7);
+      float bottom = box.Y + box.Height * 0.86f;
+      for (int i = 0; i < 9; i++) {
+        float x = box.X + box.Width * 0.2f + (float)r.NextDouble() * box.Width * 0.6f, start = 0.2f + (float)r.NextDouble() * 1.2f, q = p - start;
+        if (q < 0 || q > 1.1f) continue;
+        float y = bottom + 160 * q * q;
+        using (var b = new SolidBrush(A((int)(230 * (1 - q / 1.1f)), i % 2 == 0 ? Gold : Molten))) g.FillEllipse(b, x - 2.5f, y, 5, 8);
+      }
+    }
+  }
+
+  // NETBEAST is struck from steel: slams in, glows molten at the edges, cools to chrome, and a shine sweeps across
+  static void TitleText(Graphics g, float t) {     // (when the logo cannot be loaded)
     float p = t - Hit;
     float scale = 3.4f - 2.4f * Back(p / 0.5f);
     using (var path = new GraphicsPath()) {
@@ -464,7 +544,7 @@ class Intro : Form {
     int n = Math.Min(text.Length, (int)((t - 4.3f) * 20));
     using (var f = new Font("Arial", 14, FontStyle.Bold)) {
       var full = g.MeasureString(text, f);
-      float x = Cx - full.Width / 2, y = Cy + 72;
+      float x = Cx - full.Width / 2, y = AppLogo.Image != null ? Cy + 108 : Cy + 72;      // below the logo
       using (var b = new SolidBrush(Gold)) g.DrawString(text.Substring(0, n), f, b, x, y);
       if (((int)(t * 3)) % 2 == 0 || n < text.Length) {
         float w = g.MeasureString(text.Substring(0, n) + ".", f).Width - g.MeasureString(".", f).Width;
