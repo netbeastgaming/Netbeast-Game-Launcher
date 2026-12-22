@@ -20,6 +20,7 @@ class Game {
   public double MinutesPlayed;         // time played when started from Netbeast
   public Image Cover, Logo;
   public bool NoLauncher;
+  public bool NotInstalled;            // owned on a store (GOG) but not installed on this PC
   public string DirectExe, DirectArgs = "", DirectDir;
   public string XboxLogo;                                  // Xbox / Microsoft Store: the game's own square logo   // starting the game's own program, skipping its launcher
   public string Key { get { return Store + ":" + (AppId ?? Target ?? Name ?? "").ToLowerInvariant(); } }
@@ -55,6 +56,7 @@ static class Library {
     // games installed with the Heroic Games Launcher (Epic, GOG and Amazon Prime Gaming)
     if (On("Epic")) Program.Try(() => HeroicEpic(games));
     if (On("GOG")) Program.Try(() => HeroicGog(games));
+    if (On("GOG")) Program.Try(() => GogOwned(games));          // the rest of the GOG library (signed in), shown as not-installed
     if (On("Amazon")) Program.Try(() => HeroicAmazon(games));
     if (On("Emulators")) Program.Try(() => Roms.Scan(games));
     Program.Try(() => Added(games));
@@ -380,6 +382,18 @@ static class Library {
           games.Add(new Game { Name = name, Store = "GOG", AppId = id, Target = exe, Args = g.GetValue("launchParam") as string ?? "", Folder = g.GetValue("path") as string });
         }
       });
+    }
+  }
+
+  // The rest of the GOG library: everything the person owns that isn't installed here (needs a GOG sign-in; no Galaxy)
+  static void GogOwned(List<Game> games) {
+    if (Program.Linux || !GogAccount.SignedIn) return;
+    var owned = GogAccount.Owned();
+    if (owned.Count == 0) return;
+    var installed = new HashSet<string>(games.Where(g => g.Store == "GOG" && g.AppId != null).Select(g => g.AppId), StringComparer.OrdinalIgnoreCase);
+    foreach (var o in owned) {
+      if (installed.Contains(o.Id)) continue;
+      games.Add(new Game { Name = o.Title, Store = "GOG", AppId = o.Id, NotInstalled = true, Target = o.Url });
     }
   }
 
