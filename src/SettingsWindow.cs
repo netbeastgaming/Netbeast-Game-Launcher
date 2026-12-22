@@ -486,7 +486,7 @@ class SettingsWindow : Form {
     y += 40;
 
     // category when not playing
-    box.Controls.Add(new Label { Text = "Category", AutoSize = true, Location = new Point(16, y), ForeColor = Color.White });
+    box.Controls.Add(new Label { Text = "What category do you want your stream in after the game closes?", UseMnemonic = false, AutoSize = true, Location = new Point(16, y), ForeColor = Color.White });
     var cat = new ComboBox { Location = new Point(16, y + 22), Width = 300, DropDownStyle = ComboBoxStyle.DropDown, BackColor = Theme.PanelHi, ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
     cat.Items.AddRange(StreamerMode.IdleCategories);
     cat.Text = StreamerMode.IdleCategory;
