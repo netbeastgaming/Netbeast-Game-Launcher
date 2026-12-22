@@ -14,6 +14,7 @@ class Intro : Form {
   public const float Length = 7f;
   bool finished, waiting;
   DateTime waitSince;
+  double movie, lastTick;        // how far into the movie (seconds), and when the timer last ticked
 
   public Intro() {
     FormBorderStyle = FormBorderStyle.None; ClientSize = new Size(800, 450);
@@ -21,12 +22,16 @@ class Intro : Form {
     Program.Try(() => Location = Displays.CenterFor(Size));
     BackColor = Color.Black;
     timer.Tick += delegate {
-      if (waiting) {        // a Spotify song takes a few seconds to start: the movie begins when it can be heard (or after 10 seconds)
+      double now = clock.Elapsed.TotalSeconds, dt = Math.Max(0, Math.Min(0.1, now - lastTick)); lastTick = now;
+      if (waiting) {
         var sp = song as SpotifySong;
-        if (sp == null || sp.Audible || sp.failed || (DateTime.Now - waitSince).TotalSeconds > 10) { waiting = false; clock.Restart(); }
-        else { clock.Reset(); Invalidate(); return; }
+        if (sp == null || sp.Audible || sp.failed || (DateTime.Now - waitSince).TotalSeconds > 10) waiting = false;
       }
-      if (clock.Elapsed.TotalSeconds > Length) { finished = true; Close(); } else Invalidate();
+      // A Spotify song takes a few seconds to be heard. The movie starts at once anyway, in slow motion until the music
+      // comes in, so the music still plays over most of it (and after 10 seconds without it, the movie goes on at full speed)
+      double rate = !waiting ? 1 : movie < 1.5 ? 0.6 : movie < 3.0 ? 0.35 : 0.15;
+      movie += dt * rate;
+      if (movie > Length) { finished = true; Close(); } else Invalidate();
     };
     // the intro always plays to the end: Alt+F4 doesn't cut it short (Windows shutting down still closes it)
     FormClosing += (o, e) => { if (!finished && e.CloseReason == CloseReason.UserClosing) e.Cancel = true; };
@@ -58,9 +63,9 @@ class Intro : Form {
   // Plays the song and starts the movie from the beginning, in step with it (a Spotify song: once it can be heard)
   void StartMusic() {
     Program.Try(() => { if (song != null) song.Play(); else if (music != null) music.Play(); });
-    clock.Restart();
-    waiting = false;
-    if (song is SpotifySong) { waiting = true; waitSince = DateTime.Now; clock.Reset(); }
+    clock.Restart(); lastTick = 0; movie = 0;
+    waiting = song is SpotifySong;
+    waitSince = DateTime.Now;
   }
 
   void CloseMusic() {
@@ -115,7 +120,7 @@ class Intro : Form {
   }
 
   protected override void OnPaint(PaintEventArgs e) {
-    float t = waiting ? 0 : (float)clock.Elapsed.TotalSeconds;
+    float t = (float)movie;
     try { Scene(e.Graphics, t); } catch { }
     try { Progress(e.Graphics, t); } catch { }
   }
