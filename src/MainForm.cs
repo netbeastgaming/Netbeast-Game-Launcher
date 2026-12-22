@@ -194,9 +194,11 @@ class MainForm : Form {
     tools.Click += delegate { ToolsWindow.Open(this, games.Where(g => !Settings.Hidden.Contains(g.Store)).ToList()); };
     var cheats = Theme.FlatButton("\uD83D\uDCA1  Tips & cheats", 186, 30); cheats.Margin = new Padding(0, 0, 0, 2); cheats.UseMnemonic = false;
     cheats.Click += delegate { CheatsWindow.Open(this, games, null); };
+    var builtin = Theme.FlatButton("\uD83C\uDFAE  Built-in games", 186, 30); builtin.Margin = new Padding(0, 0, 0, 2); builtin.UseMnemonic = false;
+    builtin.Click += delegate { GamesWindow.Open(this); };
     // legend for the star badge on game tiles (shown here now that the status line clears when idle)
     var starNote = new Label { Text = "\u2605  = likely runs without its launcher", Width = 190, Height = 30, Margin = new Padding(4, 2, 0, 2), ForeColor = Theme.Dim, Font = Theme.Font(8.25f), TextAlign = ContentAlignment.MiddleLeft };
-    flow.Controls.Add(add); flow.Controls.Add(rescan); flow.Controls.Add(upcoming); flow.Controls.Add(drives); flow.Controls.Add(tools); flow.Controls.Add(cheats); flow.Controls.Add(starNote);    // Settings is on the bar at the bottom, beside CPU TEMP
+    flow.Controls.Add(add); flow.Controls.Add(rescan); flow.Controls.Add(upcoming); flow.Controls.Add(drives); flow.Controls.Add(tools); flow.Controls.Add(cheats); flow.Controls.Add(builtin); flow.Controls.Add(starNote);    // Settings is on the bar at the bottom, beside CPU TEMP
     weather.Dock = DockStyle.Bottom;
     tips.SetToolTip(weather, "Click to open settings");
     string monitorTip = Program.Linux ? "" : "For your CPU\u2019s own temperature, turn on CPU temperature in Settings. While a game is open, its FPS shows here too.";
