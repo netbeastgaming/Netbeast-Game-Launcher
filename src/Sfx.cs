@@ -17,7 +17,7 @@ static class Sfx {
   public static void Launch() { Play(Kind.Launch); }
 
   public static void Play(Kind k) {
-    if (!Settings.MenuSounds || IntroAudio.Playing) return;          // quiet while the intro music is still playing
+    if (!Settings.MenuSounds || Settings.Minimal || IntroAudio.Playing) return;          // quiet while the intro music is still playing
     Program.Try(() => {
       System.Media.SoundPlayer p;
       lock (players) {

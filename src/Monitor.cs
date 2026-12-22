@@ -280,14 +280,17 @@ class MonitorBar : Control {
     x = Gauge(g, x, "CPU", snap.Cpu);
     x = Gauge(g, x, "RAM", snap.Ram);
     x = Gauge(g, x, "GPU", snap.Gpu);
-    Temperature(g, x, "GPU TEMP", snap.GpuTemp, 70, 83, "--");
-    cpuTempArea = new RectangleF(x + 146, 0, 150, Height);
     bool offerStart = !Program.Linux && snap.CpuTemp < 0 && Settings.CpuTemp && !Sensor.Running;
-    Temperature(g, x + 146, "CPU TEMP", snap.CpuTemp, 70, 85, Program.Linux ? "--" : offerStart ? "click to start" : "N/A");
+    bool roomy = x + 146 + 260 + 50 <= Width;          // a small window (minimal mode): the temperatures make room for the Settings button
+    cpuTempArea = roomy ? new RectangleF(x + 146, 0, 150, Height) : RectangleF.Empty;
+    if (roomy) {
+      Temperature(g, x, "GPU TEMP", snap.GpuTemp, 70, 83, "--");
+      Temperature(g, x + 146, "CPU TEMP", snap.CpuTemp, 70, 85, Program.Linux ? "--" : offerStart ? "click to start" : "N/A");
+    }
     // Settings, beside CPU TEMP
     var cpuShown = snap.CpuTemp < 0 ? (Program.Linux ? "--" : offerStart ? "click to start" : "N/A") : snap.CpuTemp + " \u00B0C";
     float afterTemp = x + 146 + 70 + g.MeasureString(cpuShown, Theme.Font(10.5f, FontStyle.Bold)).Width + 14;
-    settingsArea = new RectangleF(afterTemp, 4, 32, 30);
+    settingsArea = new RectangleF(roomy ? afterTemp : Width - 24 - 32, 4, 32, 30);
     using (var p = Theme.Round(settingsArea, 6)) using (var b = new SolidBrush(overSettings ? Theme.Accent : Theme.PanelHi)) g.FillPath(b, p);
     using (var gear = new Font("Segoe UI Symbol", 13f))
     using (var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
