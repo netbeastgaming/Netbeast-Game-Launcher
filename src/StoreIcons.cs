@@ -53,10 +53,42 @@ static class StoreIcons {
   }
   static string First(params string[] paths) { return paths.FirstOrDefault(p => !string.IsNullOrEmpty(p) && File.Exists(p.Trim('"'))); }
 
+  // The program Windows opens for a launcher's links (steam://, com.epicgames.launcher://...): finds it wherever it's installed
+  static string FromLink(params string[] schemes) {
+    foreach (var scheme in schemes) {
+      var cmd = Reg(@"Software\Classes\" + scheme + @"\shell\open\command", "") ?? ClassesRoot(scheme);
+      if (string.IsNullOrEmpty(cmd)) continue;
+      var m = System.Text.RegularExpressions.Regex.Match(cmd.Trim(), "^\"([^\"]+\\.exe)\"|^([^\"\\s][^\"]*?\\.exe)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+      var exe = m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value;
+      if (exe != "" && File.Exists(exe) && !Path.GetFileName(exe).Equals("explorer.exe", StringComparison.OrdinalIgnoreCase)) return exe;
+    }
+    return null;
+  }
+  static string ClassesRoot(string scheme) {
+    try { using (var k = Registry.ClassesRoot.OpenSubKey(scheme + @"\shell\open\command")) return k == null ? null : k.GetValue("") as string; } catch { return null; }
+  }
+
   internal static string LauncherExe(string store) {
+    var found = Installed(store);
+    if (found != null) return found;
+    switch (store) {      // otherwise ask Windows which program opens the launcher's links
+      case "Steam": return FromLink("steam");
+      case "Epic": return FromLink("com.epicgames.launcher");
+      case "GOG": return FromLink("goggalaxy");
+      case "Ubisoft": return FromLink("uplay");
+      case "EA": return FromLink("link2ea", "origin2", "origin");
+      case "Battle.net": return FromLink("battlenet", "blizzard");
+      case "Rockstar": return FromLink("rockstar");
+      case "Amazon": return FromLink("amazon-games");
+      default: return null;
+    }
+  }
+
+  static string Installed(string store) {
     switch (store) {
       case "Steam": return First(Library.SteamRoot == null ? null : Path.Combine(Library.SteamRoot, "steam.exe"), Reg(@"Software\Valve\Steam", "SteamExe"), Path.Combine(Pf86, "Steam", "steam.exe"));
-      case "Epic": return First(Path.Combine(Pf86, "Epic Games", "Launcher", "Portal", "Binaries", "Win64", "EpicGamesLauncher.exe"),
+      case "Epic": return First(Path.Combine(Local, "Epic Games", "Launcher", "EpicGamesLauncher.exe"),      // the newer launcher installs for just your Windows account
+        Path.Combine(Pf86, "Epic Games", "Launcher", "Portal", "Binaries", "Win64", "EpicGamesLauncher.exe"),
         Path.Combine(Pf86, "Epic Games", "Launcher", "Portal", "Binaries", "Win32", "EpicGamesLauncher.exe"), Path.Combine(Pf, "Epic Games", "Launcher", "Portal", "Binaries", "Win64", "EpicGamesLauncher.exe"));
       case "GOG": return First(In(Reg(@"SOFTWARE\GOG.com\GalaxyClient\paths", "client"), "GalaxyClient.exe"), Path.Combine(Pf86, "GOG Galaxy", "GalaxyClient.exe"));
       case "Ubisoft": return First(In(Reg(@"SOFTWARE\Ubisoft\Launcher", "InstallDir"), "UbisoftConnect.exe", "upc.exe"), Path.Combine(Pf86, "Ubisoft", "Ubisoft Game Launcher", "UbisoftConnect.exe"), Path.Combine(Pf86, "Ubisoft", "Ubisoft Game Launcher", "upc.exe"));
