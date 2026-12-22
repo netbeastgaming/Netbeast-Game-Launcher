@@ -909,9 +909,13 @@ class MainForm : Form {
 
   void Play(Game g) {
     hoverWait.Stop(); HoverCard.HideNow();
-    if (g.NotInstalled) {    // owned on GOG but not installed here: open its GOG page to install it (GOG is DRM-free, no Galaxy needed to play once installed)
+    if (g.NotInstalled) {    // owned on GOG but not installed here: download and install it right inside Netbeast (DRM-free, no Galaxy)
       Sfx.Select();
-      Program.Try(() => Program.Open(g.Target));
+      if (!Program.Linux && GogAccount.SignedIn) {
+        if (GogInstallWindow.Open(this, g)) { status.Text = g.Name + " installed."; Rescan(true); }
+        return;
+      }
+      Program.Try(() => Program.Open(g.Target));     // not signed in: fall back to the GOG page
       status.Text = "Opening " + g.Name + " on GOG\u2026";
       return;
     }

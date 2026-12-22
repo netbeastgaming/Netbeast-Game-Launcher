@@ -4,6 +4,7 @@
 // list everything they own, and show the games they haven't installed as well. Nothing here needs Galaxy.
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Net;
@@ -14,6 +15,10 @@ using System.Windows.Forms;
 
 // One game the person owns on GOG
 class GogGame { public string Id, Title, Url; }
+
+// One file of a GOG offline installer, and the whole installer for one game
+class GogFile { public string DownlinkApi; public long Size; }
+class GogInstaller { public string Version = ""; public long TotalSize; public List<GogFile> Files = new List<GogFile>(); }
 
 static class GogAccount {
   // GOG Galaxy's own public client id and secret (the same pair gogdl and other open-source GOG clients use)
@@ -148,6 +153,83 @@ static class GogAccount {
     } catch (Exception x) { Log("library: " + x.Message); }
     return result;
   }
+
+  internal static void LogLine(string s) { Log(s); }
+
+  // The Windows offline installer for an owned game (English preferred): its files and total size. null if GOG offers none.
+  public static GogInstaller Installer(string id) {
+    var tok = Access();
+    string json;
+    using (var w = Web.Client()) { w.Headers[HttpRequestHeader.Authorization] = "Bearer " + tok; json = w.DownloadString("https://api.gog.com/products/" + id + "?expand=downloads&locale=en-US"); }
+    var root = Json.Parse(json) as Dictionary<string, object>;
+    var installers = Json.At(root, "downloads.installers") as List<object>;
+    if (installers == null) return null;
+    object chosen = null;
+    foreach (var inst in installers) {
+      if ((Json.At(inst, "os") as string) != "windows") continue;
+      if (chosen == null) chosen = inst;
+      var lang = Json.At(inst, "language") as string;
+      if (lang != null && lang.IndexOf("English", StringComparison.OrdinalIgnoreCase) >= 0) { chosen = inst; break; }
+    }
+    if (chosen == null) return null;
+    var gi = new GogInstaller { Version = (Json.At(chosen, "version") as string) ?? "" };
+    var ts = Json.At(chosen, "total_size"); if (ts is double) gi.TotalSize = (long)(double)ts;
+    var files = Json.At(chosen, "files") as List<object>;
+    if (files != null) foreach (var fo in files) {
+      var dl = Json.At(fo, "downlink") as string;
+      if (string.IsNullOrEmpty(dl)) continue;
+      long sz = 0; var so = Json.At(fo, "size"); if (so is double) sz = (long)(double)so;
+      gi.Files.Add(new GogFile { DownlinkApi = dl, Size = sz });
+    }
+    return gi.Files.Count > 0 ? gi : null;
+  }
+
+  // Turns a file's downlink endpoint into the actual (signed) CDN download URL
+  public static string Secure(string downlinkApi) {
+    var tok = Access();
+    string json;
+    using (var w = Web.Client()) { w.Headers[HttpRequestHeader.Authorization] = "Bearer " + tok; json = w.DownloadString(downlinkApi); }
+    return Json.Text(json, "downlink");
+  }
+}
+
+// Downloads a GOG offline installer and runs it, with no browser and no Galaxy
+static class GogDownload {
+  public static string Download(string url, string folder, Action<long, long> progress, Func<bool> cancelled) {
+    var req = (HttpWebRequest)WebRequest.Create(url);
+    req.AllowAutoRedirect = true; req.UserAgent = "Netbeast"; req.Timeout = 60000; req.ReadWriteTimeout = 300000;
+    using (var resp = (HttpWebResponse)req.GetResponse()) {
+      string name = FileName(resp, url);
+      long total = resp.ContentLength;
+      string path = Path.Combine(folder, name);
+      using (var s = resp.GetResponseStream())
+      using (var fs = new FileStream(path, FileMode.Create, FileAccess.Write)) {
+        var buf = new byte[131072]; long done = 0; int r;
+        while ((r = s.Read(buf, 0, buf.Length)) > 0) {
+          if (cancelled != null && cancelled()) { fs.Dispose(); Program.Try(() => File.Delete(path)); return null; }
+          fs.Write(buf, 0, r); done += r;
+          if (progress != null) progress(done, total);
+        }
+      }
+      return path;
+    }
+  }
+
+  static string FileName(HttpWebResponse resp, string url) {
+    var cd = resp.Headers["Content-Disposition"];
+    if (cd != null) { var m = Regex.Match(cd, "filename\\*?=(?:UTF-8''|\")?([^\";]+)"); if (m.Success) return Clean(Uri.UnescapeDataString(m.Groups[1].Value.Trim('"'))); }
+    try { var p = (resp.ResponseUri ?? new Uri(url)).AbsolutePath; var n = Path.GetFileName(p); if (!string.IsNullOrEmpty(n)) return Clean(Uri.UnescapeDataString(n)); } catch { }
+    return "gog-setup.exe";
+  }
+  static string Clean(string n) { foreach (var c in Path.GetInvalidFileNameChars()) n = n.Replace(c, '_'); return n; }
+
+  // GOG offline installers are InnoSetup: install silently to the chosen folder (DRM-free, no Galaxy)
+  public static void Install(string exe, string dir) {
+    Directory.CreateDirectory(dir);
+    var psi = new ProcessStartInfo(exe, "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /DIR=\"" + dir + "\"") { UseShellExecute = true };
+    var p = Process.Start(psi);
+    if (p != null) p.WaitForExit();
+  }
 }
 
 // The window for signing in to GOG
@@ -198,4 +280,91 @@ class GogSignIn : Form {
   }
 
   public static bool Open(IWin32Window owner) { using (var f = new GogSignIn()) return f.ShowDialog(owner) == DialogResult.OK; }
+}
+
+// Downloads and installs an owned GOG game right inside Netbeast (progress bar, no browser, no Galaxy)
+class GogInstallWindow : Form {
+  readonly Game game;
+  readonly Label status = new Label { AutoSize = false };
+  readonly ProgressBar bar = new ProgressBar { Style = ProgressBarStyle.Continuous, Maximum = 1000 };
+  readonly Label folderLabel = new Label { AutoSize = false };
+  readonly Button go, cancel;
+  string folder;
+  volatile bool cancelled;
+  bool running, done;
+
+  GogInstallWindow(Game g) {
+    game = g;
+    folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Netbeast", "Games", Safe(g.Name));
+    Text = "Install " + g.Name; ClientSize = new Size(520, 262); FormBorderStyle = FormBorderStyle.FixedDialog;
+    StartPosition = FormStartPosition.CenterParent; MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false;
+    BackColor = Theme.Bg; ForeColor = Color.White; Font = Theme.Font(10);
+    Program.Try(() => Icon = Icon.ExtractAssociatedIcon(Updater.ExePath));
+    Native.BlackTitleBar(this);
+    Controls.Add(new Label { Text = g.Name, Location = new Point(24, 18), AutoSize = true, Font = Theme.Font(15, FontStyle.Bold) });
+    Controls.Add(new Label { Text = "Download and install from GOG, right here \u2014 no browser, no GOG Galaxy. GOG games are DRM-free.", Location = new Point(24, 52), Size = new Size(472, 20), ForeColor = Color.Gainsboro, Font = Theme.Font(9) });
+    folderLabel.Location = new Point(24, 86); folderLabel.Size = new Size(366, 34); folderLabel.ForeColor = Theme.Dim; folderLabel.Font = Theme.Font(8.5f);
+    Controls.Add(folderLabel);
+    var change = Theme.FlatButton("Change\u2026", 92, 28); change.TextAlign = ContentAlignment.MiddleCenter; change.Padding = Padding.Empty; change.BackColor = Theme.PanelHi; change.Location = new Point(404, 88);
+    change.Click += delegate { using (var d = new FolderBrowserDialog()) { if (d.ShowDialog(this) == DialogResult.OK) { folder = Path.Combine(d.SelectedPath, Safe(game.Name)); ShowFolder(); } } };
+    Controls.Add(change);
+    bar.Location = new Point(24, 140); bar.Size = new Size(472, 18); bar.Visible = false; Controls.Add(bar);
+    status.Location = new Point(24, 166); status.Size = new Size(472, 44); status.ForeColor = Theme.Dim; Controls.Add(status);
+    go = Theme.FlatButton("Download and install", 180, 36); go.UseMnemonic = false; go.TextAlign = ContentAlignment.MiddleCenter; go.Padding = Padding.Empty; go.BackColor = Theme.Accent; go.Location = new Point(520 - 24 - 180 - 8 - 100, 214);
+    go.Click += delegate { Start(); };
+    cancel = Theme.FlatButton("Cancel", 100, 36); cancel.TextAlign = ContentAlignment.MiddleCenter; cancel.Padding = Padding.Empty; cancel.BackColor = Theme.PanelHi; cancel.Location = new Point(520 - 24 - 100, 214);
+    cancel.Click += delegate { if (running) { cancelled = true; status.Text = "Cancelling\u2026"; } else { DialogResult = done ? DialogResult.OK : DialogResult.Cancel; Close(); } };
+    Controls.Add(go); Controls.Add(cancel);
+    ShowFolder();
+  }
+
+  void ShowFolder() { folderLabel.Text = "Install to:  " + folder; }
+  static string Safe(string n) { foreach (var c in Path.GetInvalidFileNameChars()) n = n.Replace(c, ' '); return n.Trim(); }
+
+  void Start() {
+    if (running) return;
+    running = true; go.Enabled = false; bar.Visible = true; bar.Value = 0; bar.Style = ProgressBarStyle.Continuous;
+    status.ForeColor = Theme.Dim; status.Text = "Getting the download from GOG\u2026";
+    System.Threading.ThreadPool.QueueUserWorkItem(delegate {
+      string problem = null;
+      try {
+        var inst = GogAccount.Installer(game.AppId);
+        if (inst == null || inst.Files.Count == 0) throw new Exception("GOG didn't offer a Windows download for this game.");
+        Directory.CreateDirectory(folder);
+        long grand = Math.Max(1, inst.TotalSize), base0 = 0; string exe = null;
+        foreach (var fl in inst.Files) {
+          if (cancelled) throw new OperationCanceledException();
+          var url = GogAccount.Secure(fl.DownlinkApi);
+          if (string.IsNullOrEmpty(url)) continue;
+          long baseDone = base0;
+          var path = GogDownload.Download(url, folder, (d, tot) => Set(baseDone + d, grand), () => cancelled);
+          if (path == null) throw new OperationCanceledException();
+          base0 += fl.Size;
+          if (path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && exe == null) exe = path;
+        }
+        if (exe == null) throw new Exception("The download didn't include an installer program.");
+        Program.Try(() => BeginInvoke((Action)(() => { bar.Style = ProgressBarStyle.Marquee; status.Text = "Installing " + game.Name + "\u2026 (this can take a few minutes)"; })));
+        GogDownload.Install(exe, folder);
+        done = true;
+      }
+      catch (OperationCanceledException) { problem = "cancelled"; }
+      catch (Exception x) { problem = x.Message; GogAccount.LogLine("install: " + x.Message); }
+      Program.Try(() => BeginInvoke((Action)(() => {
+        running = false; bar.Style = ProgressBarStyle.Continuous;
+        if (problem == null) { bar.Value = 1000; status.ForeColor = Color.FromArgb(120, 230, 150); status.Text = game.Name + " installed. It'll show up in your library."; go.Visible = false; cancel.Text = "Done"; }
+        else if (problem == "cancelled") { bar.Visible = false; go.Enabled = true; status.ForeColor = Theme.Dim; status.Text = "Cancelled."; }
+        else { bar.Visible = false; go.Enabled = true; status.ForeColor = Color.FromArgb(255, 120, 120); status.Text = problem; }
+      })));
+    });
+  }
+
+  void Set(long cur, long total) {
+    Program.Try(() => BeginInvoke((Action)(() => {
+      bar.Value = (int)Math.Max(0, Math.Min(1000, total > 0 ? cur * 1000 / total : 0));
+      status.Text = "Downloading\u2026  " + Size(cur) + (total > 0 ? " / " + Size(total) : "");
+    })));
+  }
+  static string Size(long b) { string[] u = { "B", "KB", "MB", "GB" }; double v = b; int i = 0; while (v >= 1024 && i < u.Length - 1) { v /= 1024; i++; } return v.ToString(i == 0 ? "0" : "0.0") + " " + u[i]; }
+
+  public static bool Open(IWin32Window owner, Game g) { using (var f = new GogInstallWindow(g)) { f.ShowDialog(owner); return f.done; } }
 }
