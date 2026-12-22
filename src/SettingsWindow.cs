@@ -460,6 +460,7 @@ class SettingsWindow : Form {
     pages["Performance"].Controls.SetChildIndex(perf, 2);
     var content = new Panel { Dock = DockStyle.Fill };
     foreach (var page in pages) content.Controls.Add(page.Value);
+    content.Controls.Add(noMatch);
     Controls.Add(content); Controls.Add(bottom); Controls.Add(BuildNav());
     ShowPage(pages.ContainsKey(lastPage) ? lastPage : "General");
   }
@@ -496,7 +497,15 @@ class SettingsWindow : Form {
     var nav = new Panel { Dock = DockStyle.Left, Width = Nav, BackColor = Theme.Panel, Padding = new Padding(12, 20, 12, 12) };
     var title = new Label { Text = "Settings", Location = new Point(18, 18), AutoSize = true, Font = Theme.Font(14, FontStyle.Bold), ForeColor = Color.White };
     nav.Controls.Add(title);
-    int y = 64;
+    // search: shows only the settings that mention what you type
+    var searchBox = new Panel { Location = new Point(12, 56), Size = new Size(Nav - 24, 32), BackColor = Theme.PanelHi, Padding = new Padding(8, 6, 6, 2) };
+    var search = new TextBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, BackColor = Theme.PanelHi, ForeColor = Color.White, Font = Theme.Font(10) };
+    Theme.Placeholder(search, "Search settings");
+    searchBox.Controls.Add(search);
+    nav.Controls.Add(searchBox);
+    search.TextChanged += delegate { Filter(search.Text); };
+    search.KeyDown += (o, e) => { if (e.KeyCode == Keys.Escape && search.Text != "") { search.Text = ""; e.SuppressKeyPress = true; e.Handled = true; } };
+    int y = 100;
     foreach (var c in Categories) {
       if (!pages.ContainsKey(c[0])) continue;
       string name = c[0];
@@ -509,8 +518,51 @@ class SettingsWindow : Form {
     return nav;
   }
 
+  // ---------- search ----------
+  readonly Label noMatch = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Theme.Dim, Font = Theme.Font(11), Visible = false };
+  string filter = "";
+
+  static string AllText(Control c) {
+    var b = new System.Text.StringBuilder(c.Text ?? "");
+    var combo = c as ComboBox;
+    if (combo != null && combo.Items.Count <= 60) foreach (var item in combo.Items) b.Append(' ').Append(item);
+    foreach (Control child in c.Controls) b.Append(' ').Append(AllText(child));
+    return b.ToString();
+  }
+  internal static bool Matches(string text, string query) {
+    var t = (text ?? "").ToLowerInvariant();
+    return query.ToLowerInvariant().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).All(w => t.Contains(w));
+  }
+
+  void Filter(string query) {
+    filter = (query ?? "").Trim();
+    string first = null;
+    foreach (var p in pages) {
+      var info = Categories.First(c => c[0] == p.Key);
+      bool wholePage = filter != "" && Matches(p.Key + " " + info[2], filter);     // "streaming", "controller"...: the whole page
+      bool any = false;
+      for (int i = 2; i < p.Value.Controls.Count; i++) {             // the first two are the page's title and description
+        var section = p.Value.Controls[i];
+        bool show = filter == "" || wholePage || Matches(AllText(section), filter);
+        section.Visible = show; any |= show;
+      }
+      if (navButtons.ContainsKey(p.Key)) navButtons[p.Key].Visible = filter == "" || any;
+      if (any && first == null) first = p.Key;
+    }
+    // the nav buttons close up around the hidden ones
+    int y = 100;
+    foreach (var c in Categories) { Button b; if (navButtons.TryGetValue(c[0], out b) && b.Visible) { b.Top = y; y += 46; } }
+    noMatch.Text = "No settings match \u201C" + filter + "\u201D";
+    noMatch.Visible = filter != "" && first == null;
+    if (noMatch.Visible) { foreach (var p in pages) p.Value.Visible = false; noMatch.BringToFront(); return; }
+    if (filter == "") { ShowPage(lastPage); return; }
+    bool currentHas = pages.ContainsKey(lastPage) && navButtons.ContainsKey(lastPage) && navButtons[lastPage].Visible;
+    ShowPage(currentHas ? lastPage : first);
+  }
+
   void ShowPage(string name) {
     lastPage = name;
+    noMatch.Visible = false;
     foreach (var p in pages) p.Value.Visible = p.Key == name;
     foreach (var b in navButtons) {
       bool on = b.Key == name;
