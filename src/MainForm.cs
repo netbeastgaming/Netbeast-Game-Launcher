@@ -58,7 +58,8 @@ class MainForm : Form {
 
     GameTile.ListMode = Settings.ListView;
     monitor.SettingsClicked += () => { Sfx.Select(); OpenSettings(); };
-    monitor.SettingsHover += over => { if (over) Sfx.Hover(); };
+    monitor.FriendsClicked += () => { Sfx.Select(); ShowFriends(friends == null || !friends.Visible); };
+    monitor.SettingsHover += name => { if (name != null) Sfx.Hover(); };
     grid.ControlAdded += (o, e) => { var tile = e.Control; tile.MouseEnter += delegate { Sfx.Hover(); }; };
     monitor.CpuTempClicked += () => { status.Text = "Starting the CPU temperature helper\u2026"; StartHelperNow(); };
     // Streamer mode: notice games started outside Netbeast too, and show Just Chatting while nothing is running
@@ -170,14 +171,12 @@ class MainForm : Form {
     upcoming.Click += delegate { UpcomingWindow.Open(this); };
     var tools = Theme.FlatButton("\uD83D\uDCBE  Saves & shader cache", 186, 32); tools.Margin = new Padding(0, 0, 0, 3); tools.UseMnemonic = false;
     tools.Click += delegate { ToolsWindow.Open(this, games.Where(g => !Settings.Hidden.Contains(g.Store)).ToList()); };
-    var friendsButton = Theme.FlatButton("\uD83D\uDC65  Steam friends", 186, 32); friendsButton.Margin = new Padding(0, 0, 0, 3);
-    friendsButton.Click += delegate { FriendsWindow.Open(this); };
-    flow.Controls.Add(add); flow.Controls.Add(rescan); flow.Controls.Add(upcoming); flow.Controls.Add(friendsButton); flow.Controls.Add(drives); flow.Controls.Add(tools);    // Settings is on the bar at the bottom, beside CPU TEMP
+    flow.Controls.Add(add); flow.Controls.Add(rescan); flow.Controls.Add(upcoming); flow.Controls.Add(drives); flow.Controls.Add(tools);    // Settings is on the bar at the bottom, beside CPU TEMP
     weather.Dock = DockStyle.Bottom;
     tips.SetToolTip(weather, "Click to open settings");
     string monitorTip = Program.Linux ? "" : "For your CPU\u2019s own temperature, turn on CPU temperature in Settings. While a game is open, its FPS shows here too.";
     tips.SetToolTip(monitor, monitorTip);
-    monitor.SettingsHover += over => tips.SetToolTip(monitor, over ? "Settings" : monitorTip);
+    monitor.SettingsHover += name => tips.SetToolTip(monitor, name ?? monitorTip);
     weather.Click += delegate { OpenSettings(); };
     var weatherHolder = new Panel { Dock = DockStyle.Bottom, Height = weather.Height + 8, Padding = new Padding(0, 8, 12, 0) };
     weather.Dock = DockStyle.Fill;
@@ -280,6 +279,8 @@ class MainForm : Form {
     ApplyNews();
     if (on) { if (player != null) player.Visible = false; }
     else if (Settings.PlayerOpen) ShowPlayer(true);
+    if (on) { if (friends != null) friends.Visible = false; monitor.FriendsOn = false; }
+    else if (Settings.FriendsOpen) ShowFriends(true);
     ShowMini();
     if (voiceButton != null) ApplyVoice(false);
     MinimumSize = on ? new Size(720, 520) : new Size(940, 680);     // the full window needs room for the side menu
@@ -347,6 +348,18 @@ class MainForm : Form {
     });
   }
   Control player, mini;
+  FriendsPanel friends;
+
+  // the Steam friends list, docked on the right; hiding it keeps it ready for next time
+  void ShowFriends(bool on) {
+    if (on && friends == null) {
+      friends = new FriendsPanel(() => ShowFriends(false)) { Visible = false };
+      contentPanel.Controls.Add(friends); friends.SendToBack();
+    }
+    if (friends != null) friends.Visible = on && !Settings.Minimal;
+    monitor.FriendsOn = friends != null && friends.Visible; monitor.Invalidate();
+    if (Settings.FriendsOpen != on) { Settings.FriendsOpen = on; Settings.Save(); }
+  }
   Panel miniHolder, sidePanel;
 
   // the mini Spotify player in the left menu (Windows)
@@ -498,6 +511,7 @@ class MainForm : Form {
     IntroAudio.Finish();          // the intro music ends as the main window opens
     Sfx.Hook(this);               // menu sounds for the buttons (game tiles get theirs as they're added)
     if (Settings.PlayerOpen && !Settings.Minimal) ShowPlayer(true);
+    if (Settings.FriendsOpen && !Settings.Minimal) ShowFriends(true);
     ShowMini();
     if (Settings.Minimal) ApplyMinimal();
     ApplyVoice(false);

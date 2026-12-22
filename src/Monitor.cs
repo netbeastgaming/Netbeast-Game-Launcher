@@ -252,19 +252,27 @@ class MonitorBar : Control {
   // Clicking CPU TEMP when the helper isn't running starts it (Windows asks permission)
   public event Action CpuTempClicked;
   public event Action SettingsClicked;      // the Settings button beside CPU TEMP
-  RectangleF cpuTempArea, settingsArea;
-  bool overSettings;
+  public event Action FriendsClicked;       // the Steam friends button beside it
+  RectangleF cpuTempArea, settingsArea, friendsArea;
+  bool overSettings, overFriends;
+  public bool FriendsOn;                    // the friends list is showing (the button is lit)
   protected override void OnMouseMove(MouseEventArgs e) {
     base.OnMouseMove(e);
-    bool over = settingsArea.Contains(e.Location);
-    if (over != overSettings) { overSettings = over; Invalidate(Rectangle.Ceiling(settingsArea)); var h = SettingsHover; if (h != null) h(over); }
+    bool over = settingsArea.Contains(e.Location), overF = friendsArea.Contains(e.Location);
+    if (over != overSettings) { overSettings = over; Invalidate(Rectangle.Ceiling(settingsArea)); var h = SettingsHover; if (h != null) h(over ? "Settings" : null); }
+    if (overF != overFriends) { overFriends = overF; Invalidate(Rectangle.Ceiling(friendsArea)); var h = SettingsHover; if (h != null) h(overF ? "Steam friends" : null); }
+    over |= overF;
     Cursor = over || (cpuTempArea.Contains(e.Location) && !Program.Linux && Settings.CpuTemp && !Sensor.Running) ? Cursors.Hand : Cursors.Default;
   }
-  protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (overSettings) { overSettings = false; Invalidate(Rectangle.Ceiling(settingsArea)); var h = SettingsHover; if (h != null) h(false); } }
-  public event Action<bool> SettingsHover;
+  protected override void OnMouseLeave(EventArgs e) {
+    base.OnMouseLeave(e);
+    if (overSettings || overFriends) { overSettings = overFriends = false; Invalidate(); var h = SettingsHover; if (h != null) h(null); }
+  }
+  public event Action<string> SettingsHover;      // the name of the button under the mouse, or null
   protected override void OnMouseClick(MouseEventArgs e) {
     base.OnMouseClick(e);
     if (settingsArea.Contains(e.Location)) { var s = SettingsClicked; if (s != null) s(); return; }
+    if (friendsArea.Contains(e.Location)) { var fc = FriendsClicked; if (fc != null) fc(); return; }
     if (cpuTempArea.Contains(e.Location) && !Program.Linux && Settings.CpuTemp && !Sensor.Running) { var c = CpuTempClicked; if (c != null) c(); }
   }
 
@@ -290,12 +298,17 @@ class MonitorBar : Control {
     // Settings, beside CPU TEMP
     var cpuShown = snap.CpuTemp < 0 ? (Program.Linux ? "--" : offerStart ? "click to start" : "N/A") : snap.CpuTemp + " \u00B0C";
     float afterTemp = x + 146 + 70 + g.MeasureString(cpuShown, Theme.Font(10.5f, FontStyle.Bold)).Width + 14;
-    settingsArea = new RectangleF(roomy ? afterTemp : Width - 24 - 32, 4, 32, 30);
+    settingsArea = new RectangleF(roomy ? afterTemp : Width - 24 - 32 - 38, 4, 32, 30);
+    friendsArea = new RectangleF(settingsArea.Right + 6, 4, 32, 30);
+    using (var p = Theme.Round(friendsArea, 6)) using (var b = new SolidBrush(overFriends || FriendsOn ? Theme.Accent : Theme.PanelHi)) g.FillPath(b, p);
+    using (var icon = new Font("Segoe UI Symbol", 12f))
+    using (var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+      g.DrawString("\uD83D\uDC65", icon, Brushes.White, new RectangleF(friendsArea.X, friendsArea.Y + 1, friendsArea.Width, friendsArea.Height), fmt);
     using (var p = Theme.Round(settingsArea, 6)) using (var b = new SolidBrush(overSettings ? Theme.Accent : Theme.PanelHi)) g.FillPath(b, p);
     using (var gear = new Font("Segoe UI Symbol", 13f))
     using (var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
       g.DrawString("\u2699", gear, Brushes.White, new RectangleF(settingsArea.X, settingsArea.Y + 1, settingsArea.Width, settingsArea.Height), fmt);
-    x = Math.Max(x, settingsArea.Right + 16 - 290);       // what follows (the playing game) starts after the button
+    x = Math.Max(x, friendsArea.Right + 16 - 290);       // what follows (the playing game) starts after the button
     // the running game's FPS, at the right end (only while a game is open)
     if (snap.Fps >= 0 && snap.FpsGame != null) {
       var col = snap.Fps >= 60 ? Color.FromArgb(70, 230, 140) : snap.Fps >= 30 ? Theme.Gold : Color.FromArgb(255, 100, 100);
