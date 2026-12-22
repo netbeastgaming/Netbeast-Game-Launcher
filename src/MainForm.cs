@@ -169,15 +169,17 @@ class MainForm : Form {
       tabs[s] = b; storeGrid.Controls.Add(b);
     }
     flow.Controls.Add(storeGrid);
-    var add = Theme.FlatButton("+  Add a game", 186, 32); add.Margin = new Padding(0, 6, 0, 3); add.Click += delegate { AddGame(); };
-    var rescan = Theme.FlatButton("\u21BB  Rescan library", 186, 32); rescan.Margin = new Padding(0, 0, 0, 3); rescan.Click += delegate { Rescan(); };
-    var drives = Theme.FlatButton("\uD83D\uDCBE  Drives & duplicates", 186, 32); drives.UseMnemonic = false; drives.Click += delegate { OpenStorage(); };
-    drives.Margin = new Padding(0, 0, 0, 3);
-    var upcoming = Theme.FlatButton("\uD83D\uDCC5  Upcoming games", 186, 32); upcoming.Margin = new Padding(0, 0, 0, 3);
+    var add = Theme.FlatButton("+  Add a game", 186, 30); add.Margin = new Padding(0, 6, 0, 2); add.Click += delegate { AddGame(); };
+    var rescan = Theme.FlatButton("\u21BB  Rescan library", 186, 30); rescan.Margin = new Padding(0, 0, 0, 2); rescan.Click += delegate { Rescan(); };
+    var drives = Theme.FlatButton("\uD83D\uDCBE  Drives & duplicates", 186, 30); drives.UseMnemonic = false; drives.Click += delegate { OpenStorage(); };
+    drives.Margin = new Padding(0, 0, 0, 2);
+    var upcoming = Theme.FlatButton("\uD83D\uDCC5  Upcoming games", 186, 30); upcoming.Margin = new Padding(0, 0, 0, 2);
     upcoming.Click += delegate { UpcomingWindow.Open(this); };
-    var tools = Theme.FlatButton("\uD83D\uDCBE  Saves & shader cache", 186, 32); tools.Margin = new Padding(0, 0, 0, 3); tools.UseMnemonic = false;
+    var tools = Theme.FlatButton("\uD83D\uDCBE  Saves & shader cache", 186, 30); tools.Margin = new Padding(0, 0, 0, 2); tools.UseMnemonic = false;
     tools.Click += delegate { ToolsWindow.Open(this, games.Where(g => !Settings.Hidden.Contains(g.Store)).ToList()); };
-    flow.Controls.Add(add); flow.Controls.Add(rescan); flow.Controls.Add(upcoming); flow.Controls.Add(drives); flow.Controls.Add(tools);    // Settings is on the bar at the bottom, beside CPU TEMP
+    var cheats = Theme.FlatButton("\uD83D\uDCA1  Tips & cheats", 186, 30); cheats.Margin = new Padding(0, 0, 0, 2); cheats.UseMnemonic = false;
+    cheats.Click += delegate { CheatsWindow.Open(this, games, null); };
+    flow.Controls.Add(add); flow.Controls.Add(rescan); flow.Controls.Add(upcoming); flow.Controls.Add(drives); flow.Controls.Add(tools); flow.Controls.Add(cheats);    // Settings is on the bar at the bottom, beside CPU TEMP
     weather.Dock = DockStyle.Bottom;
     tips.SetToolTip(weather, "Click to open settings");
     string monitorTip = Program.Linux ? "" : "For your CPU\u2019s own temperature, turn on CPU temperature in Settings. While a game is open, its FPS shows here too.";
@@ -244,11 +246,7 @@ class MainForm : Form {
     minimalButton = ViewButton("\u25AD", "");
     minimalButton.Click += delegate { Settings.Minimal = !Settings.Minimal; Settings.Save(); ApplyMinimal(); };
     views.Controls.Add(minimalButton);
-    // tips & cheats: tips, secrets and classic single-player cheat codes for your games
-    tipsButton = ViewButton("\uD83D\uDCA1", "Tips & cheats");
-    tipsButton.Font = new Font("Segoe UI Emoji", 11);
-    tipsButton.Click += delegate { CheatsWindow.Open(this, games, null); };
-    views.Controls.Add(tipsButton);
+    // tips & cheats now live in the sidebar menu (under "Saves & shader cache"), not as a top-bar icon
     viewsPanel = views;
     // the Spotify player (Windows): opens a panel on the right
     if (!Program.Linux) {
@@ -273,7 +271,7 @@ class MainForm : Form {
   }
 
   // ---------- view: grid or list, and full screen ----------
-  Button gridButton, listButton, fullButton, playerButton, voiceButton, minimalButton, tipsButton;
+  Button gridButton, listButton, fullButton, playerButton, voiceButton, minimalButton;
   bool minimalShown;
   Rectangle fullBounds;
   FormWindowState fullState;
@@ -290,7 +288,7 @@ class MainForm : Form {
     ApplyNews();
     if (on) { if (player != null) player.Visible = false; }
     else if (Settings.PlayerOpen) ShowPlayer(true);
-    if (on) { if (friends != null) friends.Visible = false; monitor.FriendsOn = false; }
+    if (on) { if (friends != null) friends.Visible = false; monitor.FriendsOn = false; PlaceStatus(); }
     else if (Settings.FriendsOpen) ShowFriends(true);
     ShowMini();
     if (voiceButton != null) ApplyVoice(false);
@@ -383,7 +381,24 @@ class MainForm : Form {
     }
     if (friends != null) friends.Visible = on && !Settings.Minimal;
     monitor.FriendsOn = friends != null && friends.Visible; monitor.Invalidate();
+    PlaceStatus();
     if (Settings.FriendsOpen != on) { Settings.FriendsOpen = on; Settings.Save(); }
+  }
+
+  // The status line normally lives at the bottom under the games; while the Steam friends panel is open it
+  // moves into that panel (under the list), and falls back under the games whenever the panel is closed.
+  void PlaceStatus() {
+    bool inFriends = friends != null && friends.Visible;
+    var parent = inFriends ? (Control)friends : (Control)contentPanel;
+    if (status.Parent != parent) { if (status.Parent != null) status.Parent.Controls.Remove(status); parent.Controls.Add(status); }
+    status.Dock = DockStyle.Bottom;
+    if (inFriends) {
+      status.Height = 46; status.Padding = new Padding(10, 5, 8, 5); status.TextAlign = ContentAlignment.TopLeft;
+      friends.Controls.SetChildIndex(status, 1);   // just under the friends list, above the Refresh bar and streamer strip
+    } else {
+      status.Height = 30; status.Padding = new Padding(22, 0, 0, 0); status.TextAlign = ContentAlignment.MiddleLeft;
+      if (nowPlaying != null && contentPanel.Controls.Contains(nowPlaying)) contentPanel.Controls.SetChildIndex(nowPlaying, contentPanel.Controls.Count - 1);
+    }
   }
   Panel miniHolder, sidePanel;
 
