@@ -5,3 +5,7 @@
 *.pdb
 Netbeast-error.txt
 src/BuiltInKeys.cs
+signing/settings.bat
+signing/metadata.json
+*.pfx
+*.p12

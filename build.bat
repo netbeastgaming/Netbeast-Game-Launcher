@@ -23,3 +23,5 @@ if errorlevel 1 (
   exit /b 1
 )
 echo Built bin\Netbeast.exe
+rem Signs it too, once signing is set up (SIGNING.md)
+if exist signing\settings.bat call sign.bat bin\Netbeast.exe
