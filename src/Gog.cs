@@ -290,6 +290,7 @@ class GogInstallWindow : Form {
   readonly ProgressBar bar = new ProgressBar { Style = ProgressBarStyle.Continuous, Maximum = 1000 };
   readonly Label folderLabel = new Label { AutoSize = false };
   readonly Button go, cancel;
+  readonly System.Diagnostics.Stopwatch clock = new System.Diagnostics.Stopwatch();
   string folder;
   volatile bool cancelled;
   bool running, done;
@@ -332,6 +333,7 @@ class GogInstallWindow : Form {
         var inst = GogAccount.Installer(game.AppId);
         if (inst == null || inst.Files.Count == 0) throw new Exception("GOG didn't offer a Windows download for this game.");
         Directory.CreateDirectory(folder);
+        clock.Reset(); clock.Start();
         long grand = Math.Max(1, inst.TotalSize), base0 = 0; string exe = null;
         foreach (var fl in inst.Files) {
           if (cancelled) throw new OperationCanceledException();
@@ -360,12 +362,20 @@ class GogInstallWindow : Form {
   }
 
   void Set(long cur, long total) {
+    double secs = clock.Elapsed.TotalSeconds;
+    double speed = secs > 0.4 ? cur / secs : 0;      // bytes per second (average over the download)
+    string line = "Downloading\u2026  " + Size(cur) + (total > 0 ? " / " + Size(total) : "");
+    if (speed > 0) {
+      line += "     " + Size((long)speed) + "/s";
+      if (total > cur && speed > 1) line += "     " + Eta((long)((total - cur) / speed)) + " left";
+    }
     Program.Try(() => BeginInvoke((Action)(() => {
       bar.Value = (int)Math.Max(0, Math.Min(1000, total > 0 ? cur * 1000 / total : 0));
-      status.Text = "Downloading\u2026  " + Size(cur) + (total > 0 ? " / " + Size(total) : "");
+      status.Text = line;
     })));
   }
   static string Size(long b) { string[] u = { "B", "KB", "MB", "GB" }; double v = b; int i = 0; while (v >= 1024 && i < u.Length - 1) { v /= 1024; i++; } return v.ToString(i == 0 ? "0" : "0.0") + " " + u[i]; }
+  static string Eta(long s) { if (s >= 3600) return (s / 3600) + "h " + ((s % 3600) / 60) + "m"; if (s >= 60) return (s / 60) + "m " + (s % 60) + "s"; return s + "s"; }
 
   public static bool Open(IWin32Window owner, Game g) { using (var f = new GogInstallWindow(g)) { f.ShowDialog(owner); return f.done; } }
 }
