@@ -201,9 +201,11 @@ class ThemePreview : Control {
         g.SetClip(shape);
         using (var b = new SolidBrush(p.Bg)) g.FillRectangle(b, box);
         using (var b = new SolidBrush(p.Panel)) g.FillRectangle(b, 0, 0, 150, Height);
-        var badge = new RectangleF(12, 12, 24, 24);
-        using (var path = Theme.Round(badge, 6)) using (var b = new SolidBrush(accent)) g.FillPath(b, path);
-        g.DrawString("N", Theme.Font(11, FontStyle.Bold), Brushes.White, 17, 14);
+        var badge = new RectangleF(11, 11, 26, 26);
+        if (!AppLogo.Draw(g, badge)) {
+          using (var path = Theme.Round(badge, 6)) using (var b = new SolidBrush(accent)) g.FillPath(b, path);
+          g.DrawString("N", Theme.Font(11, FontStyle.Bold), Brushes.White, 17, 14);
+        }
         g.DrawString("NETBEAST", Theme.Font(10, FontStyle.Bold), Brushes.White, 42, 15);
         string[] tabs = { "All games", "Steam", "Epic", "Emulators" };
         for (int i = 0; i < tabs.Length; i++) {

@@ -310,6 +310,28 @@ static class Web {
   public static byte[] Bytes(string url) { using (var w = Client()) return w.DownloadData(url); }
 }
 
+// Netbeast's logo (the app icon), drawn in the app's own corners
+static class AppLogo {
+  static Image logo; static bool tried;
+  public static Image Image {
+    get {
+      if (!tried) {
+        tried = true;
+        Program.Try(() => { using (var st = typeof(AppLogo).Assembly.GetManifestResourceStream("netbeast-logo.png")) if (st != null) using (var raw = System.Drawing.Image.FromStream(st)) logo = new Bitmap(raw); });
+        if (logo == null) Program.Try(() => { using (var ic = Icon.ExtractAssociatedIcon(System.Windows.Forms.Application.ExecutablePath)) logo = ic.ToBitmap(); });
+      }
+      return logo;
+    }
+  }
+  // draws the logo in a box, smoothly scaled; false when there's no logo to draw
+  public static bool Draw(Graphics g, RectangleF box) {
+    var img = Image; if (img == null) return false;
+    var mode = g.InterpolationMode; g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+    g.DrawImage(img, box); g.InterpolationMode = mode;
+    return true;
+  }
+}
+
 static class Json {
   public static string Text(string json, string key) {
     var m = Regex.Match(json, "\"" + Regex.Escape(key) + "\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"");
