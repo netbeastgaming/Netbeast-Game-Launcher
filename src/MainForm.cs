@@ -197,51 +197,74 @@ class MainForm : Form {
     var upcoming = Theme.FlatButton("\uD83D\uDCC5  Upcoming games", 186, 30); upcoming.Margin = new Padding(0, 0, 0, 2);
     upcoming.Click += delegate { UpcomingWindow.Open(this); };
 
-    // The rest roll into two tidy dropdowns so the menu stays short. Helper makes a themed menu item.
-    Func<string, ToolStripMenuItem> mk = text => new ToolStripMenuItem(text) { ForeColor = Color.White, BackColor = Theme.Panel };
+    // Inline, click-to-expand sections: Library and Tools open in place and stay open until collapsed (no pop-up menus).
+    var libChildren = new List<Control>();
+    var toolChildren = new List<Control>();
+    var collRows = new List<Control>();              // collection rows shown nested under "Collections"
+    bool libOpen = false, toolOpen = false, collOpen = false;
 
-    // Library \u25BE
-    var libraryMenu = new ContextMenuStrip { Renderer = new DarkMenu() };
-    var miWish = mk("\uD83C\uDF81  Wishlist"); miWish.Click += delegate { WishlistWindow.Open(this, games); };
-    var miColl = mk("\uD83D\uDCC2  Collections"); StyleDrop(miColl);
-    miColl.DropDownOpening += delegate {
-      miColl.DropDownItems.Clear();
-      var all = mk("All games"); all.Click += delegate { filter = "All"; ShowGames(); }; miColl.DropDownItems.Add(all);
-      foreach (var nm in Settings.Collections.Keys.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList()) { var name = nm; var ci = mk("\uD83D\uDCC1  " + name + "  (" + Settings.Collections[name].Count + ")"); ci.Click += delegate { filter = "col:" + name; ShowGames(); }; miColl.DropDownItems.Add(ci); }
-      if (Settings.Collections.Count == 0) { var none = mk("No collections yet \u2014 right-click a game \u2192 Collections"); none.Enabled = false; miColl.DropDownItems.Add(none); }
+    // a child row: full-width, indented, hidden until its section is opened (a FlowLayoutPanel skips hidden controls, so it collapses cleanly)
+    Func<string, int, Action, Button> child = (text, indent, act) => {
+      var b = Theme.FlatButton(text, 190, 28); b.Margin = new Padding(0, 0, 0, 1); b.UseMnemonic = false;
+      b.Padding = new Padding(indent, 0, 0, 0); b.Font = Theme.Font(9.5f); b.ForeColor = Color.FromArgb(214, 216, 226); b.Visible = false;
+      if (act != null) b.Click += delegate { act(); };
+      return b;
     };
-    var miSurprise = mk("\uD83C\uDFB2  Surprise me"); miSurprise.Click += delegate { SurpriseMe(); };
-    var miBuiltin = mk("\uD83C\uDFAE  Built-in games"); miBuiltin.Click += delegate { GamesWindow.Open(this); };
-    var miStats = mk("\uD83D\uDCCA  Playtime stats"); miStats.Click += delegate { StatsWindow.Open(this, games); };
-    var miShots = mk("\uD83D\uDDBC  Screenshots"); miShots.Click += delegate { ScreenshotsWindow.Open(this); };
-    libraryMenu.Items.AddRange(new ToolStripItem[] { miWish, miColl, miSurprise, miBuiltin, miStats, miShots });
+    Action<Button, string, bool> setArrow = (b, baseText, open) => b.Text = baseText + "    " + (open ? "\u25BE" : "\u25B8");
 
-    // Tools \u25BE
-    var toolsMenu = new ContextMenuStrip { Renderer = new DarkMenu() };
-    var miDrives = mk("\uD83D\uDDC4\uFE0F  Drives && duplicates"); miDrives.Click += delegate { OpenStorage(); };
-    var miSaves = mk("\uD83D\uDCBE  Saves && shader cache"); miSaves.Click += delegate { ToolsWindow.Open(this, games.Where(g => !Settings.Hidden.Contains(g.Store)).ToList()); };
-    var miCheats = mk("\uD83D\uDCA1  Tips && cheats"); miCheats.Click += delegate { CheatsWindow.Open(this, games, null); };
-    var miHidden = mk("\uD83D\uDE48  Hidden games"); miHidden.Click += delegate { HiddenWindow.Open(this, games, () => ShowGames()); };
-    var miBackup = mk("\uD83D\uDCE6  Back up / restore\u2026"); miBackup.Click += delegate { BackupWindow.Open(this); };
-    var toolsItems = new List<ToolStripItem> { miDrives, miSaves, miCheats, miHidden, miBackup };
-    if (!Program.Linux) {
-      if (Program.IsAdmin()) { var adm = mk("\u2714  Running as administrator"); adm.Enabled = false; toolsItems.Add(adm); }
-      else {
-        var adm = mk("\uD83D\uDEE1  Restart as administrator\u2026");
-        adm.Click += delegate { if (MessageBox.Show(this, "Restart Netbeast with administrator rights?\n\nThis lets controller mapping (AntiMicroX) run as administrator for games that need it \u2014 and lets Netbeast close it again when you finish playing.", "Restart as administrator", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK) Program.RestartAsAdmin(); };
-        toolsItems.Add(adm);
+    // --- Library ---
+    var cWish = child("\uD83C\uDF81  Wishlist", 30, () => WishlistWindow.Open(this, games));
+    var cColl = child("\uD83D\uDCC2  Collections", 30, null);
+    var cSurprise = child("\uD83C\uDFB2  Surprise me", 30, SurpriseMe);
+    var cBuiltin = child("\uD83C\uDFAE  Built-in games", 30, () => GamesWindow.Open(this));
+    var cStats = child("\uD83D\uDCCA  Playtime stats", 30, () => StatsWindow.Open(this, games));
+    var cShots = child("\uD83D\uDDBC  Screenshots", 30, () => ScreenshotsWindow.Open(this));
+    libChildren.AddRange(new Control[] { cWish, cColl, cSurprise, cBuiltin, cStats, cShots });
+
+    Action rebuildColls = null;
+    rebuildColls = () => {
+      foreach (var c in collRows) { flow.Controls.Remove(c); c.Dispose(); }
+      collRows.Clear();
+      setArrow(cColl, "\uD83D\uDCC2  Collections", collOpen);
+      if (!collOpen || !libOpen) return;
+      var rows = new List<Button>();
+      var allRow = child("All games", 52, () => { filter = "All"; ShowGames(); }); rows.Add(allRow);
+      foreach (var nm in Settings.Collections.Keys.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList()) {
+        var name = nm; rows.Add(child("\uD83D\uDCC1  " + name + "  (" + Settings.Collections[name].Count + ")", 52, () => { filter = "col:" + name; ShowGames(); }));
       }
-    }
-    toolsMenu.Items.AddRange(toolsItems.ToArray());
+      if (Settings.Collections.Count == 0) { var none = child("No collections yet", 52, null); none.Enabled = false; rows.Add(none); }
+      int idx = flow.Controls.GetChildIndex(cColl) + 1;
+      foreach (var r in rows) { r.Visible = true; flow.Controls.Add(r); flow.Controls.SetChildIndex(r, idx++); collRows.Add(r); }
+    };
+    cColl.Click += delegate { collOpen = !collOpen; rebuildColls(); };
 
-    var libraryBtn = Theme.FlatButton("\uD83D\uDCDA  Library  \u25BE", 186, 30); libraryBtn.Margin = new Padding(0, 6, 0, 2); libraryBtn.UseMnemonic = false;
-    libraryBtn.Click += delegate { libraryMenu.Show(libraryBtn, new Point(0, libraryBtn.Height)); };
-    var toolsBtn = Theme.FlatButton("\uD83D\uDEE0\uFE0F  Tools  \u25BE", 186, 30); toolsBtn.Margin = new Padding(0, 0, 0, 2); toolsBtn.UseMnemonic = false;
-    toolsBtn.Click += delegate { toolsMenu.Show(toolsBtn, new Point(0, toolsBtn.Height)); };
+    var libHeader = Theme.FlatButton("\uD83D\uDCDA  Library", 190, 30); libHeader.Margin = new Padding(0, 6, 0, 2); libHeader.UseMnemonic = false; setArrow(libHeader, "\uD83D\uDCDA  Library", false);
+    libHeader.Click += delegate {
+      libOpen = !libOpen; setArrow(libHeader, "\uD83D\uDCDA  Library", libOpen);
+      foreach (var c in libChildren) c.Visible = libOpen;
+      rebuildColls();            // show or clear the nested collection rows to match
+    };
+
+    // --- Tools ---
+    var tDrives = child("\uD83D\uDDC4\uFE0F  Drives & duplicates", 30, OpenStorage);
+    var tSaves = child("\uD83D\uDCBE  Saves & shader cache", 30, () => ToolsWindow.Open(this, games.Where(g => !Settings.Hidden.Contains(g.Store)).ToList()));
+    var tCheats = child("\uD83D\uDCA1  Tips & cheats", 30, () => CheatsWindow.Open(this, games, null));
+    var tHidden = child("\uD83D\uDE48  Hidden games", 30, () => HiddenWindow.Open(this, games, () => ShowGames()));
+    var tBackup = child("\uD83D\uDCE6  Back up / restore\u2026", 30, () => BackupWindow.Open(this));
+    toolChildren.AddRange(new Control[] { tDrives, tSaves, tCheats, tHidden, tBackup });
+    if (!Program.Linux) {
+      if (Program.IsAdmin()) { var adm = child("\u2714  Running as administrator", 30, null); adm.Enabled = false; toolChildren.Add(adm); }
+      else toolChildren.Add(child("\uD83D\uDEE1  Restart as administrator\u2026", 30, () => { if (MessageBox.Show(this, "Restart Netbeast with administrator rights?\n\nThis lets controller mapping (AntiMicroX) run as administrator for games that need it \u2014 and lets Netbeast close it again when you finish playing.", "Restart as administrator", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK) Program.RestartAsAdmin(); }));
+    }
+    var toolHeader = Theme.FlatButton("\uD83D\uDEE0\uFE0F  Tools", 190, 30); toolHeader.Margin = new Padding(0, 2, 0, 2); toolHeader.UseMnemonic = false; setArrow(toolHeader, "\uD83D\uDEE0\uFE0F  Tools", false);
+    toolHeader.Click += delegate { toolOpen = !toolOpen; setArrow(toolHeader, "\uD83D\uDEE0\uFE0F  Tools", toolOpen); foreach (var c in toolChildren) c.Visible = toolOpen; };
 
     // legend for the star badge on game tiles (shown here now that the status line clears when idle)
     var starNote = new Label { Text = "\u2605  = likely runs without its launcher", Width = 190, Height = 30, Margin = new Padding(4, 8, 0, 2), ForeColor = Theme.Dim, Font = Theme.Font(8.25f), TextAlign = ContentAlignment.MiddleLeft };
-    flow.Controls.Add(add); flow.Controls.Add(rescan); flow.Controls.Add(upcoming); flow.Controls.Add(libraryBtn); flow.Controls.Add(toolsBtn); flow.Controls.Add(starNote);    // Settings is on the bar at the bottom, beside CPU TEMP; the FPS line is docked below the menu
+    flow.Controls.Add(add); flow.Controls.Add(rescan); flow.Controls.Add(upcoming);
+    flow.Controls.Add(libHeader); foreach (var c in libChildren) flow.Controls.Add(c);
+    flow.Controls.Add(toolHeader); foreach (var c in toolChildren) flow.Controls.Add(c);
+    flow.Controls.Add(starNote);    // Settings is on the bar at the bottom, beside CPU TEMP; the FPS line is docked below the menu
     weather.Dock = DockStyle.Bottom;
     tips.SetToolTip(weather, "Click to open settings");
     string monitorTip = Program.Linux ? "" : "For your CPU\u2019s own temperature, turn on CPU temperature in Settings. While a game is open, its FPS shows here too.";
