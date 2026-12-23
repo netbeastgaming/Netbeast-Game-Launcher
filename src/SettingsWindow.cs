@@ -380,7 +380,7 @@ class SettingsWindow : Form {
 
     // Voice commands (Windows)
     if (!Program.Linux) {
-      var voice = Section("\uD83C\uDFA4  Voice commands", 258);
+      var voice = Section("\uD83C\uDFA4  Voice commands", 372);
       voice.Controls.Add(Note("Turn voice commands on or off in Settings \u2192 Plugins.", 16, 42));
       var wake = Check("Only when I say \u201CNetbeast\u201D first", Settings.VoiceWake, 70);
       var voiceNote = Note("Say \u201CNetbeast, open Fortnite\u201D or \u201CNetbeast, close the game\u201D. You can also control the Spotify player: \u201Cskip song\u201D, \u201Cprevious song\u201D, \u201Cpause music\u201D or \u201Cplay music\u201D. Uses Windows\u2019 own speech recognition, on this PC: nothing you say is recorded or sent anywhere. A closed game gets 10 seconds to save and quit before it\u2019s stopped.", 38, 100, 430);
@@ -401,7 +401,20 @@ class SettingsWindow : Form {
         Settings.Save();   // voice restarts on the new device when this window closes
       };
       voice.Controls.Add(mic);
-      voice.Controls.Add(Note(Program.Linux ? "" : (micDevices.Count == 0 ? "No microphones detected." : "Takes effect when you close Settings."), 18, 236, 430));
+      voice.Controls.Add(Note(Program.Linux ? "" : (micDevices.Count == 0 ? "No microphones detected." : "Tip: pick your real mic, not a virtual \u201Cmix\u201D device \u2014 those carry game audio and cause stray commands."), 18, 236, 448));
+
+      // Stray-command controls
+      var games = Check("Let voice open and close games", Settings.VoiceGames, 264);
+      games.CheckedChanged += delegate { Settings.VoiceGames = games.Checked; Settings.Save(); };
+      voice.Controls.Add(games);
+      voice.Controls.Add(Note("Turn this off for music-only control \u2014 no game can be launched by voice.", 38, 290, 440));
+
+      voice.Controls.Add(new Label { Text = "Sensitivity", Location = new Point(16, 318), AutoSize = true, ForeColor = Color.White, Font = Theme.Font(9, FontStyle.Bold) });
+      var strict = new ComboBox { Location = new Point(18, 340), Width = 260, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Theme.Panel, ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Font = Theme.Font(10) };
+      strict.Items.AddRange(new object[] { "Relaxed \u2014 easiest to trigger", "Balanced", "Strict \u2014 fewest stray commands" });
+      strict.SelectedIndex = Math.Max(0, Math.Min(2, Settings.VoiceStrictness));
+      strict.SelectedIndexChanged += delegate { Settings.VoiceStrictness = strict.SelectedIndex; Settings.Save(); };
+      voice.Controls.Add(strict);
       Page("General", voice);
     }
 

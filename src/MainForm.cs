@@ -779,13 +779,13 @@ class MainForm : Form {
   }
 
   void OpenSettings() {
-    var hoverWas = Settings.HoverCard; var voiceWas = Settings.VoiceCommands; var miniWas = Settings.MiniPlayer; var minimalWas = Settings.Minimal; var voiceDevWas = Settings.VoiceDevice;
+    var hoverWas = Settings.HoverCard; var voiceWas = Settings.VoiceCommands; var miniWas = Settings.MiniPlayer; var minimalWas = Settings.Minimal; var voiceDevWas = Settings.VoiceDevice; var voiceStrictWas = Settings.VoiceStrictness; var voiceGamesWas = Settings.VoiceGames;
     HoverCard.HideNow();
     SettingsWindow.Open(this, () => weather.CityChanged(), () => { ShowGames(); Rescan(true); }, ApplyNews, () => Program.Try(() => Displays.Place(this)));
     if (hoverWas != Settings.HoverCard && !IsDisposed) ShowGames();
     if (miniWas != Settings.MiniPlayer && !IsDisposed) ShowMini();
     if (minimalWas != Settings.Minimal && !IsDisposed) ApplyMinimal();
-    if (!IsDisposed && (voiceWas != Settings.VoiceCommands || (Settings.VoiceCommands && (voiceWakeWas != Settings.VoiceWake || voiceDevWas != Settings.VoiceDevice)))) ApplyVoice(true);
+    if (!IsDisposed && (voiceWas != Settings.VoiceCommands || (Settings.VoiceCommands && (voiceWakeWas != Settings.VoiceWake || voiceDevWas != Settings.VoiceDevice || voiceStrictWas != Settings.VoiceStrictness || voiceGamesWas != Settings.VoiceGames)))) ApplyVoice(true);
   }
 
   void ApplyNews() {
