@@ -1,9 +1,10 @@
 // Netbeast - optional helper for real CPU temperature and game FPS.
 // Set-up is a one-time thing: Windows asks permission ONCE, and Netbeast creates a scheduled task that
-// runs this helper with administrator rights automatically at every sign-in (Task Scheduler launches a
-// "highest privileges" task with no prompt - that is how we avoid a permission box on every launch).
-// The helper runs for the whole Windows session, writing the small files Netbeast reads from ProgramData.
-// Netbeast itself stays a normal program; on launch it just makes sure the task is running (no prompt).
+// runs this helper with administrator rights with no prompt (Task Scheduler launches a "highest
+// privileges" task without a permission box - that is how we avoid a UAC prompt on every launch).
+// The helper runs only while Netbeast is open: on launch Netbeast starts the task (no prompt), and the
+// helper exits when Netbeast closes - so nothing is left running in the background. It writes the small
+// files Netbeast reads from ProgramData.
 //   CPU temperature: read through the PawnIO driver (namazso, GPL-2.0) and its signed modules (LGPL-2.1).
 //   FPS: counted from the Present events Windows' graphics system already reports (Event Tracing for
 //        Windows); nothing is added to or injected into games.
@@ -119,11 +120,10 @@ static class Sensor {
 
   static string VersionFile { get { return Path.Combine(Dir, "helper-version.txt"); } }
 
-  // Netbeast is closing. When the logon task runs the helper for the whole Windows session, we leave it
-  // running (the next launch then reads the temperature instantly, and FPS stops on its own when no game
-  // is open). Only the older per-session helper, tied to this Netbeast, is asked to stop.
+  // Netbeast is closing: ask the helper to stop now, so nothing is left running in the background.
+  // (The helper also exits on its own when it sees the app is gone; this just makes it immediate.)
   public static void RequestStop() {
-    if (Program.Linux || TaskExists()) return;
+    if (Program.Linux) return;
     Program.Try(() => { if (Directory.Exists(Dir) && Running) File.WriteAllText(StopFile, "stop"); });
   }
 
@@ -276,8 +276,15 @@ static class Sensor {
 
   // ---------- the helper itself (run with administrator rights by the scheduled task) ----------
   // Two ways in:
-  //   /sensor /logon            - started by the logon task; runs for the whole Windows session (the current design)
+  //   /sensor /logon            - started by the sign-in task; runs only while Netbeast is open, then exits
   //   /sensor <process id>      - older per-session mode; runs until that Netbeast closes
+  // In logon mode it watches for the main Netbeast app (another Netbeast.exe process) and exits when that
+  // closes - so nothing is left running in the background after you quit Netbeast.
+  static bool MainAppRunning(int myId) {
+    var ps = Process.GetProcessesByName("Netbeast");
+    try { return ps.Any(p => p.Id != myId); } finally { foreach (var p in ps) Program.Try(p.Dispose); }
+  }
+
   public static void RunHelper(string[] args) {
     if (!IsAdmin()) return;
     bool logon = args.Contains("/logon");
@@ -298,8 +305,13 @@ static class Sensor {
       FpsCounter fps = null;                          // started only while Netbeast says a game is running
       var cpu = new CpuReader();
       int failures = 0;
+      int myId = Process.GetCurrentProcess().Id, noApp = 0;
       for (int tick = 0; !File.Exists(StopFile); tick++) {
         if (!logon && tick % 10 == 0) { bool gone = true; Program.Try(() => { parent.Refresh(); gone = parent.HasExited; }); if (gone) break; }
+        if (logon && tick % 10 == 0) {                 // exit when the main Netbeast app has been gone for ~6 s
+          bool app = true; Program.Try(() => app = MainAppRunning(myId));
+          if (app) noApp = 0; else if (++noApp >= 6) break;
+        }
         if (tick % 10 == 0) {                         // CPU temperature once a second
           int t = -1;
           if (failures < 5 || failures % 30 == 0) {   // stop hammering a missing driver; try again every ~30 s

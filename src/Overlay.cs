@@ -61,7 +61,7 @@ class OverlayForm : Form {
     }
   }
 
-  public void ShowNoActivate() { if (!Visible) { ShowWindow(Handle, SW_SHOWNOACTIVATE); Visible = true; } }
+  public void ShowNoActivate() { if (!Visible) Visible = true; }   // ShowWithoutActivation keeps focus on the game
 
   public void Set(int newFps, int newTemp) {
     if (newFps == fps && newTemp == temp) return;
