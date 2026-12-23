@@ -86,6 +86,7 @@ class MainForm : Form {
       m.Closed += delegate { BeginInvoke((Action)(() => m.Dispose())); };
       m.Show(monitor, at);
     };
+    GameNews.Changed += () => Program.Try(() => BeginInvoke((Action)NewsChanged));
     StoreIcons.DiscordArrived += () => Program.Try(() => BeginInvoke((Action)(() => { if (!IsDisposed) Invalidate(true); })));
     DiscordChat.Changed += () => { if (IsDisposed) return; monitor.DiscordOn = DiscordChat.Running; monitor.DiscordUnread = DiscordChat.Unread; monitor.Invalidate(); };
     monitor.SettingsHover += name => { if (name != null) Sfx.Hover(); };
@@ -246,13 +247,15 @@ class MainForm : Form {
     Action<Button, string, bool> setArrow = (b, baseText, open) => b.Text = baseText + "    " + (open ? "\u25BE" : "\u25B8");
 
     // --- Library ---
-    var cWish = child("\uD83C\uDF81  Wishlist", 30, () => WishlistWindow.Open(this, games));
+    var cWish = child("\uD83C\uDF81  Wishlist", 30, () => WishlistWindow.Open(this, games, OpenSpace));
     var cColl = child("\uD83D\uDCC2  Collections", 30, null);
     var cSurprise = child("\uD83C\uDFB2  Surprise me", 30, SurpriseMe);
     var cBuiltin = child("\uD83C\uDFAE  Built-in games", 30, () => GamesWindow.Open(this));
     var cStats = child("\uD83D\uDCCA  Playtime stats", 30, () => StatsWindow.Open(this, games));
     var cShots = child("\uD83D\uDDBC  Screenshots", 30, () => ScreenshotsWindow.Open(this));
-    libChildren.AddRange(new Control[] { cWish, cColl, cSurprise, cBuiltin, cStats, cShots });
+    var cNews = child("\uD83D\uDCF0  What\u2019s new", 30, () => { GameNewsWindow.Open(this, games, null); });
+    newsMenu = cNews;
+    libChildren.AddRange(new Control[] { cNews, cWish, cColl, cSurprise, cBuiltin, cStats, cShots });
 
     Action rebuildColls = null;
     rebuildColls = () => {
@@ -284,7 +287,9 @@ class MainForm : Form {
     var tCheats = child("\uD83D\uDCA1  Tips & cheats", 30, () => CheatsWindow.Open(this, games, null));
     var tHidden = child("\uD83D\uDE48  Hidden games", 30, () => HiddenWindow.Open(this, games, () => ShowGames()));
     var tBackup = child("\uD83D\uDCE6  Back up / restore\u2026", 30, () => BackupWindow.Open(this));
-    toolChildren.AddRange(new Control[] { tDrives, tSaves, tCheats, tHidden, tBackup });
+    var tSpace = child("\uD83E\uDDF9  Free up space", 30, OpenSpace);
+    var tRun = child("\uD83D\uDDA5  Can my PC run it?", 30, () => CanRunWindow.Open(this, null, null, false, OpenSpace));
+    toolChildren.AddRange(new Control[] { tDrives, tSpace, tRun, tSaves, tCheats, tHidden, tBackup });
     if (!Program.Linux) {
       if (Program.IsAdmin()) { var adm = child("\u2714  Running as administrator", 30, null); adm.Enabled = false; toolChildren.Add(adm); }
       else toolChildren.Add(child("\uD83D\uDEE1  Restart as administrator\u2026", 30, () => { if (MessageBox.Show(this, "Restart Netbeast with administrator rights?\n\nThis lets controller mapping (AntiMicroX) run as administrator for games that need it \u2014 and lets Netbeast close it again when you finish playing.", "Restart as administrator", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK) Program.RestartAsAdmin(); }));
@@ -966,7 +971,7 @@ class MainForm : Form {
     if (JustUpdated) tray.ShowBalloonTip(4000, Program.AppName + " updated", "You're now on version " + Program.Version + ".", ToolTipIcon.Info);
     if (!sampleMode) new Thread(() => {
       // the upcoming games list: refresh it in the background when it's more than 6 hours old
-      while (true) { Thread.Sleep(20000); Upcoming.Refresh(); Thread.Sleep(1800000); }
+      while (true) { Thread.Sleep(20000); Upcoming.Refresh(); Program.Try(() => GameNews.Refresh(games.ToList())); Thread.Sleep(1800000); }
     }) { IsBackground = true }.Start();
     if (!sampleMode) new Thread(() => {
       // look shortly after start, then every hour while Netbeast stays open
@@ -1075,7 +1080,7 @@ class MainForm : Form {
     ThreadPool.QueueUserWorkItem(delegate {
       List<Game> list;
       try { list = Library.Scan(); } catch { list = new List<Game>(); }
-      ui.Post(delegate { if (round != scanRound) return; scanning = false; games = list; StoreIcons.Refresh(); foreach (var b in tabs.Values) b.Invalidate(); ShowGames(); if (Settings.VoiceCommands) ApplyVoice(false); }, null);
+      ui.Post(delegate { if (round != scanRound) return; scanning = false; games = list; StoreIcons.Refresh(); foreach (var b in tabs.Values) b.Invalidate(); ShowGames(); NewsChanged(); if (Settings.VoiceCommands) ApplyVoice(false); }, null);
       Program.Try(() => FpsWatch.Build(list));
       foreach (var g in list) {
         if (round != scanRound) return;
@@ -1219,6 +1224,14 @@ class MainForm : Form {
     }
   }
 
+  Button newsMenu;
+  void OpenSpace() { if (SpaceWindow.Open(this, games, Uninstall)) Rescan(); }
+  // how many games were updated lately, on the menu row; and the dots on the tiles
+  void NewsChanged() {
+    if (IsDisposed) return;
+    int n = GameNews.NewCount(games); if (newsMenu != null) newsMenu.Text = "\uD83D\uDCF0  What\u2019s new" + (n > 0 ? "  (" + n + ")" : "");
+    foreach (Control c in grid.Controls) c.Invalidate(); if (recentFlow != null) foreach (Control c in recentFlow.Controls) c.Invalidate();
+  }
   // Uninstall a game using its own uninstaller / the store, or Windows "Apps & features" as a fallback. Netbeast never deletes files itself.
   void Uninstall(Game g) {
     Program.Try(() => {
@@ -1246,6 +1259,9 @@ class MainForm : Form {
       BeginInvoke((Action)(() => { if (wish) Settings.Wishlist.Remove(g.Key); else Settings.Wishlist.Add(g.Key); Settings.Save(); status.Text = (wish ? "Removed " : "Added ") + g.Name + (wish ? " from" : " to") + " your wishlist"; }));
     });
     m.Items.Add((GameNotes.Has(g) ? "\uD83D\uDCDD  Notes (saved)\u2026" : "\uD83D\uDCDD  Notes\u2026"), null, delegate { BeginInvoke((Action)(() => NotesWindow.Open(this, g))); });
+
+    if (g.Store == "Steam" && !g.NotInstalled) m.Items.Add("\uD83D\uDCF0  What\u2019s new" + (GameNews.IsNew(g) ? "  \u2022" : "\u2026"), null, delegate { BeginInvoke((Action)(() => GameNewsWindow.Open(this, games, g))); });
+    if (g.Store != "Emulators") m.Items.Add("\uD83D\uDDA5  Can my PC run it?", null, delegate { BeginInvoke((Action)(() => CanRunWindow.Open(this, g.Name, g.Store == "Steam" ? g.AppId : null, !g.NotInstalled, OpenSpace))); });
 
     // completion status
     var statusMenu = new ToolStripMenuItem("\u2714  Status");
