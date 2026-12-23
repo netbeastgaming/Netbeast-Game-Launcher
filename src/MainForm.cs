@@ -1314,6 +1314,7 @@ class MainForm : Form {
     var tip = g != null ? Program.AppName + " \u2014 playing " + g.Name : Program.AppName;
     tray.Text = tip.Length > 63 ? tip.Substring(0, 60) + "..." : tip;
     foreach (Control c in grid.Controls) { c.Invalidate(); var t = c as GameTile; if (t != null) tips.SetToolTip(t, TipFor(t.Game)); }
+    if (recentFlow != null) foreach (Control c in recentFlow.Controls) c.Invalidate();   // the "Jump back in" strip shows the same badge
   }
 
   // Starts an Epic game straight from its program file; falls back to the Epic launcher if that's not possible
@@ -1372,6 +1373,7 @@ class MainForm : Form {
   // Test hook: show a ready-made list without scanning
   internal void ShowSampleNews(List<NewsItem> list) { ticker.SetItems(list); }
   internal void ShowSamplePlaying(Game g) { PlayTracker.Current = g; PlayTracker.Started = DateTime.Now.AddMinutes(-23).AddSeconds(-7); PlayTracker.Detected = true; PlayChanged(); }
+  internal void ShowSampleStarting(Game g) { PlayTracker.Current = g; PlayTracker.Started = DateTime.Now.AddSeconds(-6); PlayTracker.Detected = false; PlayChanged(); }
   internal void ShowSample(List<Game> list) { sampleMode = true; scanRound++; statsTimer.Stop(); games = list; scanning = false; ShowGames(); }
 }
 
