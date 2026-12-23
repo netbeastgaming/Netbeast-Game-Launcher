@@ -964,7 +964,7 @@ class MainForm : Form {
     ThreadPool.QueueUserWorkItem(delegate {
       List<Game> list;
       try { list = Library.Scan(); } catch { list = new List<Game>(); }
-      ui.Post(delegate { if (round != scanRound) return; scanning = false; games = list; ShowGames(); if (Settings.VoiceCommands) ApplyVoice(false); }, null);
+      ui.Post(delegate { if (round != scanRound) return; scanning = false; games = list; StoreIcons.Refresh(); foreach (var b in tabs.Values) b.Invalidate(); ShowGames(); if (Settings.VoiceCommands) ApplyVoice(false); }, null);
       Program.Try(() => FpsWatch.Build(list));
       foreach (var g in list) {
         if (round != scanRound) return;

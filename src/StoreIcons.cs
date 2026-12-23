@@ -17,6 +17,9 @@ static class StoreIcons {
   static extern uint PrivateExtractIcons(string file, int index, int cx, int cy, IntPtr[] icons, uint[] ids, uint count, uint flags);
   [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr icon);
 
+  // Forget cached icons so a launcher installed since Netbeast opened gets its real icon re-resolved (on rescan).
+  public static void Refresh() { lock (cache) cache.Clear(); }
+
   public static Bitmap For(string store) {
     lock (cache) {
       Bitmap b;
