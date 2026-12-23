@@ -8,23 +8,31 @@ using System.Linq;
 using System.Windows.Forms;
 
 class WrappedWindow : Form {
-  WrappedWindow(List<Game> all) {
-    Text = "Gaming Wrapped"; ClientSize = new Size(600, 680); StartPosition = FormStartPosition.CenterParent;
+  WrappedWindow(List<Game> all, bool weekly) {
+    Text = weekly ? "Your weekly Gaming Wrapped" : "Gaming Wrapped"; ClientSize = new Size(600, 680); StartPosition = FormStartPosition.CenterParent;
     MinimumSize = new Size(520, 520); BackColor = Theme.Bg; ForeColor = Color.White; Font = Theme.Font(10); ShowInTaskbar = false;
     Program.Try(() => Icon = Icon.ExtractAssociatedIcon(Updater.ExePath));
     Native.BlackTitleBar(this);
 
     var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
-    scroll.Controls.Add(new WrappedCanvas(all));
+    scroll.Controls.Add(new WrappedCanvas(all, weekly));
     Controls.Add(scroll);
 
-    var bar = new Panel { Dock = DockStyle.Bottom, Height = 52, BackColor = Theme.Panel };
+    var bar = new Panel { Dock = DockStyle.Bottom, Size = new Size(600, 52), BackColor = Theme.Panel };
     var close = Theme.FlatButton("Close", 100, 34); close.TextAlign = ContentAlignment.MiddleCenter; close.Padding = Padding.Empty; close.BackColor = Theme.PanelHi;
     close.Anchor = AnchorStyles.Right | AnchorStyles.Top; close.Location = new Point(600 - 20 - 100, 9);
     close.Click += delegate { Close(); }; CancelButton = close;
     bar.Controls.Add(close); Controls.Add(bar);
   }
-  public static void Open(IWin32Window owner, List<Game> games) { using (var w = new WrappedWindow(games)) w.ShowDialog(owner); }
+  public static void Open(IWin32Window owner, List<Game> games) { using (var w = new WrappedWindow(games, false)) w.ShowDialog(owner); }
+
+  // Opens by itself once a week, always on this day
+  public static DayOfWeek WeeklyDay = DayOfWeek.Sunday;
+  public static bool Due(DateTime today) { return today.DayOfWeek == WeeklyDay && Settings.WrappedShown != today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture); }
+  public static void OpenWeekly(IWin32Window owner, List<Game> games) {
+    Settings.WrappedShown = DateTime.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture); Settings.Save();     // first, so it can only ever show once
+    using (var w = new WrappedWindow(games, true)) w.ShowDialog(owner);
+  }
 }
 
 class WrappedCanvas : Panel {
@@ -36,8 +44,10 @@ class WrappedCanvas : Panel {
   readonly Dictionary<DateTime, double> dayMap;
   readonly int streak, busiestMin; readonly DateTime busiestDay;
   const int HeatWeeks = 26;
+  readonly bool weekly; readonly double weekMin, lastWeekMin; readonly int weekDays;
 
-  public WrappedCanvas(List<Game> all) {
+  public WrappedCanvas(List<Game> all, bool weekly) {
+    this.weekly = weekly;
     DoubleBuffered = true; BackColor = Theme.Bg; Dock = DockStyle.Top; Width = 600;
     var games = all ?? new List<Game>();
     played = games.Where(g => g != null && g.MinutesPlayed > 0).ToList();
@@ -58,7 +68,12 @@ class WrappedCanvas : Panel {
     var d = DateTime.Today; while (dayMap.ContainsKey(d) && dayMap[d] > 0) { streak++; d = d.AddDays(-1); }
     foreach (var kv in dayMap) if (kv.Value > busiestMin) { busiestMin = (int)kv.Value; busiestDay = kv.Key; }
 
+    // the last 7 days, today included, and the 7 before them
+    for (int i = 0; i < 14; i++) { double m; if (!dayMap.TryGetValue(DateTime.Today.AddDays(-i), out m) || m <= 0) continue; if (i < 7) { weekMin += m; weekDays++; } else lastWeekMin += m; }
+
     int h = 70;                                   // title
+    h += 30 + 84;                                 // this week
+    h += 30;                                      // "all time" heading
     h += 84;                                      // headline tiles
     h += 34;                                      // fun fact
     h += 40 + Math.Max(1, top.Count) * 34 + 16;   // top games
@@ -79,7 +94,7 @@ class WrappedCanvas : Panel {
     var g = e.Graphics; g.Clear(Theme.Bg); g.SmoothingMode = SmoothingMode.AntiAlias;
     int x = 24, y = 22, w = Width - 48;
 
-    g.DrawString("\uD83C\uDF81  Gaming Wrapped", Theme.Font(19, FontStyle.Bold), Brushes.White, x, y);
+    g.DrawString(weekly ? "\uD83C\uDF81  Your weekly Wrapped" : "\uD83C\uDF81  Gaming Wrapped", Theme.Font(19, FontStyle.Bold), Brushes.White, x, y);
     using (var d = new SolidBrush(Theme.Dim)) g.DrawString("Your gaming, all wrapped up", Theme.Font(9.5f), d, x + 1, y + 32);
     y += 66;
 
@@ -87,6 +102,15 @@ class WrappedCanvas : Panel {
       using (var b = new SolidBrush(Theme.Dim)) g.DrawString("No playtime yet \u2014 launch a game from Netbeast and your Wrapped will fill up here.", Theme.Font(10), b, x, y);
       return;
     }
+
+    // this week
+    y = Section(g, "This week", x, y, w);
+    int third = (w - 24) / 3; double diff = weekMin - lastWeekMin;
+    DrawTile(g, x, y, third, 64, Hrs(weekMin), "played in the last 7 days");
+    DrawTile(g, x + third + 12, y, third, 64, weekDays + " / 7", weekDays == 1 ? "day with a game" : "days with a game");
+    DrawTile(g, x + 2 * (third + 12), y, third, 64, Math.Abs(diff) < 1 ? "Same" : (diff > 0 ? "+" : "\u2212") + Hrs(Math.Abs(diff)), "vs the week before");
+    y += 84;
+    y = Section(g, "All time", x, y, w);
 
     // headline tiles
     DrawTile(g, x, y, (w - 16) / 2, 64, Hrs(totalMin), "hours at the controller");
