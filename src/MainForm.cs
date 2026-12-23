@@ -273,6 +273,10 @@ class MainForm : Form {
     flow.Controls.Add(libHeader); foreach (var c in libChildren) flow.Controls.Add(c);
     flow.Controls.Add(toolHeader); foreach (var c in toolChildren) flow.Controls.Add(c);
     flow.Controls.Add(starNote);    // Settings is on the bar at the bottom, beside CPU TEMP; the FPS line is docked below the menu
+    // a reliable way to fully quit (so closing never depends on the tray icon)
+    var quit = Theme.FlatButton("\u23FB  Quit Netbeast", 186, 30); quit.Margin = new Padding(0, 6, 0, 2);
+    quit.Click += delegate { exiting = true; Close(); };
+    flow.Controls.Add(quit);
     weather.Dock = DockStyle.Bottom;
     tips.SetToolTip(weather, "Click to open settings");
     string monitorTip = Program.Linux ? "" : "For your CPU\u2019s own temperature, turn on CPU temperature in Settings. While a game is open, its FPS shows here too.";
@@ -896,6 +900,14 @@ class MainForm : Form {
     }) { IsBackground = true }.Start();
     var listener = new Thread(() => { while (true) { wake.WaitOne(); ui.Post(delegate { ShowFromTray(); RunCommand(TakeCommand()); }, null); } }) { IsBackground = true };
     listener.Start();
+  }
+
+  [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int RegisterWindowMessage(string msg);
+  static readonly int WM_TASKBARCREATED = RegisterWindowMessage("TaskbarCreated");
+  protected override void WndProc(ref Message m) {
+    base.WndProc(ref m);
+    // Windows re-creates the notification area (Explorer restart, etc.) and drops our tray icon - put it back.
+    if (m.Msg == WM_TASKBARCREATED && !Program.Linux) Program.Try(() => { tray.Visible = false; tray.Visible = true; });
   }
 
   protected override void OnFormClosing(FormClosingEventArgs e) {
