@@ -413,7 +413,7 @@ class SettingsWindow : Form {
       ask.CheckedChanged += delegate { Settings.VoiceConfirmOpen = ask.Checked; Settings.Save(); };
       ask.Enabled = games.Checked; games.CheckedChanged += delegate { ask.Enabled = games.Checked; };
       voice.Controls.Add(ask);
-      voice.Controls.Add(Note("The game opens after 12 seconds unless you click Cancel.", 38, 382));
+      voice.Controls.Add(Note("The game opens after 7 seconds unless you click Cancel.", 38, 382));
 
       voice.Controls.Add(new Label { Text = "Sensitivity", Location = new Point(16, 412), AutoSize = true, ForeColor = Color.White, Font = Theme.Font(9, FontStyle.Bold) });
       var strict = new ComboBox { Location = new Point(18, 434), Width = 260, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Theme.Panel, ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Font = Theme.Font(10) };
