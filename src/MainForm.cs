@@ -70,6 +70,11 @@ class MainForm : Form {
     monitor.SettingsClicked += () => { Sfx.Select(); OpenSettings(); };
     monitor.FriendsClicked += () => { Sfx.Select(); ShowFriends(friends == null || !friends.Visible); };
     monitor.CloseLaunchersClicked += CloseLaunchers;
+    monitor.StreamerClicked += () => {
+      Sfx.Select(); var lost = StreamHealth.NeedReconnecting();
+      if (lost.Count > 0) { Reconnect(lost[0]); return; }
+      SettingsWindow.NextPage = "Streaming"; OpenSettings(); ShowStreamBadge();
+    };
     monitor.DiscordClicked += () => { Sfx.Select(); DiscordChat.Open(); };
     monitor.DiscordMenu += at => {
       var m = new ContextMenuStrip { Renderer = new DarkMenu() };
@@ -148,7 +153,7 @@ class MainForm : Form {
     int gameCheckAt = 0; bool outsideGame = false;
     int fpsBusy = 0;
     fpsTimer.Tick += delegate {
-      if (badgeShown != Settings.StreamerMode) { bool wasOn = badgeShown; ShowStreamBadge(); if (wasOn && !Settings.StreamerMode) { streamNote = ""; lastStreamerMsg = ""; if (!scanning) ShowGames(); } }   // streamer mode switched on or off in Settings
+      if (badgeShown != Settings.StreamerMode) StreamerSwitched();         // switched on or off in Settings
       if (Program.Linux || sampleMode) return;
       // normally we stop polling when Netbeast isn't on screen (saves CPU) - but the in-game overlay needs
       // FPS/temp WHILE you're in the game (Netbeast minimized or behind it), so keep polling when it's on.
@@ -362,11 +367,11 @@ class MainForm : Form {
       foreach (ToolStripItem it in sortMenu.Items) it.BackColor = Theme.Panel;
     };
     sortButton.Click += delegate { sortMenu.Show(sortButton, new Point(0, sortButton.Height)); };
-    // streamer mode badge: shown while streamer mode is on; click it for the Streaming settings
+    // streamer mode button: always there, red while it's on; a click switches it on or off
     streamBadge = ViewButton("\u25CF  STREAMER MODE", "Streamer mode is on: your stream title follows your games. Click for settings.");
     streamBadge.Width = 150; streamBadge.Font = Theme.Font(9f, FontStyle.Bold);
     streamBadge.BackColor = Color.FromArgb(200, 30, 60); streamBadge.FlatAppearance.MouseOverBackColor = Color.FromArgb(230, 50, 80);
-    streamBadge.Click += delegate { SettingsWindow.NextPage = "Streaming"; OpenSettings(); ShowStreamBadge(); };
+    streamBadge.Click += delegate { StreamerMode.Turn(!Settings.StreamerMode); StreamerSwitched(); };
     views.Controls.Add(streamBadge);
     views.Controls.Add(sortButton);
     gridButton = ViewButton("\u25A6", "Grid view");
@@ -430,7 +435,7 @@ class MainForm : Form {
     SuspendLayout();
     if (on && fullScreen) ToggleFullScreen();
     if (sidePanel != null) sidePanel.Visible = !on;
-    if (streamBadge != null) streamBadge.Visible = Settings.StreamerMode && !on;
+    if (streamBadge != null) streamBadge.Visible = !on;
     foreach (var b in new[] { gridButton, listButton, fullButton, playerButton, voiceButton }) if (b != null) b.Visible = !on;
     if (minSettingsButton != null) minSettingsButton.Visible = on;      // Settings + Close-launchers show in the top bar only in minimal mode
     if (minCloseButton != null) minCloseButton.Visible = on;
@@ -620,19 +625,23 @@ class MainForm : Form {
   }
   void Reconnect(string platform) { SettingsWindow.NextPage = "Streaming"; SettingsWindow.ReconnectOnOpen = platform; OpenSettings(); StreamChecked(); }
 
+  void StreamerSwitched() {
+    if (!Settings.StreamerMode) { streamNote = ""; lastStreamerMsg = ""; }
+    ShowStreamBadge();
+    if (!Settings.StreamerMode && !scanning) ShowGames();
+  }
   void ShowStreamBadge() {
     badgeShown = Settings.StreamerMode;
     var lost = Settings.StreamerMode ? StreamHealth.NeedReconnecting() : new List<string>();
-    streamBadge.Text = lost.Count == 0 ? "\u25CF  STREAMER MODE" : "\u26A0  RECONNECT " + (lost.Count == 1 ? lost[0].ToUpper() : lost.Count.ToString());
-    streamBadge.Width = lost.Count == 0 ? 150 : 178;
-    streamBadge.BackColor = lost.Count == 0 ? Color.FromArgb(200, 30, 60) : Color.FromArgb(190, 110, 0);
-    streamBadge.FlatAppearance.MouseOverBackColor = lost.Count == 0 ? Color.FromArgb(230, 50, 80) : Color.FromArgb(220, 135, 20);
-    streamBadge.Visible = Settings.StreamerMode && !Settings.Minimal;
+    bool on = Settings.StreamerMode;
+    streamBadge.Text = on ? "\u25CF  STREAMER MODE ON" : "\u25CB  STREAMER MODE OFF"; streamBadge.Width = 180;
+    streamBadge.BackColor = on ? Color.FromArgb(200, 30, 60) : Theme.Panel; streamBadge.ForeColor = on ? Color.White : Theme.Dim;
+    streamBadge.FlatAppearance.MouseOverBackColor = Theme.Hover(streamBadge.BackColor);
+    streamBadge.Visible = !Settings.Minimal;
     // the bottom bar's own row: always there while streamer mode is on
     monitor.SetStreamer(!Settings.StreamerMode ? null : (lost.Count > 0 ? StreamHealth.Names(lost) + (lost.Count == 1 ? " needs" : " need") + " reconnecting" + (lastStreamerMsg != "" ? "  \u00B7  " : "") : "")
-      + (lastStreamerMsg != "" ? lastStreamerMsg : lost.Count > 0 ? "" : "On \u2014 your stream category follows your games"), lost.Count > 0);
-    tips.SetToolTip(streamBadge, (lost.Count > 0 ? StreamHealth.Names(lost) + (lost.Count == 1 ? " needs" : " need") + " reconnecting. " : "") + "Streamer mode is on" + (TwitchStream.Connected ? " (Twitch: " + TwitchStream.Login + ")" : " \u2014 Twitch isn't connected yet") +
-      (streamNote != "" ? "\n" + streamNote : "") + "\nClick for settings.");
+      + (lastStreamerMsg != "" ? lastStreamerMsg : lost.Count > 0 ? "" : StreamerMode.NothingConnected ? "No platform connected yet \u2014 click here to connect one" : "On \u2014 your stream category follows your games"), lost.Count > 0);
+    tips.SetToolTip(streamBadge, on ? "Streamer mode is on: your stream category follows your games. Click to turn it off." + (streamNote != "" ? "\n" + streamNote : "") : "Streamer mode is off. Click to turn it on.");
     FitViews();
   }
 
@@ -648,7 +657,7 @@ class MainForm : Form {
       w += 46;                                               // Settings (minimal)
       if (minCloseButton != null) w += 46;                   // Close launchers (minimal, Windows)
     }
-    if (streamBadge != null && Settings.StreamerMode && !Settings.Minimal) w += streamBadge.Width + 6;
+    if (streamBadge != null && !Settings.Minimal) w += streamBadge.Width + 6;
     if (viewsPanel.Width != w) viewsPanel.Width = w;
   }
   bool fullScreen;

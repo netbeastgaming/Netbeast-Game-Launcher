@@ -233,6 +233,13 @@ static class StreamerMode {
   public static void EnsureIdle() { if (Settings.StreamerMode && PlayTracker.Current == null && AnyConnected) Switch(null); }
 
   public static void GameStarted(Game g) { if (Settings.StreamerMode && g != null && AnyConnected) Switch(g); }
+  // Switched on or off by hand. On during a game: the stream follows it straight away (with no game, Netbeast's regular look-round does it).
+  public static bool NothingConnected { get { return !AnyConnected; } }
+  public static void Turn(bool on) {
+    Settings.StreamerMode = on; Settings.Save();
+    if (!on) Interlocked.Increment(ref round);                // a change still on its way stops here
+    else if (PlayTracker.Current != null) GameStarted(PlayTracker.Current);
+  }
   public static void GameEnded() { if (Settings.StreamerMode && AnyConnected) Switch(null); }
 
   // Changes each connected platform's category (and title, if that's turned on) in the background; a later change wins

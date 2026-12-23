@@ -267,7 +267,7 @@ class MonitorBar : Control {
       float used = g.MeasureString(head, bold).Width + 10;
       var room = new RectangleF(row.X + used, row.Y, Math.Max(0, row.Width - used), row.Height);
       var text = g.MeasureString(streamer, Theme.Font(9)).Width <= room.Width ? streamer : MainForm.ShortStreamer(streamer);      // every platform stays visible on a small window
-      using (var b = new SolidBrush(Color.FromArgb(205, 212, 228))) g.DrawString(text, Theme.Font(9), b, room, fmt);
+      using (var b = new SolidBrush(overStreamer ? Color.White : Color.FromArgb(205, 212, 228))) g.DrawString(text, Theme.Font(9), b, room, fmt);
     }
   }
 
@@ -275,11 +275,13 @@ class MonitorBar : Control {
   public event Action CpuTempClicked;
   public event Action SettingsClicked;      // the Settings button beside CPU TEMP
   public event Action FriendsClicked;       // the Steam friends button beside it
+  public event Action StreamerClicked;      // the streamer mode row: its settings, or reconnecting
+  bool OverStreamer(Point p) { return streamer != null && p.Y >= Rows - 5; }
   public event Action DiscordClicked; public event Action<Point> DiscordMenu;      // Discord beside it: click, right-click
   public string DiscordUnread = ""; public bool DiscordOn;
   public event Action CloseLaunchersClicked; // the "Close game launchers" button on the bottom row
   RectangleF cpuTempArea, settingsArea, friendsArea, discordArea, closeArea;
-  bool overSettings, overFriends, overDiscord, overClose;
+  bool overSettings, overFriends, overDiscord, overClose, overStreamer;
   public bool FriendsOn;                    // the friends list is showing (the button is lit)
   public bool Compact;                      // minimal mode: hide the Settings/Friends/Close buttons (they move up to the top bar)
   protected override void OnMouseMove(MouseEventArgs e) {
@@ -290,16 +292,19 @@ class MonitorBar : Control {
     if (overC != overClose) { overClose = overC; Invalidate(Rectangle.Ceiling(closeArea)); var h = SettingsHover; if (h != null) h(overC ? "Close game launchers" : null); }
     if (overD != overDiscord) { overDiscord = overD; Invalidate(Rectangle.Ceiling(discordArea)); var h = SettingsHover; if (h != null) h(overD ? "Discord" : null); }
     over |= overF || overC || overD;
+    bool overS = OverStreamer(e.Location); if (overS != overStreamer) { overStreamer = overS; Invalidate(new Rectangle(0, Rows - 6, Width, Height - Rows + 6)); var h = SettingsHover; if (h != null) h(overS ? (streamerWarn ? "Reconnect" : "Streaming settings") : null); }
+    over |= overS;
     Cursor = over || (cpuTempArea.Contains(e.Location) && !Program.Linux && Settings.CpuTemp && !Sensor.Running) ? Cursors.Hand : Cursors.Default;
   }
   protected override void OnMouseLeave(EventArgs e) {
     base.OnMouseLeave(e);
-    if (overSettings || overFriends || overDiscord || overClose) { overSettings = overFriends = overDiscord = overClose = false; Invalidate(); var h = SettingsHover; if (h != null) h(null); }
+    if (overSettings || overFriends || overDiscord || overClose || overStreamer) { overStreamer = overSettings = overFriends = overDiscord = overClose = false; Invalidate(); var h = SettingsHover; if (h != null) h(null); }
   }
   public event Action<string> SettingsHover;      // the name of the button under the mouse, or null
   protected override void OnMouseClick(MouseEventArgs e) {
     base.OnMouseClick(e);
     if (e.Button == MouseButtons.Right) { if (discordArea.Contains(e.Location)) { var dm = DiscordMenu; if (dm != null) dm(e.Location); } return; }
+    if (OverStreamer(e.Location)) { var sc = StreamerClicked; if (sc != null) sc(); return; }
     if (discordArea.Contains(e.Location)) { var dc = DiscordClicked; if (dc != null) dc(); return; }
     if (settingsArea.Contains(e.Location)) { var s = SettingsClicked; if (s != null) s(); return; }
     if (friendsArea.Contains(e.Location)) { var fc = FriendsClicked; if (fc != null) fc(); return; }
