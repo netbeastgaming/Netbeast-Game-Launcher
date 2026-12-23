@@ -380,23 +380,12 @@ class SpotifyPlayerPanel : Panel {
 // The mini player: Spotify's small player, in the left menu above the weather
 class SpotifyMiniPlayer : Panel {
   [MethodImpl(MethodImplOptions.NoInlining)]
-  public static Control Make(Action hide) { return new SpotifyMiniPlayer(hide); }
+  public static Control Make() { return new SpotifyMiniPlayer(); }
 
-  SpotifyMiniPlayer(Action hide) {
-    Dock = DockStyle.Bottom; Height = 110; Padding = new Padding(0, 8, 8, 0);
-    var head = new Panel { Dock = DockStyle.Top, Height = 22 };
-    var title = new Label { AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Theme.Dim, UseMnemonic = false, AutoEllipsis = true, Font = Theme.Font(8.5f, FontStyle.Bold), Text = "\u266B  Spotify" };
-    var change = SpotifyView.Link("Change"); change.Font = Theme.Font(8.5f); change.Dock = DockStyle.Right; change.TextAlign = ContentAlignment.MiddleRight; change.AutoSize = false; change.Width = 52;
-    var close = SpotifyView.Link("\u2715"); close.Font = Theme.Font(8.5f); close.Dock = DockStyle.Right; close.TextAlign = ContentAlignment.MiddleRight; close.AutoSize = false; close.Width = 20;
-    head.Controls.Add(title); head.Controls.Add(change); head.Controls.Add(close);
-    var player = new SpotifyView { Dock = DockStyle.Fill, MinPageWidth = 288 };
-    player.TitleChanged += t => title.Text = "\u266B  " + t;
-    Controls.Add(player); Controls.Add(head);
-    var tip = new ToolTip();
-    tip.SetToolTip(change, "Play a different song, playlist or album");
-    tip.SetToolTip(close, "Hide the mini player (turn it back on in Settings \u2192 General)");
-    change.LinkClicked += delegate { SpotifyView.Change(FindForm()); };
-    close.LinkClicked += delegate { hide(); };
+  // just the player: the big one has the links to change the music, and Settings turns this one off
+  SpotifyMiniPlayer() {
+    Dock = DockStyle.Bottom; Height = 88; Padding = new Padding(0, 8, 8, 0);
+    Controls.Add(new SpotifyView { Dock = DockStyle.Fill, MinPageWidth = 288 });
   }
 }
 

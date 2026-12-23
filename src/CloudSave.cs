@@ -24,7 +24,7 @@ static class CloudSave {
   static string StateFile { get { return DataFile("cloud-state.txt"); } }
 
   // settings that make sense on every PC (one value each)
-  static readonly HashSet<string> Single = new HashSet<string> { "city", "autoClose", "skipIntro", "checkUpdates", "showNews", "driveRescan", "controller", "epicDirect",
+  static readonly HashSet<string> Single = new HashSet<string> { "city", "autoClose", "checkUpdates", "showNews", "driveRescan", "controller", "epicDirect",
     "steamDirect", "listView", "theme", "accent", "sort", "autoBackup", "hoverCard", "transparent", "opacity", "discordRpc", "discordAppId", "overlayCorner", "minimizeLaunchers",
     "streamPlaying", "streamIdle", "streamIdleCategory", "streamChangeTitle", "streamOnlyLive", "tiktokCategories", "playerSpotify", "menuSounds", "holidayThemes",
     "voiceStrictness", "voiceGames", "voiceConfirmOpen", "wrappedShown" };

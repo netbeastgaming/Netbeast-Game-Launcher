@@ -28,7 +28,11 @@ static class SlimScroll {
     c.Disposed += delegate { bars.RemoveAll(b => { if (b.Target != c) return false; b.Dispose(); return true; }); };
     if (timer != null) return;
     timer = new System.Windows.Forms.Timer { Interval = 60 };
-    timer.Tick += delegate { foreach (var b in bars.ToArray()) Program.Try(b.Follow); };
+    timer.Tick += delegate {
+      bool seen = false; foreach (Form f in Application.OpenForms) if (f.Visible && f.WindowState != FormWindowState.Minimized) { seen = true; break; }
+      int want = seen && PlayTracker.Current == null ? 60 : 500; if (timer.Interval != want) timer.Interval = want;      // next to nothing while Netbeast is out of sight or a game runs
+      if (seen) foreach (var b in bars.ToArray()) Program.Try(b.Follow);
+    };
     timer.Start();
   }
 
