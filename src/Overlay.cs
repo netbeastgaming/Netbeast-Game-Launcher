@@ -32,9 +32,10 @@ static class Overlay {
     Program.Try(() => {
       if (form == null || form.IsDisposed) form = new OverlayForm();
       form.Set(55, 120);
-      form.Place();
-      if (!form.Visible) form.ShowNoActivate();
-      var t = new System.Windows.Forms.Timer { Interval = 4000 };
+      var scr = System.Windows.Forms.Screen.PrimaryScreen.Bounds;             // dead-center, so it's impossible to miss
+      form.Location = new System.Drawing.Point(scr.Left + (scr.Width - form.Width) / 2, scr.Top + (scr.Height - form.Height) / 2);
+      if (!form.Visible) form.ShowNoActivate(); else { form.TopMost = false; form.TopMost = true; }
+      var t = new System.Windows.Forms.Timer { Interval = 5000 };
       t.Tick += delegate { t.Stop(); t.Dispose(); if (PlayTracker.Current == null) Hide(); };   // keep it up if a game is actually running
       t.Start();
     });
@@ -47,12 +48,9 @@ static class Overlay {
 }
 
 class OverlayForm : Form {
-  const int WS_EX_TRANSPARENT = 0x20, WS_EX_LAYERED = 0x80000, WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000, WS_EX_TOPMOST = 0x8;
-  const int SW_SHOWNOACTIVATE = 4;
-  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+  // A plain top-most, click-through, no-activate tool window (no WS_EX_LAYERED - that can render invisible).
+  const int WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000, WS_EX_TOPMOST = 0x8;
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
-  [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint crKey, byte alpha, uint flags);
-  const uint LWA_ALPHA = 2;
 
   int fps = -1, temp = -1;
 
@@ -63,27 +61,21 @@ class OverlayForm : Form {
     TopMost = true;
     DoubleBuffered = true;
     BackColor = Color.FromArgb(18, 18, 24);
-    Size = new Size(132, 64);
+    Size = new Size(140, 70);
     SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
   }
 
   protected override bool ShowWithoutActivation { get { return true; } }
 
-  protected override void OnHandleCreated(EventArgs e) {
-    base.OnHandleCreated(e);
-    // A WS_EX_LAYERED window is invisible until its alpha is set. Make it fully opaque (the box paints its own look).
-    Program.Try(() => SetLayeredWindowAttributes(Handle, 0, 255, LWA_ALPHA));
-  }
-
   protected override CreateParams CreateParams {
     get {
       var cp = base.CreateParams;
-      cp.ExStyle |= WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST;
+      cp.ExStyle |= WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST;
       return cp;
     }
   }
 
-  public void ShowNoActivate() { if (!Visible) Visible = true; }   // ShowWithoutActivation keeps focus on the game
+  public void ShowNoActivate() { if (!Visible) Visible = true; TopMost = false; TopMost = true; }   // ShowWithoutActivation keeps focus on the game
 
   public void Set(int newFps, int newTemp) {
     if (newFps == fps && newTemp == temp) return;
