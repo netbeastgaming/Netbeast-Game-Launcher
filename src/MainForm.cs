@@ -234,8 +234,7 @@ class MainForm : Form {
     var cBuiltin = child("\uD83C\uDFAE  Built-in games", 30, () => GamesWindow.Open(this));
     var cStats = child("\uD83D\uDCCA  Playtime stats", 30, () => StatsWindow.Open(this, games));
     var cShots = child("\uD83D\uDDBC  Screenshots", 30, () => ScreenshotsWindow.Open(this));
-    var cSubs = child("\uD83C\uDFAB  Subscription", 30, () => { filter = "Subscription"; ShowGames(); });
-    libChildren.AddRange(new Control[] { cWish, cColl, cSubs, cSurprise, cBuiltin, cStats, cShots });
+    libChildren.AddRange(new Control[] { cWish, cColl, cSurprise, cBuiltin, cStats, cShots });
 
     Action rebuildColls = null;
     rebuildColls = () => {
@@ -1222,10 +1221,6 @@ class MainForm : Form {
       BeginInvoke((Action)(() => { if (wish) Settings.Wishlist.Remove(g.Key); else Settings.Wishlist.Add(g.Key); Settings.Save(); status.Text = (wish ? "Removed " : "Added ") + g.Name + (wish ? " from" : " to") + " your wishlist"; }));
     });
     m.Items.Add((GameNotes.Has(g) ? "\uD83D\uDCDD  Notes (saved)\u2026" : "\uD83D\uDCDD  Notes\u2026"), null, delegate { BeginInvoke((Action)(() => NotesWindow.Open(this, g))); });
-    bool sub = Settings.Subscriptions.Contains(g.Key);
-    m.Items.Add(sub ? "\uD83C\uDFAB  Remove from subscription" : "\uD83C\uDFAB  Mark as subscription", null, delegate {
-      BeginInvoke((Action)(() => { if (sub) Settings.Subscriptions.Remove(g.Key); else Settings.Subscriptions.Add(g.Key); Settings.Save(); status.Text = (sub ? "Removed " : "Marked ") + g.Name + (sub ? " from" : " as") + " subscription"; }));
-    });
 
     // completion status
     var statusMenu = new ToolStripMenuItem("\u2714  Status");
