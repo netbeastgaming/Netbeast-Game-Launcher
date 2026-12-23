@@ -1,5 +1,6 @@
 // Netbeast - settings page
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Linq;
@@ -512,6 +513,7 @@ class SettingsWindow : Form {
   // ---------- pages: a list of categories on the left, one page of sections on the right ----------
   const int Nav = 196;
   static string lastPage = "General";   // reopening Settings goes back to the page you were on
+  public static string ReconnectOnOpen;          // a platform to start connecting as soon as the window is open
   public static string NextPage { set { lastPage = value; } }
   static readonly string[][] Categories = {
     new[] { "General", "\u2699", "Startup, display and updates" },
@@ -626,16 +628,29 @@ class SettingsWindow : Form {
 
     // platforms
     box.Controls.Add(new Label { Text = "Platforms", AutoSize = true, Location = new Point(16, 124), ForeColor = Theme.Dim, Font = Theme.Font(9, FontStyle.Bold) });
-    int y = 146;
+    var test = Theme.FlatButton("Test connections", 126, 26); test.TextAlign = ContentAlignment.MiddleCenter; test.Padding = Padding.Empty; test.BackColor = Theme.PanelHi; test.Location = new Point(330, 118);
+    var testNote = new Label { AutoSize = false, AutoEllipsis = true, Size = new Size(232, 18), Location = new Point(92, 124), ForeColor = Theme.Dim, Font = Theme.Font(9), UseMnemonic = false };
+    box.Controls.Add(test); box.Controls.Add(testNote);
+    var rows = new List<Action>(); var health = new ToolTip();
+    box.Disposed += delegate { health.Dispose(); };
+    int y = 152;
     Func<string, bool, Action<bool>, Func<bool>, Func<string>, Action, Action, int> row = (name, ticked, tick, connected, who, connect, disconnect) => {
       var cb = new CheckBox { Text = name, Checked = ticked, AutoSize = true, Location = new Point(16, y + 4), ForeColor = Color.White, Font = Theme.Font(10.5f, FontStyle.Bold), Cursor = Cursors.Hand };
       cb.CheckedChanged += delegate { tick(cb.Checked); Settings.Save(); };
-      var st = new Label { AutoSize = true, Location = new Point(120, y + 7), ForeColor = Theme.Dim, UseMnemonic = false };
+      var st = new Label { AutoSize = false, AutoEllipsis = true, Size = new Size(222, 20), Location = new Point(120, y + 7), ForeColor = Theme.Dim, UseMnemonic = false };
       var b = Theme.FlatButton("", 110, 30);
       b.TextAlign = ContentAlignment.MiddleCenter; b.Padding = Padding.Empty; b.Location = new Point(346, y);
-      Action show = () => { bool c = connected(); st.Text = c ? "\u2714 " + who() : "Not connected"; b.Text = c ? "Disconnect" : "Connect\u2026"; b.BackColor = c ? Theme.PanelHi : Theme.Accent; };
-      show();
-      b.Click += delegate { if (connected()) disconnect(); else { connect(); if (connected()) { cb.Checked = true; StreamerMode.EnsureIdle(); } } show(); };
+      Action show = () => {
+        bool c = connected(), lost = StreamHealth.IsLost(name); var r = StreamHealth.Last(name);
+        bool ok = c && r != null && r.State == StreamHealth.State.Ok, unsure = c && r != null && r.State == StreamHealth.State.Unknown;
+        st.Text = lost ? "\u26A0 Signed out \u2014 reconnect it" : !c ? "Not connected" : unsure ? "? Couldn\u2019t test it just now" : "\u2714 " + who() + (ok ? " \u2014 working" : "");
+        st.ForeColor = lost || unsure ? Color.FromArgb(255, 190, 120) : ok ? Color.FromArgb(90, 220, 140) : Theme.Dim;
+        health.SetToolTip(st, unsure ? (r.Note.StartsWith(name) ? "" : name + " ") + r.Note.TrimEnd('.') + ". You\u2019re still signed in." : "");
+        b.Text = c ? "Disconnect" : lost ? "Reconnect" : "Connect\u2026"; b.BackColor = c ? Theme.PanelHi : Theme.Accent;
+      };
+      show(); rows.Add(show);
+      if (ReconnectOnOpen == name) { ReconnectOnOpen = null; Shown += delegate { BeginInvoke((Action)(() => { if (!connected()) b.PerformClick(); })); }; }
+      b.Click += delegate { if (connected()) { disconnect(); StreamHealth.Forget(name); } else { connect(); if (connected()) { StreamHealth.Forget(name); cb.Checked = true; StreamerMode.EnsureIdle(); } } show(); };
       box.Controls.Add(cb); box.Controls.Add(st); box.Controls.Add(b);
       y += 38; return y;
     };
@@ -664,6 +679,21 @@ class SettingsWindow : Form {
     tiktokNote.Height = 52;
     box.Controls.Add(tiktokNote);
     y += 56;
+
+    // testing the connections (nothing on the stream is changed)
+    Action showTest = () => {
+      foreach (var r in rows) r();
+      test.Text = StreamHealth.Checking ? "Testing\u2026" : "Test connections";
+      var on = StreamHealth.Platforms.Where(p => StreamHealth.Connected(p) || StreamHealth.IsLost(p)).ToList();
+      var lost = on.Where(StreamHealth.IsLost).ToList(); var tested = on.Select(StreamHealth.Last).Where(r => r != null).ToList();
+      testNote.Text = StreamHealth.Checking ? "Asking each platform\u2026" : on.Count == 0 ? "Connect a platform first" : lost.Count > 0 ? StreamHealth.Names(lost) + (lost.Count == 1 ? " needs reconnecting" : " need reconnecting")
+        : tested.Count < on.Count ? "" : tested.Any(r => r.State == StreamHealth.State.Unknown) ? "Some couldn\u2019t be tested \u2014 try again" : "All working (tested " + tested.Min(r => r.At).ToShortTimeString() + ")";
+      testNote.ForeColor = lost.Count > 0 ? Color.FromArgb(255, 190, 120) : Theme.Dim;
+    };
+    Action checkedNow = () => Program.Try(() => BeginInvoke((Action)(() => { if (!box.IsDisposed) showTest(); })));
+    StreamHealth.Changed += checkedNow; box.Disposed += delegate { StreamHealth.Changed -= checkedNow; };
+    test.Click += delegate { StreamHealth.Run(); showTest(); };
+    showTest();
 
     // category when not playing
     box.Controls.Add(new Label { Text = "What category do you want your stream in after the game closes?", UseMnemonic = false, AutoSize = true, Location = new Point(16, y), ForeColor = Color.White });

@@ -308,11 +308,14 @@ class FriendsPanel : Panel {
         list.Controls.Add(title); y += 28;
       }
       var row = new FriendRow(f) { Location = new Point(0, y), Width = list.ClientSize.Width - 4, Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right };
-      tips.SetToolTip(row, "Double-click to chat in Steam. Right-click for more.");
-      row.DoubleClick += delegate { Program.Try(() => Program.Open("steam://friends/message/" + f.Id)); };
+      tips.SetToolTip(row, "Double-click to chat. Right-click for more.");
+      row.DoubleClick += delegate { SteamChat.Open(f.Id, f.Name); };
       var menu = new ContextMenuStrip { Renderer = new DarkMenu() };
-      menu.Items.Add("Chat in Steam", null, delegate { Program.Try(() => Program.Open("steam://friends/message/" + f.Id)); });
+      menu.Items.Add("Chat", null, delegate { SteamChat.Open(f.Id, f.Name); });
+      menu.Items.Add("Chat in the Steam app", null, delegate { SteamChat.InSteam(f.Id); });
       menu.Items.Add("View Steam profile", null, delegate { Program.Try(() => Program.Open("https://steamcommunity.com/profiles/" + f.Id)); });
+      var signOut = new ToolStripMenuItem("Sign out of Steam chat"); signOut.Click += delegate { SteamChat.SignOut(FindForm()); };
+      menu.Items.Add(signOut); menu.Opening += delegate { signOut.Visible = SteamChat.SignedInBefore; };
       row.ContextMenuStrip = menu;
       list.Controls.Add(row); y += row.Height + 4;
     }
