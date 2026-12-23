@@ -254,7 +254,7 @@ class SettingsWindow : Form {
     Page("Games", emus);
 
     // Startup
-    var startup = Section("\u23FB  Startup", 146);
+    var startup = Section("\u23FB  Startup", 112);
     var autoStart = Check(Program.Linux ? "Start when I log in" : "Start with Windows", Startup.IsOn(), 44);
     var startNote = Note("", 38, 70, 440);
     var useThis = new LinkLabel { Text = "Use this copy", AutoSize = true, Location = new Point(300, 47), LinkColor = Theme.Cyan, ActiveLinkColor = Color.White };
@@ -269,9 +269,6 @@ class SettingsWindow : Form {
     showStart();
     startup.Controls.Add(autoStart); startup.Controls.Add(useThis);
     startup.Controls.Add(startNote);
-    var skip = Check("Skip the intro animation", Settings.SkipIntro, 108);
-    skip.CheckedChanged += delegate { Settings.SkipIntro = skip.Checked; Settings.Save(); };
-    startup.Controls.Add(skip);
     Page("General", startup);
 
     if (!Program.Linux) Page("General", DiscordSection());
@@ -726,7 +723,7 @@ class SettingsWindow : Form {
     now.TextAlign = ContentAlignment.MiddleCenter; now.Padding = Padding.Empty; now.BackColor = Theme.PanelHi; now.Location = new Point(16, y + 34);
     now.Click += delegate {
       StreamerMode.Switch(null);
-      MessageBox.Show(this, "Asked your connected platforms to switch to " + StreamerMode.IdleCategory + ". The result shows in Netbeast's status line.", "Streamer mode");
+      MessageBox.Show(this, "Asked your connected platforms to switch to " + StreamerMode.IdleCategory + ". The result shows in the bar at the bottom of Netbeast.", "Streamer mode");
     };
     box.Controls.Add(now);
     box.Controls.Add(Note("Sign-ins are kept encrypted for your Windows account.", 206, y + 40, 260));

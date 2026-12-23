@@ -251,6 +251,26 @@ class MonitorBar : Control {
   string statusLine = "";
   public void SetStatus(string text) { text = text ?? ""; if (statusLine == text) return; if (InvokeRequired) { BeginInvoke((Action)(() => SetStatus(text))); return; } statusLine = text; Invalidate(); }
 
+  // Streamer mode has a row of its own under the specs: there for as long as it's on, whatever else the bar has to say. null = off
+  string streamer; bool streamerWarn;
+  const int Rows = 66, StreamerRow = 24;
+  public void SetStreamer(string text, bool warn) {
+    if (InvokeRequired) { BeginInvoke((Action)(() => SetStreamer(text, warn))); return; }
+    if (streamer == text && streamerWarn == warn) return;
+    streamer = text; streamerWarn = warn; int h = Rows + (text == null ? 0 : StreamerRow); if (Height != h) Height = h; Invalidate();
+  }
+  void DrawStreamer(Graphics g) {
+    var row = new RectangleF(24, Rows - 3, Math.Max(40, Width - 48), 20); var col = streamerWarn ? Color.FromArgb(255, 180, 90) : Color.FromArgb(255, 80, 105);
+    using (var fmt = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap }) {
+      var head = (streamerWarn ? "\u26A0" : "\u25CF") + "  STREAMER MODE"; var bold = Theme.Font(8.5f, FontStyle.Bold);
+      using (var b = new SolidBrush(col)) g.DrawString(head, bold, b, row, fmt);
+      float used = g.MeasureString(head, bold).Width + 10;
+      var room = new RectangleF(row.X + used, row.Y, Math.Max(0, row.Width - used), row.Height);
+      var text = g.MeasureString(streamer, Theme.Font(9)).Width <= room.Width ? streamer : MainForm.ShortStreamer(streamer);      // every platform stays visible on a small window
+      using (var b = new SolidBrush(Color.FromArgb(205, 212, 228))) g.DrawString(text, Theme.Font(9), b, room, fmt);
+    }
+  }
+
   // Clicking CPU TEMP when the helper isn't running starts it (Windows asks permission)
   public event Action CpuTempClicked;
   public event Action SettingsClicked;      // the Settings button beside CPU TEMP
@@ -296,7 +316,7 @@ class MonitorBar : Control {
     x = Gauge(g, x, "GPU", snap.Gpu);
     bool offerStart = !Program.Linux && snap.CpuTemp < 0 && Settings.CpuTemp && !Sensor.Running;
     bool roomy = x + 146 + 260 + 50 <= Width;          // a small window (minimal mode): the temperatures make room for the Settings button
-    cpuTempArea = roomy ? new RectangleF(x + 146, 0, 150, Height) : RectangleF.Empty;
+    cpuTempArea = roomy ? new RectangleF(x + 146, 0, 150, 36) : RectangleF.Empty;
     if (roomy) {
       Temperature(g, x, "GPU TEMP", snap.GpuTemp, 70, 83, "--");
       Temperature(g, x + 146, "CPU TEMP", snap.CpuTemp, 70, 85, Program.Linux ? "--" : offerStart ? "click to start" : "N/A");
@@ -330,6 +350,7 @@ class MonitorBar : Control {
     x = Math.Max(x, (Program.Linux ? friendsArea.Right : closeArea.Right) + 16 - 290);       // keeps spacing after the buttons
     }
     // (the running game's FPS now shows in the sidebar, under the star legend, instead of here)
+    if (streamer != null) DrawStreamer(g);
     // the bottom row: PC specs on the left, the status line filling to the right edge (Close-launchers now sits up top by the friends button)
     float specsRight = Width - 48;
     float rowRight = (float)Width - 24;

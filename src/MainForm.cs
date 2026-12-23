@@ -89,7 +89,7 @@ class MainForm : Form {
         Thread.Sleep(8000);
       }
     }) { IsBackground = true }.Start();
-    StreamerMode.Status += msg => Program.Try(() => BeginInvoke((Action)(() => { if (!Settings.StreamerMode) return; streamNote = msg.Replace("Streamer mode: ", "Last change: "); var line = ShortStreamer(msg); lastStreamerMsg = line; status.Text = line; if (friends != null) friends.SetStreamer(msg); ShowStreamBadge(); })));
+    StreamerMode.Status += msg => Program.Try(() => BeginInvoke((Action)(() => { if (!Settings.StreamerMode) return; lastStreamerMsg = System.Text.RegularExpressions.Regex.Replace(msg, "^Streamer mode\\s*[:\u2014-]\\s*", ""); streamNote = "Last change: " + lastStreamerMsg; ShowStreamBadge(); })));
     // streamer mode: are the connected platforms still signed in?
     StreamHealth.Changed += () => Program.Try(() => BeginInvoke((Action)StreamChecked));
     var checkTimer = new System.Windows.Forms.Timer { Interval = 15000 };
@@ -136,7 +136,7 @@ class MainForm : Form {
     int gameCheckAt = 0; bool outsideGame = false;
     int fpsBusy = 0;
     fpsTimer.Tick += delegate {
-      if (badgeShown != Settings.StreamerMode) { bool wasOn = badgeShown; ShowStreamBadge(); if (wasOn && !Settings.StreamerMode) { if (status.Text == lastStreamerMsg) status.Text = ""; streamNote = ""; lastStreamerMsg = ""; if (friends != null) friends.SetStreamer(null); if (!scanning) ShowGames(); } }   // streamer mode switched on or off in Settings
+      if (badgeShown != Settings.StreamerMode) { bool wasOn = badgeShown; ShowStreamBadge(); if (wasOn && !Settings.StreamerMode) { streamNote = ""; lastStreamerMsg = ""; if (!scanning) ShowGames(); } }   // streamer mode switched on or off in Settings
       if (Program.Linux || sampleMode) return;
       // normally we stop polling when Netbeast isn't on screen (saves CPU) - but the in-game overlay needs
       // FPS/temp WHILE you're in the game (Netbeast minimized or behind it), so keep polling when it's on.
@@ -524,7 +524,6 @@ class MainForm : Form {
     if (on && friends == null) {
       friends = new FriendsPanel(() => ShowFriends(false)) { Visible = false };
       contentPanel.Controls.Add(friends); friends.SendToBack();
-      if (Settings.StreamerMode && lastStreamerMsg != "") friends.SetStreamer(lastStreamerMsg);
     }
     if (friends != null) friends.Visible = on && !Settings.Minimal;
     monitor.FriendsOn = friends != null && friends.Visible; monitor.Invalidate();
@@ -536,13 +535,13 @@ class MainForm : Form {
   void ShowMini() {
     if (Program.Linux || miniHolder == null) return;
     if (Settings.MiniPlayer && !Settings.Minimal && mini == null) Program.Try(() => {
-      mini = SpotifyMiniPlayer.Make(() => { Settings.MiniPlayer = false; Settings.Save(); ShowMini(); });
+      mini = SpotifyMiniPlayer.Make();
       mini.Dock = DockStyle.Fill; miniHolder.Controls.Add(mini);
     });
     bool on = Settings.MiniPlayer && !Settings.Minimal && mini != null;
     // Spotify's small player needs about 290 pixels across for its play button, so the left menu widens while it shows
     sidePanel.Width = on ? 304 : 224;
-    miniHolder.Height = on ? 30 + 80 : 0;
+    miniHolder.Height = on ? 8 + 80 : 0;
     if (mini != null) mini.Visible = on;
   }
   Panel contentPanel;
@@ -567,8 +566,8 @@ class MainForm : Form {
   bool badgeShown;
 
   // the one-line status bar can't fit a long per-platform result (e.g. a YouTube error), which would push later platforms
-  // like TikTok off the end; cap each "Platform: result" segment so every platform stays visible. The friends panel shows the full text.
-  static string ShortStreamer(string msg) {
+  // like TikTok off the end; cap each "Platform: result" segment so every platform stays visible. The STREAMER MODE badge's tip has the full text.
+  internal static string ShortStreamer(string msg) {
     var parts = msg.Split(new[] { "  \u00B7  " }, StringSplitOptions.None);
     for (int i = 0; i < parts.Length; i++) if (parts[i].Length > 46) parts[i] = parts[i].Substring(0, 45).TrimEnd() + "\u2026";
     return string.Join("  \u00B7  ", parts);
@@ -617,6 +616,9 @@ class MainForm : Form {
     streamBadge.BackColor = lost.Count == 0 ? Color.FromArgb(200, 30, 60) : Color.FromArgb(190, 110, 0);
     streamBadge.FlatAppearance.MouseOverBackColor = lost.Count == 0 ? Color.FromArgb(230, 50, 80) : Color.FromArgb(220, 135, 20);
     streamBadge.Visible = Settings.StreamerMode && !Settings.Minimal;
+    // the bottom bar's own row: always there while streamer mode is on
+    monitor.SetStreamer(!Settings.StreamerMode ? null : (lost.Count > 0 ? StreamHealth.Names(lost) + (lost.Count == 1 ? " needs" : " need") + " reconnecting" + (lastStreamerMsg != "" ? "  \u00B7  " : "") : "")
+      + (lastStreamerMsg != "" ? lastStreamerMsg : lost.Count > 0 ? "" : "On \u2014 your stream category follows your games"), lost.Count > 0);
     tips.SetToolTip(streamBadge, (lost.Count > 0 ? StreamHealth.Names(lost) + (lost.Count == 1 ? " needs" : " need") + " reconnecting. " : "") + "Streamer mode is on" + (TwitchStream.Connected ? " (Twitch: " + TwitchStream.Login + ")" : " \u2014 Twitch isn't connected yet") +
       (streamNote != "" ? "\n" + streamNote : "") + "\nClick for settings.");
     FitViews();
@@ -1032,6 +1034,7 @@ class MainForm : Form {
 
   // ---------- stats ----------
   void ReadStats() {
+    if ((!Visible || WindowState == FormWindowState.Minimized) && !Settings.Overlay) return;      // nobody sees the gauges; the in-game overlay still needs the readings
     if (Interlocked.Exchange(ref statsBusy, 1) == 1) return;
     ThreadPool.QueueUserWorkItem(delegate {
       Snapshot s = null;
@@ -1578,16 +1581,25 @@ class MainForm : Form {
 
 class GameGrid : FlowLayoutPanel {
   public GameGrid() {
-    Dock = DockStyle.Fill; AutoScroll = true; Padding = new Padding(13, 4, 13, 10); DoubleBuffered = true;
+    Dock = DockStyle.Fill; Padding = new Padding(13, 4, 13, 10); DoubleBuffered = true;
+    HorizontalScroll.Maximum = 0; HorizontalScroll.Visible = false; HorizontalScroll.Enabled = false; AutoScroll = true;      // up and down only
     Resize += delegate { FitRows(); if (flakes != null) { int w = Math.Max(1, ClientSize.Width); for (int i = 0; i < flakes.Length; i++) if (flakes[i].X > w) flakes[i].X = (float)snowRnd.NextDouble() * w; } };   // keep snow within a resized grid
     ControlAdded += (o, e) => { var t = e.Control as GameTile; if (t != null && t.Row) t.Width = RowWidth; };
     snowTimer = new System.Windows.Forms.Timer { Interval = 40 };     // snow behind the covers during the December holidays
-    snowTimer.Tick += delegate { if (SnowOn()) { Step(); Invalidate(); } };
+    snowTimer.Tick += delegate {
+      bool falling = Showing() && SnowOn();                            // rests while nobody can see it (tray, minimized, in a game) and outside the holidays
+      int want = falling ? 40 : 500; if (snowTimer.Interval != want) snowTimer.Interval = want;
+      if (falling) { Step(); Invalidate(); }
+    };
     snowTimer.Start();
     Disposed += delegate { snowTimer.Dispose(); };
   }
 
   // ---------- holiday snow (Dec 20-27, only while holiday themes are on) ----------
+  bool Showing() {
+    var f = Visible ? FindForm() : null;
+    return f != null && f.Visible && f.WindowState != FormWindowState.Minimized && PlayTracker.Current == null;
+  }
   struct Flake { public float X, Y, R, Speed, Drift, Phase; }
   Flake[] flakes;
   readonly System.Windows.Forms.Timer snowTimer;
@@ -1621,7 +1633,7 @@ class GameGrid : FlowLayoutPanel {
       foreach (var f in flakes) g.FillEllipse(b, f.X - f.R, f.Y - f.R, f.R * 2, f.R * 2);
   }
   // list rows stretch across the whole width (leaving room for the scroll bar)
-  int RowWidth { get { return Math.Max(300, ClientSize.Width - Padding.Horizontal - 18 - (VerticalScroll.Visible ? 0 : SystemInformation.VerticalScrollBarWidth)); } }
+  int RowWidth { get { return Math.Max(300, Width - Padding.Horizontal - 18 - SystemInformation.VerticalScrollBarWidth); } }
   public void FitRows() {
     int w = RowWidth;
     SuspendLayout();
