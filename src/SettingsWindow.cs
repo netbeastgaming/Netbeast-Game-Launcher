@@ -1138,7 +1138,9 @@ class StreamLink : Control {
   // The channel icons (both drawn here, not anyone's logo): a 40x40 tile at (8, 6)
   public static void DrawIcon(Graphics g, bool chat) {
       var tile = new RectangleF(8, 6, 40, 40);
-    if (chat) {
+    var real = chat ? StoreIcons.Discord() : null;
+    if (real != null) StoreIcons.DrawDiscord(g, real, tile);
+    else if (chat) {
       // icon: indigo tile with a chat bubble and three dots
       using (var p = Theme.Round(tile, 9))
       using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(tile, Color.FromArgb(105, 120, 255), Color.FromArgb(70, 80, 220), 45f)) g.FillPath(b, p);
