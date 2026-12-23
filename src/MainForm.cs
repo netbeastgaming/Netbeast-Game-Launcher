@@ -203,6 +203,8 @@ class MainForm : Form {
     var rescan = Theme.FlatButton("\u21BB  Rescan library", 186, 30); rescan.Margin = new Padding(0, 0, 0, 2); rescan.Click += delegate { Rescan(); };
     var upcoming = Theme.FlatButton("\uD83D\uDCC5  Upcoming games", 186, 30); upcoming.Margin = new Padding(0, 0, 0, 2);
     upcoming.Click += delegate { UpcomingWindow.Open(this); };
+    var deals = Theme.FlatButton("\uD83C\uDF81  Free games & deals", 186, 30); deals.Margin = new Padding(0, 0, 0, 2);
+    deals.Click += delegate { DealsWindow.Open(this, games.Where(g => Settings.Wishlist.Contains(g.Key)).ToList()); };
 
     // Inline, click-to-expand sections: Library and Tools open in place and stay open until collapsed (no pop-up menus).
     var libChildren = new List<Control>();
@@ -269,7 +271,7 @@ class MainForm : Form {
 
     // legend for the star badge on game tiles (shown here now that the status line clears when idle)
     var starNote = new Label { Text = "\u2605  = likely runs without its launcher", Width = 190, Height = 30, Margin = new Padding(4, 8, 0, 2), ForeColor = Theme.Dim, Font = Theme.Font(8.25f), TextAlign = ContentAlignment.MiddleLeft };
-    flow.Controls.Add(add); flow.Controls.Add(rescan); flow.Controls.Add(upcoming);
+    flow.Controls.Add(add); flow.Controls.Add(rescan); flow.Controls.Add(upcoming); flow.Controls.Add(deals);
     flow.Controls.Add(libHeader); foreach (var c in libChildren) flow.Controls.Add(c);
     flow.Controls.Add(toolHeader); foreach (var c in toolChildren) flow.Controls.Add(c);
     flow.Controls.Add(starNote);    // Settings is on the bar at the bottom, beside CPU TEMP; the FPS line is docked below the menu
