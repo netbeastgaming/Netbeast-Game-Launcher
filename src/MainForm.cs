@@ -709,7 +709,6 @@ class MainForm : Form {
   protected override void OnShown(EventArgs e) {
     base.OnShown(e);
     if (FadeIn && !Program.Linux && !startHidden) FadeUp();     // fade the window up from black as the intro fades out
-    IntroAudio.Finish();          // the intro music ends as the main window opens
     Sfx.Hook(this);               // menu sounds for the buttons (game tiles get theirs as they're added)
     if (Settings.PlayerOpen && !Settings.Minimal) ShowPlayer(true);
     if (Settings.FriendsOpen && !Settings.Minimal) ShowFriends(true);
@@ -969,7 +968,6 @@ class MainForm : Form {
     if (hotkeyOn) Program.Try(() => UnregisterHotKey(Handle, HOTKEY_QUICK));
     Overlay.Close();
     Sensor.WantFps(false);
-    IntroAudio.StopNow();
     Sensor.StopLocalFps();
     Sensor.RequestStop();
     Voice.Stop();

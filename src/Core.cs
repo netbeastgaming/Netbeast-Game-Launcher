@@ -135,7 +135,7 @@ static class Settings {
   static readonly string file = Path.Combine(Program.DataDir, "settings.txt");
   public static string City = "";            // "label|lat|lon", or a plain city name
   public static volatile bool AutoClose = true;
-  public static bool SkipIntro, IntroMusic = true;
+  public static bool SkipIntro;
   public static bool CheckUpdates = true;
   public static bool ShowNews = true, DriveRescan = true, Controller = true, EpicDirect = true, SteamDirect = true, ListView, FullScreen, CpuTemp;
   public static string Theme = "Netbeast Purple", Accent = "";
@@ -157,13 +157,10 @@ static class Settings {
   public static List<string> FilterPresets = new List<string>();                                     // saved filter+sort presets, serialized as name\tstore\tsort\tstatus\tonlyInstalled
   public static bool FirstRun = false;                                                                // true when there was no settings file yet (show the first-run setup checklist)
   public static string Sort = "name";
-  public static string IntroSong = "";
   public static string BackupDir = "";   // where save backups go; "" = Documents\Netbeast Save Backups
   public static bool AutoBackup = true;
   public static bool HoverCard = true;
   public static string TikTokCategories = "";
-  public const string DefaultIntroSpotify = "spotify:track:3IOQZRcEkplCXg6LofKqE9";   // the intro song (played through Spotify's player)
-  public static string IntroSpotify = DefaultIntroSpotify;
   public const string DefaultPlayerSpotify = "spotify:playlist:6ubwzk54oWADPq1er4kg4W";   // the Spotify player in the main window
   public static string PlayerSpotify = DefaultPlayerSpotify;
   public static bool PlayerOpen, MiniPlayer = true;
@@ -175,7 +172,7 @@ static class Settings {
   public static bool DefenderAsked;
   public static bool UseAntiMicro = true;
   public static bool HolidayThemes = true;        // dress Netbeast up for holidays, then go back to your theme after         // load AntiMicroX controller profiles when games start              // the one-time "add a Defender exclusion?" offer has been shown                // the Steam friends list on the right of the main window                    // minimal mode: a small, light window with only the basics          // sound effects when choosing things in menus
-  public static bool VoiceCommands, VoiceWake = true;     // open and close games by voice; only after "Netbeast"   // a Spotify song, playlist or album for the intro; "" = a music file or none
+  public static bool VoiceCommands, VoiceWake = true;     // open and close games by voice; only after "Netbeast"
   public static string VoiceDevice = "";                  // preferred microphone (product name) for voice control; "" = system default
   public static int VoiceStrictness = 1;                  // how sure voice must be: 0 relaxed, 1 balanced, 2 strict (fewer stray commands)
   public static bool VoiceConfirmOpen = true;             // show a 7-second countdown with Cancel before a game heard by voice is opened
@@ -218,7 +215,6 @@ static class Settings {
         if (k == "city") City = v;
         else if (k == "autoClose") AutoClose = v != "0";
         else if (k == "skipIntro") SkipIntro = v == "1";
-        else if (k == "introMusic") IntroMusic = v != "0";
         else if (k == "checkUpdates") CheckUpdates = v != "0";
         else if (k == "showNews") ShowNews = v != "0";
         else if (k == "driveRescan") DriveRescan = v != "0";
@@ -247,7 +243,6 @@ static class Settings {
         else if (k == "collection" && v.Trim() != "") { var parts = v.Split('\t'); if (parts.Length >= 1 && parts[0] != "") { var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase); for (int ci = 1; ci < parts.Length; ci++) if (parts[ci] != "") set.Add(parts[ci]); Collections[parts[0]] = set; } }
         else if (k == "preset" && v.Trim() != "") FilterPresets.Add(v);
         else if (k == "sort") Sort = v;
-        else if (k == "introSong") IntroSong = v;
         else if (k == "backupDir") BackupDir = v;
         else if (k == "autoBackup") AutoBackup = v != "0";
         else if (k == "hoverCard") HoverCard = v != "0";
@@ -287,7 +282,6 @@ static class Settings {
         else if (k == "voiceConfirmOpen") VoiceConfirmOpen = v != "0";
         else if (k == "displayProfilesOn") DisplayProfilesOn = v == "1";
         else if (k == "displayProfiles" && v.Trim() != "") foreach (var entry in v.Split('\t')) { int bar = entry.LastIndexOf('|'); if (bar > 0) DisplayProfiles[entry.Substring(0, bar)] = entry.Substring(bar + 1); }
-        else if (k == "introSpotifySong") IntroSpotify = v;      // (the older "introSpotify" key is ignored, so everyone gets the new default song)
         else if (k == "streamChangeTitle") StreamChangeTitle = v == "1";
         else if (k == "streamIdleCategory") StreamIdleCategory = v;
         else if (k == "profiles") foreach (var entry in v.Split('\t')) { int bar = entry.LastIndexOf('|'); if (bar > 0) Profiles[entry.Substring(0, bar)] = entry.Substring(bar + 1); }
@@ -310,8 +304,8 @@ static class Settings {
 
   public static void Save() {
     try {
-      var lines = new List<string> { "city=" + City, "autoClose=" + (AutoClose ? "1" : "0"), "skipIntro=" + (SkipIntro ? "1" : "0"), "introMusic=" + (IntroMusic ? "1" : "0"), "checkUpdates=" + (CheckUpdates ? "1" : "0"), "showNews=" + (ShowNews ? "1" : "0"), "driveRescan=" + (DriveRescan ? "1" : "0"), "controller=" + (Controller ? "1" : "0"), "epicDirect=" + (EpicDirect ? "1" : "0"), "steamDirect=" + (SteamDirect ? "1" : "0"), "listView=" + (ListView ? "1" : "0"), "cpuTemp=" + (CpuTemp ? "1" : "0"), "fullScreen=" + (FullScreen ? "1" : "0"), "theme=" + Theme, "accent=" + Accent, "priority=" + Priority, "monitor=" + Monitor, "lastBounds=" + LastBounds, "hidden=" + string.Join(",", Hidden.ToArray()), "favorites=" + string.Join("|", Favorites.ToArray()), "wishlist=" + string.Join("|", Wishlist.ToArray()), "hiddenGames=" + string.Join("|", HiddenGames.ToArray()), "subscriptions=" + string.Join("|", Subscriptions.ToArray()), "discordRpc=" + (DiscordRpc ? "1" : "0"), "discordAppId=" + DiscordAppId, "discordAnnounce=" + (DiscordAnnounce ? "1" : "0"), "discordAnnounceWebhook=" + DiscordAnnounceWebhook, "completion=" + string.Join("|", Completion.Select(kv => kv.Key + ">" + kv.Value).ToArray()), "ratings=" + string.Join("|", Ratings.Select(kv => kv.Key + ">" + kv.Value).ToArray()), "sort=" + Sort, "introSong=" + IntroSong, "backupDir=" + BackupDir, "autoBackup=" + (AutoBackup ? "1" : "0"), "hoverCard=" + (HoverCard ? "1" : "0"), "transparent=" + (Transparent ? "1" : "0"), "opacity=" + OpacityLevel, "hidusbf=" + HidusbfSetup, "streamerMode=" + (StreamerMode ? "1" : "0"), "helperAtStartup=" + (HelperAtStartup ? "1" : "0"), "perfGroup=" + (PerfGroupJoined ? "1" : "0"), "overlay=" + (Overlay ? "1" : "0"), "overlayCorner=" + OverlayCorner, "minimizeLaunchers=" + (MinimizeLaunchers ? "1" : "0"), "streamTwitch=" + (StreamTwitch ? "1" : "0"), "streamOnlyLive=" + (StreamOnlyLive ? "1" : "0"),
-      "streamPlaying=" + StreamPlayingTitle, "streamIdle=" + StreamIdleTitle, "streamKick=" + (StreamKick ? "1" : "0"), "streamYouTube=" + (StreamYouTube ? "1" : "0"), "streamRumble=" + (StreamRumble ? "1" : "0"), "streamTikTok=" + (StreamTikTok ? "1" : "0"), "tiktokCategories=" + TikTokCategories, "introSpotifySong=" + IntroSpotify, "playerSpotify=" + PlayerSpotify, "playerOpen=" + (PlayerOpen ? "1" : "0"), "miniPlayer=" + (MiniPlayer ? "1" : "0"), "menuSounds=" + (MenuSounds ? "1" : "0"), "sendCrashReports=" + (SendCrashReports ? "1" : "0"), "crashWebhook=" + CrashWebhook, "minimalMode=" + (Minimal ? "1" : "0"), "friendsOpen=" + (FriendsOpen ? "1" : "0"), "defenderAsked=" + (DefenderAsked ? "1" : "0"), "useAntiMicro=" + (UseAntiMicro ? "1" : "0"), "holidayThemes=" + (HolidayThemes ? "1" : "0"), "voiceCommands=" + (VoiceCommands ? "1" : "0"), "voiceWake=" + (VoiceWake ? "1" : "0"),
+      var lines = new List<string> { "city=" + City, "autoClose=" + (AutoClose ? "1" : "0"), "skipIntro=" + (SkipIntro ? "1" : "0"), "checkUpdates=" + (CheckUpdates ? "1" : "0"), "showNews=" + (ShowNews ? "1" : "0"), "driveRescan=" + (DriveRescan ? "1" : "0"), "controller=" + (Controller ? "1" : "0"), "epicDirect=" + (EpicDirect ? "1" : "0"), "steamDirect=" + (SteamDirect ? "1" : "0"), "listView=" + (ListView ? "1" : "0"), "cpuTemp=" + (CpuTemp ? "1" : "0"), "fullScreen=" + (FullScreen ? "1" : "0"), "theme=" + Theme, "accent=" + Accent, "priority=" + Priority, "monitor=" + Monitor, "lastBounds=" + LastBounds, "hidden=" + string.Join(",", Hidden.ToArray()), "favorites=" + string.Join("|", Favorites.ToArray()), "wishlist=" + string.Join("|", Wishlist.ToArray()), "hiddenGames=" + string.Join("|", HiddenGames.ToArray()), "subscriptions=" + string.Join("|", Subscriptions.ToArray()), "discordRpc=" + (DiscordRpc ? "1" : "0"), "discordAppId=" + DiscordAppId, "discordAnnounce=" + (DiscordAnnounce ? "1" : "0"), "discordAnnounceWebhook=" + DiscordAnnounceWebhook, "completion=" + string.Join("|", Completion.Select(kv => kv.Key + ">" + kv.Value).ToArray()), "ratings=" + string.Join("|", Ratings.Select(kv => kv.Key + ">" + kv.Value).ToArray()), "sort=" + Sort, "backupDir=" + BackupDir, "autoBackup=" + (AutoBackup ? "1" : "0"), "hoverCard=" + (HoverCard ? "1" : "0"), "transparent=" + (Transparent ? "1" : "0"), "opacity=" + OpacityLevel, "hidusbf=" + HidusbfSetup, "streamerMode=" + (StreamerMode ? "1" : "0"), "helperAtStartup=" + (HelperAtStartup ? "1" : "0"), "perfGroup=" + (PerfGroupJoined ? "1" : "0"), "overlay=" + (Overlay ? "1" : "0"), "overlayCorner=" + OverlayCorner, "minimizeLaunchers=" + (MinimizeLaunchers ? "1" : "0"), "streamTwitch=" + (StreamTwitch ? "1" : "0"), "streamOnlyLive=" + (StreamOnlyLive ? "1" : "0"),
+      "streamPlaying=" + StreamPlayingTitle, "streamIdle=" + StreamIdleTitle, "streamKick=" + (StreamKick ? "1" : "0"), "streamYouTube=" + (StreamYouTube ? "1" : "0"), "streamRumble=" + (StreamRumble ? "1" : "0"), "streamTikTok=" + (StreamTikTok ? "1" : "0"), "tiktokCategories=" + TikTokCategories, "playerSpotify=" + PlayerSpotify, "playerOpen=" + (PlayerOpen ? "1" : "0"), "miniPlayer=" + (MiniPlayer ? "1" : "0"), "menuSounds=" + (MenuSounds ? "1" : "0"), "sendCrashReports=" + (SendCrashReports ? "1" : "0"), "crashWebhook=" + CrashWebhook, "minimalMode=" + (Minimal ? "1" : "0"), "friendsOpen=" + (FriendsOpen ? "1" : "0"), "defenderAsked=" + (DefenderAsked ? "1" : "0"), "useAntiMicro=" + (UseAntiMicro ? "1" : "0"), "holidayThemes=" + (HolidayThemes ? "1" : "0"), "voiceCommands=" + (VoiceCommands ? "1" : "0"), "voiceWake=" + (VoiceWake ? "1" : "0"),
       "streamChangeTitle=" + (StreamChangeTitle ? "1" : "0"), "streamIdleCategory=" + StreamIdleCategory, "profiles=" + string.Join("\t", Profiles.Select(kv => kv.Key + "|" + kv.Value).ToArray()),
       "voiceDevice=" + VoiceDevice, "voiceStrictness=" + VoiceStrictness, "voiceGames=" + (VoiceGames ? "1" : "0"), "voiceConfirmOpen=" + (VoiceConfirmOpen ? "1" : "0"), "displayProfilesOn=" + (DisplayProfilesOn ? "1" : "0"), "displayProfiles=" + string.Join("\t", DisplayProfiles.Select(kv => kv.Key + "|" + kv.Value).ToArray()) };
       lines.AddRange(Added.Distinct(StringComparer.OrdinalIgnoreCase).Select(a => "added=" + a));
