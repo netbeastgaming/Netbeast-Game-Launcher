@@ -917,6 +917,7 @@ class MainForm : Form {
 
   protected override void OnFormClosed(FormClosedEventArgs e) {
     hoverWait.Stop(); HoverCard.HideNow();
+    Overlay.Close();
     Sensor.WantFps(false);
     IntroAudio.StopNow();
     Sensor.StopLocalFps();
@@ -1013,6 +1014,7 @@ class MainForm : Form {
   void SideFps(int fps, string game, string noFps) {
     if (!IsHandleCreated) return;
     BeginInvoke((Action)(() => {
+      Overlay.Update(fps >= 0 && game != null, fps, Sensor.CpuTemp());   // the on-screen overlay over the game
       if (fps >= 0 && game != null) {
         sideFps.ForeColor = fps >= 60 ? Color.FromArgb(70, 230, 140) : fps >= 30 ? Theme.Gold : Color.FromArgb(255, 100, 100);
         sideFps.Text = "\u25B6 " + game + "   \u2022   " + fps + " FPS"; sideFps.Visible = true;
