@@ -109,6 +109,10 @@ class DiscordWindow : Form, IWebWindow {
         // an invite page tries to start the Discord app: stay here
         web.LaunchingExternalUriScheme += (o, e) => { if ((e.Uri ?? "").StartsWith("discord:", StringComparison.OrdinalIgnoreCase)) e.Cancel = true; };
         web.DocumentTitleChanged += delegate { DiscordChat.Set(true, DiscordChat.UnreadIn(web.DocumentTitle)); };
+        web.FaviconChanged += async delegate {                     // Discord's own icon for Netbeast's Discord button, if it isn't here yet (not the one with a message count on it)
+          if (StoreIcons.HasDiscord || DiscordChat.UnreadIn(web.DocumentTitle) != "") return;
+          try { using (var st = await web.GetFaviconAsync(CoreWebView2FaviconImageFormat.Png)) using (var ms = new MemoryStream()) { if (st == null) return; st.CopyTo(ms); if (ms.Length > 64) StoreIcons.KeepDiscord(ms.ToArray()); } } catch { }
+        };
         web.ContainsFullScreenElementChanged += delegate { FullScreen(web.ContainsFullScreenElement); };
         web.WindowCloseRequested += delegate { Tuck(); };
         web.NavigationCompleted += (o, e) => {

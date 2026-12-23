@@ -343,12 +343,19 @@ class MonitorBar : Control {
     friendsArea = new RectangleF(settingsArea.Right + 6, 4, 32, 30);
     discordArea = new RectangleF(friendsArea.Right + 6, 4, 32, 30);
     closeArea = Program.Linux ? RectangleF.Empty : new RectangleF(discordArea.Right + 6, 4, 32, 30);
-    using (var p = Theme.Round(discordArea, 6)) using (var b = new SolidBrush(overDiscord || DiscordOn ? Theme.Accent : Theme.PanelHi)) g.FillPath(b, p);
-    // a speech bubble with three dots
-    var bub = new RectangleF(discordArea.X + 7, discordArea.Y + 7, 18, 12);
-    using (var p = Theme.Round(bub, 4)) g.FillPath(Brushes.White, p);
-    g.FillPolygon(Brushes.White, new[] { new PointF(bub.X + 4, bub.Bottom - 1), new PointF(bub.X + 4, bub.Bottom + 5), new PointF(bub.X + 10, bub.Bottom - 1) });
-    using (var b = new SolidBrush(overDiscord || DiscordOn ? Theme.Accent : Theme.PanelHi)) for (int i = 0; i < 3; i++) g.FillEllipse(b, bub.X + 3.5f + i * 4.2f, bub.Y + 4.7f, 2.6f, 2.6f);
+var dicon = StoreIcons.Discord();
+    var dback = overDiscord || (DiscordOn && dicon == null) ? Theme.Accent : Theme.PanelHi;
+    using (var p = Theme.Round(discordArea, 6)) using (var b = new SolidBrush(dback)) g.FillPath(b, p);
+    if (dicon != null) {
+      StoreIcons.DrawDiscord(g, dicon, new RectangleF(discordArea.X + 5, discordArea.Y + 4, 22, 22));
+      if (DiscordOn) using (var p = Theme.Round(new RectangleF(discordArea.X + 0.75f, discordArea.Y + 0.75f, discordArea.Width - 1.5f, discordArea.Height - 1.5f), 6)) using (var pen = new Pen(Theme.Accent, 1.5f)) g.DrawPath(pen, p);      // connected
+    } else {
+      // until the real icon is here: a speech bubble with three dots
+      var bub = new RectangleF(discordArea.X + 7, discordArea.Y + 7, 18, 12);
+      using (var p = Theme.Round(bub, 4)) g.FillPath(Brushes.White, p);
+      g.FillPolygon(Brushes.White, new[] { new PointF(bub.X + 4, bub.Bottom - 1), new PointF(bub.X + 4, bub.Bottom + 5), new PointF(bub.X + 10, bub.Bottom - 1) });
+      using (var b = new SolidBrush(dback)) for (int i = 0; i < 3; i++) g.FillEllipse(b, bub.X + 3.5f + i * 4.2f, bub.Y + 4.7f, 2.6f, 2.6f);
+    }
     if (DiscordUnread != "") {
       float bw = DiscordUnread == "*" ? 9 : DiscordUnread.Length > 1 ? 18 : 14, bh = DiscordUnread == "*" ? 9 : 14;
       var dot = new RectangleF(discordArea.Right - bw + 3, discordArea.Y - 2, bw, bh);

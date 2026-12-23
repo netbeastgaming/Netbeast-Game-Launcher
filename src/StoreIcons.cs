@@ -6,6 +6,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
 
@@ -179,6 +180,52 @@ static class StoreIcons {
     return b;
   }
   internal static string SpotifyIconFile { get { return Path.Combine(Program.DataDir, "spotify-icon.png"); } }
+
+  // ---------- Discord's real icon, for the buttons that open Discord (like a browser tab shows a site's icon) ----------
+  // From the Discord app when it's on this PC, otherwise the icon discord.com itself gives browsers; kept in discord-icon.png. Null until it's here.
+  static string DiscordIconFile { get { return Path.Combine(Program.DataDir, "discord-icon.png"); } }
+  static volatile Bitmap discord; static int discordTried;
+  public static event Action DiscordArrived;            // background thread
+  internal static Bitmap Discord() {
+    if (discord == null && Interlocked.Exchange(ref discordTried, 1) == 0) {
+      Program.Try(() => { if (File.Exists(DiscordIconFile)) using (var ms = new MemoryStream(File.ReadAllBytes(DiscordIconFile))) using (var img = Image.FromStream(ms)) discord = new Bitmap(img); });
+      if (discord == null && !Program.Linux) ThreadPool.QueueUserWorkItem(delegate { Program.Try(FetchDiscord); });
+    }
+    return discord;
+  }
+  internal static bool HasDiscord { get { return discord != null; } }
+  static void FetchDiscord() {
+    var app = Path.Combine(Local, "Discord", "app.ico");
+    if (File.Exists(app) && Program.Try2(() => KeepDiscord(File.ReadAllBytes(app))) && HasDiscord) return;
+    foreach (var url in new[] { "https://discord.com/favicon.ico", "https://discord.com/assets/favicon.ico" }) if (Program.Try2(() => KeepDiscord(Web.Bytes(url))) && HasDiscord) return;
+    // otherwise Discord's own page brings it along when it's opened in Netbeast (DiscordChat.cs)
+  }
+  internal static void KeepDiscord(byte[] data) {
+    using (var b = Largest(data)) {
+      if (b == null || b.Width < 16) return;
+      const int big = 96; var fit = new Bitmap(big, big);
+      using (var g = Graphics.FromImage(fit)) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.HighQuality; g.DrawImage(b, 0, 0, big, big); }
+      discord = fit; Program.Try(() => { using (var copy = new Bitmap(fit)) copy.Save(DiscordIconFile, System.Drawing.Imaging.ImageFormat.Png); });
+    }
+    var a = DiscordArrived; if (a != null) a();
+  }
+  // The biggest picture in an .ico file (which may hold PNGs), or any ordinary picture
+  internal static Bitmap Largest(byte[] d) {
+    if (d == null || d.Length < 22) return null;
+    if (d[0] != 0 || d[1] != 0 || d[2] != 1 || d[3] != 0) using (var ms = new MemoryStream(d)) using (var img = Image.FromStream(ms)) return new Bitmap(img);
+    int best = -1, size = 0;
+    for (int i = 0, n = BitConverter.ToUInt16(d, 4); i < n && 6 + i * 16 + 16 <= d.Length; i++) { int w = d[6 + i * 16] == 0 ? 256 : d[6 + i * 16]; if (w > size) { size = w; best = 6 + i * 16; } }
+    if (best < 0) return null;
+    int len = BitConverter.ToInt32(d, best + 8), at = BitConverter.ToInt32(d, best + 12);
+    if (len <= 8 || at < 0 || at > d.Length - len) return null;
+    if (d[at] == 0x89 && d[at + 1] == 0x50) using (var ms = new MemoryStream(d, at, len)) using (var img = Image.FromStream(ms)) return new Bitmap(img);
+    using (var ms = new MemoryStream(d)) using (var ic = new Icon(ms, size, size)) return ic.ToBitmap();
+  }
+  internal static void DrawDiscord(Graphics g, Bitmap icon, RectangleF where) {
+    var was = g.InterpolationMode; g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+    lock (icon) g.DrawImage(icon, where);
+    g.InterpolationMode = was; g.PixelOffsetMode = PixelOffsetMode.Default;
+  }
 
   // A Microsoft Store app's icon: its program's icon, or the logo picture listed in its package
   static Bitmap FromStoreApp(string packagePrefix, string exeName) {

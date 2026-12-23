@@ -86,6 +86,7 @@ class MainForm : Form {
       m.Closed += delegate { BeginInvoke((Action)(() => m.Dispose())); };
       m.Show(monitor, at);
     };
+    StoreIcons.DiscordArrived += () => Program.Try(() => BeginInvoke((Action)(() => { if (!IsDisposed) Invalidate(true); })));
     DiscordChat.Changed += () => { if (IsDisposed) return; monitor.DiscordOn = DiscordChat.Running; monitor.DiscordUnread = DiscordChat.Unread; monitor.Invalidate(); };
     monitor.SettingsHover += name => { if (name != null) Sfx.Hover(); };
     grid.ControlAdded += (o, e) => { var tile = e.Control; tile.MouseEnter += delegate { Sfx.Hover(); }; };
