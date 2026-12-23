@@ -8,6 +8,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 
 static class Mic {
+  public static Action<string> Log = delegate { };   // set by Voice so capture diagnostics land in voice.log
   [DllImport("winmm.dll")] static extern int waveInGetNumDevs();
   [DllImport("winmm.dll", CharSet = CharSet.Unicode)] static extern int waveInGetDevCapsW(IntPtr id, ref WAVEINCAPS caps, int size);
 
@@ -84,18 +85,22 @@ static class Mic {
       BitConverter.GetBytes((short)0).CopyTo(fmt, 16);       // cbSize
 
       proc = Callback;
-      if (waveInOpen(out h, device, fmt, proc, IntPtr.Zero, CALLBACK_FUNCTION) != 0) throw new InvalidOperationException("waveInOpen failed");
+      int ro = waveInOpen(out h, device, fmt, proc, IntPtr.Zero, CALLBACK_FUNCTION);
+      if (ro != 0) throw new InvalidOperationException("waveInOpen=" + ro);
+      int rp = 0, ra = 0;
       for (int i = 0; i < NBUF; i++) {
         bufPtr[i] = Marshal.AllocHGlobal(BUFBYTES);
         var hdr = new WAVEHDR { lpData = bufPtr[i], dwBufferLength = BUFBYTES };
         hdrPtr[i] = Marshal.AllocHGlobal(hdrSize);
         Marshal.StructureToPtr(hdr, hdrPtr[i], false);
-        waveInPrepareHeader(h, hdrPtr[i], hdrSize);
-        waveInAddBuffer(h, hdrPtr[i], hdrSize);
+        rp |= waveInPrepareHeader(h, hdrPtr[i], hdrSize);
+        ra |= waveInAddBuffer(h, hdrPtr[i], hdrSize);
       }
-      waveInStart(h);
+      int rs = waveInStart(h);
+      Log("capture: open=" + ro + " prepare=" + rp + " addbuf=" + ra + " start=" + rs);
     }
 
+    int cbCount, cbBytes;
     void Callback(IntPtr hw, int msg, IntPtr inst, IntPtr p1, IntPtr p2) {
       if (msg != WIM_DATA || closed) return;
       Program.Try(() => {
@@ -105,6 +110,8 @@ static class Mic {
           var chunk = new byte[n];
           Marshal.Copy(hdr.lpData, chunk, 0, n);
           lock (gate) { queue.Enqueue(chunk); Monitor.PulseAll(gate); }
+          cbCount++; cbBytes += n;
+          if (cbCount <= 3 || cbCount % 50 == 0) Log("capture: buffer #" + cbCount + " (" + n + " bytes, " + cbBytes + " total)");
         }
         if (!closed) waveInAddBuffer(hw, p1, hdrSize);   // recycle this buffer
       });
@@ -125,11 +132,13 @@ static class Mic {
         partialPos += take; wrote += take;
         if (wrote > 0 && queue.Count == 0) break;   // hand back what we have; don't stall the recognizer
       }
+      if (wrote == 0) Log("capture: Read returned 0 (EOF) — closed=" + closed + " buffers so far=" + cbCount);
       return wrote;
     }
 
     protected override void Dispose(bool disposing) {
       if (!closed) {
+        Log("capture: dispose (delivered " + cbCount + " buffers, " + cbBytes + " bytes)");
         closed = true;
         lock (gate) Monitor.PulseAll(gate);
         Program.Try(() => { if (h != IntPtr.Zero) { waveInStop(h); waveInReset(h); } });

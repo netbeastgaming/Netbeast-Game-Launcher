@@ -161,6 +161,7 @@ static class Voice {
   // Starts listening (or listens again with a new game list). False when it can't: Problem says why.
   public static bool Start(IEnumerable<Game> games, bool needWake) {
     Stop();
+    Mic.Log = Log;
     ui = SynchronizationContext.Current;
     names = NameMap(games);
     try {
