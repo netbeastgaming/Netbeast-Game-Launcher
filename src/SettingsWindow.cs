@@ -1026,16 +1026,17 @@ class SettingsWindow : Form {
       new[] { "hover", "Hover info cards", "Show game details when you hover a tile." },
       new[] { "backup", "Automatic save backups", "Back up your game saves on a schedule." },
       new[] { "voice", "Voice commands", "Open and close games by voice after \u201CNetbeast\u201D." },
+      new[] { "overlay", "In-game overlay", "Show CPU temp and FPS over games (borderless/windowed)." },
     };
     var box = Section("\uD83E\uDDE9  Modules", 60 + mods.Length * 54 + 30);
     Func<string, bool> get = k =>
       k == "discord" ? Settings.DiscordRpc : k == "news" ? Settings.ShowNews : k == "controller" ? Settings.Controller :
       k == "autoclose" ? Settings.AutoClose : k == "holiday" ? Settings.HolidayThemes : k == "streamer" ? Settings.StreamerMode :
-      k == "hover" ? Settings.HoverCard : k == "backup" ? Settings.AutoBackup : Settings.VoiceCommands;
+      k == "hover" ? Settings.HoverCard : k == "backup" ? Settings.AutoBackup : k == "voice" ? Settings.VoiceCommands : Settings.Overlay;
     Action<string, bool> set = (k, v) => {
       if (k == "discord") Settings.DiscordRpc = v; else if (k == "news") Settings.ShowNews = v; else if (k == "controller") Settings.Controller = v;
       else if (k == "autoclose") Settings.AutoClose = v; else if (k == "holiday") Settings.HolidayThemes = v; else if (k == "streamer") Settings.StreamerMode = v;
-      else if (k == "hover") Settings.HoverCard = v; else if (k == "backup") Settings.AutoBackup = v; else Settings.VoiceCommands = v;
+      else if (k == "hover") Settings.HoverCard = v; else if (k == "backup") Settings.AutoBackup = v; else if (k == "voice") Settings.VoiceCommands = v; else Settings.Overlay = v;
       Settings.Save();
       if (k == "news" && newsChanged != null) newsChanged();      // ticker shows/hides right away
       if (k == "hover" || k == "controller") launchersChanged = true;   // the grid refreshes when Settings closes
