@@ -194,6 +194,9 @@ class SettingsWindow : Form {
     perf.Controls[perf.Controls.Count - 1].Height = 34;
     Page("Performance", perf);
 
+    // Plugins (the module hub: Netbeast's own features, on/off in one place)
+    Page("Plugins", PluginsSection());
+
     // Game launchers
     var launcherList = Section("\uD83D\uDDC2  Game launchers", 78 + (Library.Launchers.Length + 1) / 2 * 34 + 24);
     launcherList.Controls.Add(Note("Turn a launcher off to hide its games from Netbeast.", 16, 40));
@@ -540,6 +543,7 @@ class SettingsWindow : Form {
     new[] { "Appearance", "\uD83C\uDFA8", "Theme, news ticker and weather" },
     new[] { "Games", "\uD83C\uDFAE", "Launchers, Epic, emulators" },
     new[] { "Performance", "\u26A1", "Game priority and CPU temperature" },
+    new[] { "Plugins", "\uD83E\uDDE9", "Turn Netbeast's features on and off" },
     new[] { "Controller", "\uD83D\uDD79", "Use a gamepad in Netbeast" },
     new[] { "Streaming", "\uD83D\uDCFA", "Streamer mode: your stream category follows your games" },
     new[] { "About", "\u2139", "Version and my channels" },
@@ -934,27 +938,27 @@ class SettingsWindow : Form {
     start.TextAlign = ContentAlignment.MiddleCenter; start.Padding = Padding.Empty; start.Location = new Point(174, 142); start.BackColor = Theme.Accent;
     var credit = Note("Uses PawnIO by namazso (GPL-2.0) and its modules (LGPL-2.1).", 302, 146, 170); credit.Height = 34;
     Action show = () => {
-      bool on = Settings.CpuTemp, running = Sensor.Running;
+      bool setup = Sensor.IsSetUp, running = Sensor.Running;
       int t = Sensor.CpuTemp();
-      state.Text = !on ? "Off" : running ? (t >= 0 ? "On \u2014 CPU " + t + " \u00B0C" : "On \u2014 FPS only (the PawnIO driver isn't installed)") : "On, but not running right now";
-      note.Text = on
-        ? "A small helper with permission reads your CPU's own sensor. Start it by clicking CPU TEMP in the bottom bar (Windows asks permission each time). It closes when Netbeast closes, and nothing runs when you sign in."
-        : "Windows doesn't share the CPU temperature or game FPS with apps. Turning this on installs the free, signed PawnIO driver that comes with Netbeast. After that, Windows asks permission each time Netbeast opens; nothing runs when you sign in.";
-      button.Text = on ? "Turn off" : "Turn on";
-      button.BackColor = on ? Theme.PanelHi : Theme.Accent;
-      start.Visible = on && !running;
+      state.Text = !setup ? "Off" : running ? (t >= 0 ? "On \u2014 CPU " + t + " \u00B0C" : "On \u2014 FPS only (the PawnIO driver isn't installed)") : "Set up \u2014 starting\u2026";
+      note.Text = setup
+        ? "Set up. A small helper reads your CPU's own sensor and game FPS, and Windows starts it automatically every time you sign in \u2014 no more permission prompts. Turn off to remove it."
+        : "Windows doesn't share CPU temperature or game FPS with apps. Setting this up installs the free, signed PawnIO driver and adds a sign-in task so the helper starts on its own. Windows asks permission just this once; after that it's automatic, with no prompts.";
+      button.Text = setup ? "Turn off" : "Set up (one time)";
+      button.BackColor = setup ? Theme.PanelHi : Theme.Accent;
+      start.Visible = setup && !running;
     };
     show();
-    Action<bool, bool> begin = (turningOn, install) => {
+    // One-time setup: Windows asks permission once, then the sign-in task runs the helper automatically forever.
+    Action begin = () => {
       button.Enabled = start.Enabled = false;
       state.Text = "Waiting for permission\u2026";
       System.Threading.ThreadPool.QueueUserWorkItem(delegate {
         string message = null;
         try {
-          Sensor.StartHelper(install);
-          if (turningOn) { Settings.CpuTemp = true; Settings.Save(); }
-          for (int i = 0; i < 120 && !Sensor.Running; i++) System.Threading.Thread.Sleep(500);   // installing the driver can take a little while
-          if (!Sensor.Running) message = "The helper didn't start. Try again, or turn this off and on.";
+          int code = Sensor.Elevated("/setupsensor");
+          if (code == 0) { Settings.CpuTemp = true; Settings.Save(); for (int i = 0; i < 60 && !Sensor.Running; i++) System.Threading.Thread.Sleep(500); }
+          else message = "Setup didn't finish (code " + code + "). Please try again.";
         } catch (System.ComponentModel.Win32Exception x) { message = x.NativeErrorCode == 1223 ? "Permission wasn't given, so nothing was changed." : x.Message; }
         catch (Exception x) { message = x.Message; }
         Program.Try(() => BeginInvoke((Action)(() => {
@@ -963,10 +967,16 @@ class SettingsWindow : Form {
         })));
       });
     };
-    start.Click += delegate { begin(false, false); };
+    start.Click += delegate {                      // already set up: just start it for this session, no prompt
+      start.Enabled = false;
+      System.Threading.ThreadPool.QueueUserWorkItem(delegate {
+        Program.Try(() => Sensor.EnsureSilent());
+        Program.Try(() => BeginInvoke((Action)(() => { start.Enabled = true; show(); })));
+      });
+    };
     button.Click += delegate {
-      if (!Settings.CpuTemp) { begin(true, true); return; }
-      // turning off: stop the helper, and remove the PawnIO driver if Netbeast installed it (Windows asks permission)
+      if (!Sensor.IsSetUp) { begin(); return; }
+      // turning off: stop the helper, delete the sign-in task, and remove the PawnIO driver if Netbeast installed it (Windows asks permission)
       button.Enabled = start.Enabled = false;
       state.Text = "Waiting for permission\u2026";
       System.Threading.ThreadPool.QueueUserWorkItem(delegate {
@@ -981,10 +991,6 @@ class SettingsWindow : Form {
       });
     };
     box.Controls.Add(state); box.Controls.Add(note); box.Controls.Add(button); box.Controls.Add(start); box.Controls.Add(credit);
-
-    var ask = Check("Ask for permission every time Netbeast opens", Settings.HelperAtStartup, 190);
-    ask.CheckedChanged += delegate { Settings.HelperAtStartup = ask.Checked; Settings.Save(); };
-    box.Controls.Add(ask);
 
     // game FPS with no prompt at all: Windows' Performance Log Users group may read frame events
     var fpsState = new Label { AutoSize = true, Location = new Point(16, 226), ForeColor = Color.White, Font = Theme.Font(10, FontStyle.Bold) };
@@ -1005,6 +1011,54 @@ class SettingsWindow : Form {
       MessageBox.Show(this, msg, "Game FPS", MessageBoxButtons.OK, MessageBoxIcon.Information);
     };
     box.Controls.Add(fpsState); box.Controls.Add(fpsNote); box.Controls.Add(allow);
+    return box;
+  }
+
+  // The module hub: Netbeast's own optional features, turned on and off in one place.
+  Control PluginsSection() {
+    string[][] mods = {
+      new[] { "discord", "Discord Rich Presence", "Show the game you're playing on your Discord profile." },
+      new[] { "news", "News ticker", "Scrolling gaming headlines along the bottom of the window." },
+      new[] { "controller", "Controller navigation", "Drive Netbeast with a gamepad." },
+      new[] { "autoclose", "Close on launch", "Hide Netbeast automatically when a game starts." },
+      new[] { "holiday", "Holiday themes", "Dress Netbeast up on holidays, then return to your theme." },
+      new[] { "streamer", "Streamer mode", "Hide personal details while you're live." },
+      new[] { "hover", "Hover info cards", "Show game details when you hover a tile." },
+      new[] { "backup", "Automatic save backups", "Back up your game saves on a schedule." },
+      new[] { "voice", "Voice commands", "Open and close games by voice after \u201CNetbeast\u201D." },
+    };
+    var box = Section("\uD83E\uDDE9  Modules", 60 + mods.Length * 54 + 30);
+    Func<string, bool> get = k =>
+      k == "discord" ? Settings.DiscordRpc : k == "news" ? Settings.ShowNews : k == "controller" ? Settings.Controller :
+      k == "autoclose" ? Settings.AutoClose : k == "holiday" ? Settings.HolidayThemes : k == "streamer" ? Settings.StreamerMode :
+      k == "hover" ? Settings.HoverCard : k == "backup" ? Settings.AutoBackup : Settings.VoiceCommands;
+    Action<string, bool> set = (k, v) => {
+      if (k == "discord") Settings.DiscordRpc = v; else if (k == "news") Settings.ShowNews = v; else if (k == "controller") Settings.Controller = v;
+      else if (k == "autoclose") Settings.AutoClose = v; else if (k == "holiday") Settings.HolidayThemes = v; else if (k == "streamer") Settings.StreamerMode = v;
+      else if (k == "hover") Settings.HoverCard = v; else if (k == "backup") Settings.AutoBackup = v; else Settings.VoiceCommands = v;
+      Settings.Save();
+      if (k == "news" && newsChanged != null) newsChanged();      // ticker shows/hides right away
+      if (k == "hover" || k == "controller") launchersChanged = true;   // the grid refreshes when Settings closes
+    };
+    int y = 44;
+    foreach (var m in mods) {
+      string key = m[0];
+      var row = new Panel { Location = new Point(14, y), Size = new Size(452, 46), BackColor = Theme.PanelHi };
+      row.Controls.Add(new Label { Text = m[1], Location = new Point(12, 6), AutoSize = true, ForeColor = Color.White, Font = Theme.Font(9.5f, FontStyle.Bold) });
+      row.Controls.Add(new Label { Text = m[2], Location = new Point(12, 25), AutoSize = true, ForeColor = Theme.Dim, Font = Theme.Font(8) });
+      bool on = get(key);
+      var sw = Theme.FlatButton(on ? "On" : "Off", 64, 28);
+      sw.Location = new Point(372, 9); sw.TextAlign = ContentAlignment.MiddleCenter; sw.Padding = Padding.Empty;
+      sw.BackColor = on ? Theme.Accent : Theme.Panel;
+      sw.Click += delegate {
+        bool now = !get(key); set(key, now);
+        sw.Text = now ? "On" : "Off"; sw.BackColor = now ? Theme.Accent : Theme.Panel;
+      };
+      row.Controls.Add(sw);
+      box.Controls.Add(row);
+      y += 54;
+    }
+    box.Controls.Add(Note("Discord presence and controller navigation finish applying next time Netbeast starts.", 16, y + 2, 448));
     return box;
   }
 

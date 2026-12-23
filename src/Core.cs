@@ -44,6 +44,7 @@ static class Program {
     WebView2Files.Register();      // Rumble's sign-in page uses Microsoft's WebView2, unpacked from inside Netbeast when needed
     // the optional administrator helper (CPU temperature and FPS), and turning it on or off
     if (args.Contains("/sensor")) { Sensor.RunHelper(args); return; }
+    if (args.Contains("/setupsensor")) { Environment.Exit(Sensor.Setup()); return; }
     if (args.Length == 2 && args[0] == "/perf-group") { Environment.Exit(Sensor.JoinPerfGroup(args[1])); return; }
     if (args.Contains("/remove-sensor")) { Environment.Exit(Sensor.Remove()); return; }
 

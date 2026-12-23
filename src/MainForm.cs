@@ -657,18 +657,24 @@ class MainForm : Form {
   void StartHelperIfOn() {
     if (Program.Linux || sampleMode || helperAsked) return;
     if (!Settings.CpuTemp && Sensor.OldSetupExists) { Settings.CpuTemp = true; Settings.Save(); }   // was on with the older setup
-    if (!Settings.CpuTemp || !Settings.HelperAtStartup) return;     // otherwise: click CPU TEMP in the bottom bar to start it
     helperAsked = true;
-    StartHelperNow();
+    if (!Sensor.IsSetUp) return;     // not set up yet: start it once from the bottom bar or Settings \u2192 Performance
+    ThreadPool.QueueUserWorkItem(delegate { Program.Try(() => Sensor.EnsureSilent()); });   // already set up: make sure it's running, no prompt
   }
 
-  // Windows asks permission, then the helper runs until Netbeast closes
+  // If set up, just make sure it's running (no prompt). If not, do the one-time setup: Windows asks permission ONCE,
+  // then the helper starts itself automatically at every sign-in from now on.
   void StartHelperNow() {
     ThreadPool.QueueUserWorkItem(delegate {
       if (Sensor.Running) return;
-      try { Sensor.StartHelper(false); }
-      catch (System.ComponentModel.Win32Exception x) {
-        if (x.NativeErrorCode == 1223) ui.Post(delegate { status.Text = "CPU temperature and FPS are off for now \u2014 permission wasn't given. Settings \u2192 Performance can start them."; }, null);
+      if (Sensor.IsSetUp) { Sensor.EnsureSilent(); return; }
+      try {
+        int code = Sensor.Elevated("/setupsensor");
+        if (code == 0) { Settings.CpuTemp = true; Settings.Save(); Sensor.EnsureSilent();
+          ui.Post(delegate { status.Text = "CPU temperature and FPS are set up \u2014 they'll start on their own from now on, no more prompts."; }, null); }
+        else ui.Post(delegate { status.Text = "Setup didn't finish. Try again from Settings \u2192 Performance."; }, null);
+      } catch (System.ComponentModel.Win32Exception x) {
+        if (x.NativeErrorCode == 1223) ui.Post(delegate { status.Text = "CPU temperature and FPS are off \u2014 permission wasn't given. Settings \u2192 Performance can set them up."; }, null);
       } catch { }
     });
   }
