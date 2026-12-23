@@ -68,7 +68,8 @@ class NewsTicker : Control {
     Dock = DockStyle.Bottom; Height = 36; DoubleBuffered = true;
     SetStyle(ControlStyles.ResizeRedraw, true);
     tick.Tick += delegate {
-      if (!Showing()) return;
+      if (!Showing()) { if (tick.Interval != 500) tick.Interval = 500; return; }   // idle/minimized/in-game: wake 2x a second, not 30x
+      if (tick.Interval != 33) tick.Interval = 33;
       // only the moving headlines are redrawn each step; the label on the left only when its red dot blinks
       if (hovered == null && items.Count > 0 && message == null) { offset += 2.2f; Invalidate(new Rectangle((int)BadgeWidth, 0, Width - (int)BadgeWidth, Height)); }
       bool blink = ((Environment.TickCount / 600) % 2) == 0;
