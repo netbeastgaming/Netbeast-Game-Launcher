@@ -51,6 +51,8 @@ class OverlayForm : Form {
   const int SW_SHOWNOACTIVATE = 4;
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint crKey, byte alpha, uint flags);
+  const uint LWA_ALPHA = 2;
 
   int fps = -1, temp = -1;
 
@@ -66,6 +68,12 @@ class OverlayForm : Form {
   }
 
   protected override bool ShowWithoutActivation { get { return true; } }
+
+  protected override void OnHandleCreated(EventArgs e) {
+    base.OnHandleCreated(e);
+    // A WS_EX_LAYERED window is invisible until its alpha is set. Make it fully opaque (the box paints its own look).
+    Program.Try(() => SetLayeredWindowAttributes(Handle, 0, 255, LWA_ALPHA));
+  }
 
   protected override CreateParams CreateParams {
     get {
