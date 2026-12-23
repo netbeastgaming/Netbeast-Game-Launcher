@@ -587,7 +587,7 @@ class SettingsWindow : Form {
 
   Control StreamerSection() {
     var box = Section("\uD83D\uDCFA  Streamer mode", 600);
-    var pointer = Note("Turn streamer mode on or off in Settings \u2192 Plugins.", 16, 42);
+    var pointer = Note("Turn streamer mode on or off with the button next to the search bar.", 16, 42);
     box.Controls.Add(pointer);
     var intro = Note("When you start a game from Netbeast, your stream's category switches to that game automatically. When the game closes, it switches to the category you pick below.", 38, 66, 430);
     intro.Height = 54;
