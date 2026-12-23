@@ -243,20 +243,33 @@ static class StreamerMode {
   public static void GameEnded() { if (Settings.StreamerMode && AnyConnected) Switch(null); }
 
   // Changes each connected platform's category (and title, if that's turned on) in the background; a later change wins
-  public static void Switch(Game g) {
+  public static void Switch(Game g) { Switch(g, null); }
+
+  const string NotLive = "stream is not live";
+  static readonly string[] order = { "Twitch", "Kick", "YouTube", "Rumble", "TikTok" };
+  static Dictionary<string, string> last = new Dictionary<string, string>();      // what each platform said last time
+  static DateTime lookAgain = DateTime.MaxValue;
+  // A platform that wasn't live may be by now: look again every few minutes, at that platform only (a category changed by hand elsewhere stays)
+  public static void LookAgainIfDue() {
+    if (!Settings.StreamerMode || DateTime.UtcNow < lookAgain) return;
+    lookAgain = DateTime.MaxValue; string[] off; lock (order) off = last.Where(x => x.Value == NotLive).Select(x => x.Key).ToArray();
+    if (off.Length > 0) Switch(PlayTracker.Current, off);
+  }
+  static void Switch(Game g, string[] only) {
     int mine = Interlocked.Increment(ref round);
     new Thread(() => {
-      var done = new List<string>(); var failed = new List<string>();
+      var said = new Dictionary<string, string>(); var failed = new List<string>(); var done = new List<string>();
+      if (only != null) lock (order) foreach (var x in last) said[x.Key] = x.Value;
       string title = !Settings.StreamChangeTitle ? null : g != null ? TitleFor(g) : IdleTitle();
       string wanted = g != null ? g.Name : IdleCategory;
       Action<string, Func<string>> each = (platform, work) => {
-        if (mine != round) return;
-        try { var r = work(); if (r != null) done.Add(platform + ": " + r); }
-        catch (Exception x) { done.Add(platform + ": couldn't update (" + x.Message + ")"); if (platform != "TikTok") failed.Add(platform); }
+        if (mine != round || (only != null && !only.Contains(platform))) return;
+        try { var r = work(); if (r != null) said[platform] = r; }
+        catch (Exception x) { said[platform] = "couldn't update (" + x.Message + ")"; if (platform != "TikTok") failed.Add(platform); }
       };
       foreach (var p in StreamHealth.NeedReconnecting()) done.Add(p + ": needs reconnecting");
       if (Settings.StreamTwitch && TwitchStream.Connected) each("Twitch", () => {
-        if (Settings.StreamOnlyLive && !TwitchStream.Live()) return "not live, left alone";
+        if (Settings.StreamOnlyLive && !TwitchStream.Live()) return NotLive;
         string found = null; var cat = g != null ? TwitchStream.CategoryFor(g.Name, out found) : TwitchStream.CategoryNamed(IdleCategory);
         if (cat == null && title == null) return "no category called " + wanted;
         TwitchStream.SetChannel(title, cat);
@@ -270,13 +283,14 @@ static class StreamerMode {
       });
       if (Settings.StreamYouTube && YouTubeStream.Connected) each("YouTube", () => {
         var cat = YouTubeStream.CategoryId(IdleCategory, g != null);
-        try { if (YouTubeStream.SetBroadcast(title, cat)) return g != null ? "Gaming" : "category for " + IdleCategory; }
+        // offline, YouTube still keeps the next stream ready: that one gets the category too, so it's right from the start
+        try { if (YouTubeStream.SetBroadcast(title, cat) == "active") return g != null ? "Gaming" : "category for " + IdleCategory; }
         catch (Exception x) { if (x.Message != YouTubeStream.NotEnabled) throw; }       // a channel that hasn't got live streaming can't be live either
-        return "stream is not live";
+        return NotLive;
       });
       if (Settings.StreamRumble && RumbleStream.Connected) each("Rumble", () => {
         var set = RumbleStream.SetCategory(g != null ? g.Name : null, IdleCategory);
-        return set ?? "not live, left alone";
+        return set ?? NotLive;
       });
       if (Settings.StreamTikTok && SELiveTikTok.Found) each("TikTok", () => {
         string twitchId = null;
@@ -284,6 +298,9 @@ static class StreamerMode {
         return SELiveTikTok.Switch(g, IdleCategory, title, twitchId);
       });
       if (failed.Count > 0) StreamHealth.Run(failed);              // was it signed out?
+      if (mine != round) return;
+      lock (order) { last = said; lookAgain = said.ContainsValue(NotLive) ? DateTime.UtcNow.AddMinutes(5) : DateTime.MaxValue; }
+      foreach (var p in order) if (said.ContainsKey(p)) done.Add(p + ": " + said[p]);
       if (done.Count > 0) Report(mine, "Streamer mode \u2014 " + string.Join("  \u00B7  ", done.ToArray()));
     }) { IsBackground = true }.Start();
   }
@@ -766,8 +783,8 @@ static class YouTubeStream {
     return sb.Append("}}").ToString();
   }
 
-  // Updates the live broadcast (or, when not live yet, the next scheduled one); false when there's none
-  public static bool SetBroadcast(string title, string categoryId) {
+  // Updates the live broadcast ("active") or, when not live yet, the next scheduled one ("upcoming"); null when there's none
+  public static string SetBroadcast(string title, string categoryId) {
     foreach (var status in new[] { "active", "upcoming" }) {
       var list = Json.At(Json.Parse(Call("GET", "liveBroadcasts?part=snippet&broadcastType=all&maxResults=5&broadcastStatus=" + status, null)), "items") as List<object>;
       if (list == null || list.Count == 0) continue;
@@ -778,11 +795,11 @@ static class YouTubeStream {
       var video = Json.At(Json.Parse(Call("GET", "videos?part=snippet&id=" + Uri.EscapeDataString(id), null)), "items") as List<object>;
       if (video == null || video.Count == 0) throw new Exception("YouTube didn't give the stream's details, so it was left alone");
       var body = VideoChange(id, video[0], title, categoryId);
-      if (body == null) return true;                          // already right (saves YouTube quota)
+      if (body == null) return status;                          // already right (saves YouTube quota)
       Call("PUT", "videos?part=snippet", body);
-      return true;
+      return status;
     }
-    return false;
+    return null;
   }
 }
 

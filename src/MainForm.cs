@@ -111,7 +111,7 @@ class MainForm : Form {
     // streamer mode: are the connected platforms still signed in?
     StreamHealth.Changed += () => Program.Try(() => BeginInvoke((Action)StreamChecked));
     var checkTimer = new System.Windows.Forms.Timer { Interval = 15000 };
-    checkTimer.Tick += delegate { if (sampleMode) return; StreamHealth.RunIfDue(); if (askReconnect) AskReconnect(); CloudSave.PushSoon(); WeeklyWrapped(); };
+    checkTimer.Tick += delegate { if (sampleMode) return; StreamHealth.RunIfDue(); StreamerMode.LookAgainIfDue(); if (askReconnect) AskReconnect(); CloudSave.PushSoon(); WeeklyWrapped(); };
     checkTimer.Start();
     // the status line is shown in the bottom bar (left of the Close-launchers icon); this label is just its off-screen text holder
     status.TextChanged += delegate { statusStamp = DateTime.UtcNow; monitor.SetStatus(status.Text); };
