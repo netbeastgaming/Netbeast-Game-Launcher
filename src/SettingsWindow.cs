@@ -276,37 +276,6 @@ class SettingsWindow : Form {
 
     if (!Program.Linux) Page("General", DiscordSection());
 
-    // Windows Defender exclusion (Windows)
-    if (!Program.Linux) {
-      var def = Section("\uD83D\uDEE1  Windows Defender", 144);
-      var defState = new Label { AutoSize = true, Location = new Point(16, 44), ForeColor = Color.White, Font = Theme.Font(10.5f, FontStyle.Bold) };
-      var defBtn = Theme.FlatButton("", 150, 30); defBtn.TextAlign = ContentAlignment.MiddleCenter; defBtn.Padding = Padding.Empty; defBtn.Location = new Point(16, 74);
-      var defNote = Note("Excludes Netbeast's folder from Defender's real-time scanning, so it isn't flagged or slowed on startup. Changing this asks Windows for administrator permission.", 180, 70, 288); defNote.Height = 64;
-      Action showDef = () => {
-        var ex = Defender.IsExcluded();
-        defState.Text = ex == true ? "\u2714 Netbeast is excluded" : ex == false ? "Not excluded" : "Defender isn\u2019t managing this PC";
-        defBtn.Visible = ex != null;
-        defBtn.Text = ex == true ? "Remove exclusion" : "Add exclusion";
-        defBtn.BackColor = ex == true ? Theme.PanelHi : Theme.Accent;
-      };
-      defState.Text = "Checking\u2026";
-      System.Threading.ThreadPool.QueueUserWorkItem(delegate { Program.Try(() => BeginInvoke((Action)showDef)); });
-      defBtn.Click += delegate {
-        bool have = Defender.IsExcluded() == true;
-        defBtn.Enabled = false; defState.Text = "Asking Windows\u2026";
-        System.Threading.ThreadPool.QueueUserWorkItem(delegate {
-          Defender.Result r = have ? Defender.Result.Added : Defender.Add();
-          if (have) Defender.Remove();
-          Program.Try(() => BeginInvoke((Action)(() => {
-            defBtn.Enabled = true; showDef();
-            if (!have && r == Defender.Result.Blocked) Defender.AfterBlocked(this);
-          })));
-        });
-      };
-      def.Controls.Add(defState); def.Controls.Add(defBtn); def.Controls.Add(defNote);
-      Page("General", def);
-    }
-
     // Minimal mode
     var minimal = Section("\u25AD  Minimal mode", 104);
     var minOn = Check("Use minimal mode", Settings.Minimal, 44);
