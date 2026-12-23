@@ -876,7 +876,7 @@ class MainForm : Form {
 
   protected override void OnHandleCreated(EventArgs e) {
     base.OnHandleCreated(e);
-    if (!Program.Linux && !sampleMode && !hotkeyOn) Program.Try(() => { wmTaskbarCreated = RegisterWindowMessage("TaskbarCreated"); hotkeyOn = RegisterHotKey(Handle, HOTKEY_QUICK, MOD_CONTROL | MOD_ALT, VK_SPACE); });   // tray re-add message + global quick-launch (Ctrl+Alt+Space)
+    if (!Program.Linux && !sampleMode) { Program.Try(() => wmTaskbarCreated = RegisterWindowMessage("TaskbarCreated")); RegisterQuickHotkey(); }   // tray re-add message + global quick-launch hotkey
     if (statsTimer.Enabled) return; // only once
     statsTimer.Start();
     ReadStats();
@@ -906,19 +906,39 @@ class MainForm : Form {
   }
 
   [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int RegisterWindowMessage(string msg);
-  [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hWnd, int id, uint mod, uint vk);
+  [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)] static extern bool RegisterHotKey(IntPtr hWnd, int id, uint mod, uint vk);
   [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hWnd, int id);
   int wmTaskbarCreated;      // set on Windows in OnHandleCreated (calling user32 at type-init would crash the Linux build)
   const int WM_HOTKEY = 0x0312, HOTKEY_QUICK = 0xB1D;
-  const uint MOD_ALT = 1, MOD_CONTROL = 2, VK_SPACE = 0x20;
+  const uint MOD_ALT = 1, MOD_CONTROL = 2, MOD_SHIFT = 4, VK_SPACE = 0x20;
   bool hotkeyOn;
+  string hotkeyLabel = "";
+
+  static void QLog(string s) { Program.Try(() => System.IO.File.AppendAllText(System.IO.Path.Combine(Program.DataDir, "quicklaunch.log"), DateTime.Now.ToString("HH:mm:ss.fff") + "  " + s + Environment.NewLine)); }
+
+  // Register the global quick-launch hotkey. Ctrl+Alt+Space is first choice, but other apps may own it, so fall back.
+  void RegisterQuickHotkey() {
+    if (Program.Linux || sampleMode || hotkeyOn) return;
+    var combos = new[] {
+      new object[] { MOD_CONTROL | MOD_ALT, VK_SPACE, "Ctrl+Alt+Space" },
+      new object[] { MOD_CONTROL | MOD_SHIFT, VK_SPACE, "Ctrl+Shift+Space" },
+      new object[] { MOD_CONTROL | MOD_ALT, (uint)0x47, "Ctrl+Alt+G" },
+    };
+    foreach (var c in combos) {
+      bool ok = false; int err = 0;
+      Program.Try(() => { ok = RegisterHotKey(Handle, HOTKEY_QUICK, (uint)c[0], (uint)c[1]); err = System.Runtime.InteropServices.Marshal.GetLastWin32Error(); });
+      QLog("RegisterHotKey " + c[2] + " -> " + (ok ? "OK" : "FAILED (err " + err + ")"));
+      if (ok) { hotkeyOn = true; hotkeyLabel = (string)c[2]; break; }
+    }
+    if (!hotkeyOn) QLog("no global hotkey could be registered (all combos in use by other apps)");
+  }
 
   protected override void WndProc(ref Message m) {
     base.WndProc(ref m);
     // Windows re-creates the notification area (Explorer restart, etc.) and drops our tray icon - put it back.
     if (wmTaskbarCreated != 0 && m.Msg == wmTaskbarCreated) Program.Try(() => { tray.Visible = false; tray.Visible = true; });
     // global quick-launch hotkey (Ctrl+Alt+Space): pop the search box from anywhere
-    if (m.Msg == WM_HOTKEY && m.WParam.ToInt32() == HOTKEY_QUICK) Program.Try(() => QuickLaunch.Toggle(games, g => Play(g)));
+    if (m.Msg == WM_HOTKEY && m.WParam.ToInt32() == HOTKEY_QUICK) { QLog("hotkey pressed (" + hotkeyLabel + ")"); Program.Try(() => QuickLaunch.Toggle(games, g => Play(g))); }
   }
 
   protected override void OnFormClosing(FormClosingEventArgs e) {
