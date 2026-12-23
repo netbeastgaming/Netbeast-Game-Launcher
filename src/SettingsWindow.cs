@@ -460,6 +460,7 @@ class SettingsWindow : Form {
     updates.Controls.Add(updateNote); updates.Controls.Add(updateButton); updates.Controls.Add(autoCheck);
     Page("General", updates);
 
+    Page("General", CloudSection());
     Page("General", CrashSection());
 
     // Reset to default
@@ -470,7 +471,7 @@ class SettingsWindow : Form {
     resetButton.TextAlign = ContentAlignment.MiddleCenter; resetButton.Padding = Padding.Empty; resetButton.BackColor = Color.FromArgb(150, 40, 55); resetButton.Location = new Point(16, 100);
     resetButton.FlatAppearance.MouseOverBackColor = Color.FromArgb(185, 50, 70);
     resetButton.Click += delegate {
-      if (MessageBox.Show(this, "Reset all settings to their defaults?\n\nNetbeast will restart. Your favourites, added games, connected accounts, save backups and play history stay as they are.",
+      if (MessageBox.Show(this, "Reset all settings to their defaults?\n\nNetbeast will restart. Your favourites, added games, connected accounts, save backups and play history stay as they are." + (CloudSave.On ? "\n\nCloud save is turned off on this PC too, so it doesn\u2019t bring the old settings back." : ""),
             "Reset to default", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
       Settings.ResetToDefault();
       Startup.Set(false);                                // "Start with Windows" is off by default
@@ -909,6 +910,66 @@ class SettingsWindow : Form {
     if (Settings.DiscordAnnounceWebhook != "") hook.Text = Settings.DiscordAnnounceWebhook; else Theme.Placeholder(hook, "https://discord.com/api/webhooks/\u2026");
     hook.Leave += delegate { Settings.DiscordAnnounceWebhook = hook.Text.Trim(); Settings.Save(); };
     box.Controls.AddRange(new Control[] { hookLabel, hook });
+    return box;
+  }
+
+  // Cloud save: a folder that OneDrive, Dropbox, Google Drive or similar keeps the same on every PC
+  Control CloudSection() {
+    var box = Section("\u2601  Cloud save", 222);
+    var about = Note("Keeps your settings, collections, ratings, notes and playtime the same on all your PCs, through a folder you already sync (OneDrive, Dropbox, Google Drive\u2026). Sign-ins, game folders, launch options and this PC\u2019s microphone and display settings are never copied.", 16, 42, 450);
+    about.Height = 66; box.Controls.Add(about);
+    var state = new Label { Location = new Point(16, 112), Size = new Size(450, 52), Font = Theme.Font(9.5f), UseMnemonic = false, AutoEllipsis = true }; box.Controls.Add(state);
+    var first = Theme.FlatButton("", 212, 34); first.TextAlign = ContentAlignment.MiddleCenter; first.Padding = Padding.Empty; first.Location = new Point(16, 172);
+    var second = Theme.FlatButton("", 160, 34); second.TextAlign = ContentAlignment.MiddleCenter; second.Padding = Padding.Empty; second.BackColor = Theme.PanelHi; second.Location = new Point(236, 172);
+    box.Controls.Add(first); box.Controls.Add(second);
+    var drives = CloudSave.Drives();
+    Action show = delegate {
+      first.BackColor = Theme.Accent; first.Visible = CloudSave.On || drives.Count > 0; second.Left = first.Visible ? 236 : 16;
+      if (CloudSave.On) {
+        bool bad = CloudSave.Note != "";
+        state.ForeColor = bad ? Color.FromArgb(255, 180, 90) : Color.FromArgb(120, 220, 140);
+        state.Text = (bad ? "\u26A0 " + CloudSave.Note.TrimEnd('.') + "." : "\u2714 On" + (CloudSave.LastSaved > DateTime.MinValue ? ", last saved " + CloudSave.LastSaved.ToString("HH:mm") : "")) + "\n" + CloudSave.Folder;
+        first.Text = "Sync now"; second.Text = "Turn off";
+      } else {
+        state.ForeColor = Theme.Dim; state.Text = "Off. Pick the same folder on each PC.";
+        if (drives.Count > 0) first.Text = "Use my " + drives[0][0]; second.Text = "Choose a folder\u2026";
+      }
+    };
+    Action<string> connect = dir => {
+      try {
+        Settings.Save(); string how = "";
+        if (CloudSave.Existing(dir) > 0) {
+          var a = MessageBox.Show(this, "There\u2019s already a Netbeast cloud save in this folder.\n\nYes: use the settings from the cloud save on this PC.\nNo: keep this PC\u2019s settings, and use them on your other PCs.\n\nEither way, collections, notes and playtime from both are kept. Netbeast restarts to finish.", "Cloud save", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+          if (a == DialogResult.Cancel) return;
+          how = a == DialogResult.Yes ? "cloud" : "pc";
+        }
+        CloudSave.Connect(dir, how);
+        if (how != "") { Settings.Frozen = true; Program.Restart(); return; }
+        show();
+      } catch (Exception x) { MessageBox.Show(this, "Netbeast couldn\u2019t save to that folder: " + x.Message, "Cloud save", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+    };
+    first.Click += delegate {
+      if (!CloudSave.On) { connect(drives[0][1]); return; }
+      first.Enabled = false; state.ForeColor = Theme.Dim; state.Text = "Syncing\u2026"; Settings.Save();
+      System.Threading.ThreadPool.QueueUserWorkItem(delegate {
+        bool news = false; Program.Try(() => { CloudSave.Push(); news = CloudSave.NewsWaiting(); });
+        Program.Try(() => BeginInvoke((Action)(() => {
+          first.Enabled = true; show();
+          if (news && MessageBox.Show(this, "There are newer changes from another PC. Restart Netbeast now to bring them in?", "Cloud save", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes) Program.Restart();
+        })));
+      });
+    };
+    second.Click += delegate {
+      if (CloudSave.On) {
+        if (MessageBox.Show(this, "Turn off cloud save on this PC?\n\nYour settings stay here, and the files in the cloud folder stay for your other PCs.", "Cloud save", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+        CloudSave.Disconnect(); show(); return;
+      }
+      using (var d = new FolderBrowserDialog { Description = "Pick a folder that syncs to all your PCs", ShowNewFolderButton = true }) {
+        if (drives.Count > 0) d.SelectedPath = drives[0][1];
+        if (d.ShowDialog(this) == DialogResult.OK) connect(d.SelectedPath);
+      }
+    };
+    show();
     return box;
   }
 

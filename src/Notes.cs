@@ -1,5 +1,5 @@
 // Netbeast - per-game notes: a little text note you can keep for each game (where you left off, build setups, reminders).
-// Stored locally in the Netbeast data folder, keyed by the game's key. Nothing is uploaded.
+// Stored locally in the Netbeast data folder, keyed by the game's key. Only the optional cloud save (CloudSave.cs) copies them anywhere: to the folder the person picked.
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -52,7 +52,7 @@ class NotesWindow : Form {
     Native.BlackTitleBar(this);
 
     var title = new Label { Text = "Notes for " + g.Name, Location = new Point(18, 14), AutoSize = true, Font = Theme.Font(13, FontStyle.Bold), UseMnemonic = false };
-    var sub = new Label { Text = "Kept on this PC only \u2014 where you left off, build setups, reminders\u2026", Location = new Point(20, 40), AutoSize = true, ForeColor = Theme.Dim, Font = Theme.Font(8.5f) };
+    var sub = new Label { Text = (CloudSave.On ? "Saved with your cloud save" : "Kept on this PC only") + " \u2014 where you left off, build setups, reminders\u2026", Location = new Point(20, 40), AutoSize = true, ForeColor = Theme.Dim, Font = Theme.Font(8.5f) };
     Controls.Add(title); Controls.Add(sub);
 
     box.Multiline = true; box.ScrollBars = ScrollBars.Vertical; box.BorderStyle = BorderStyle.FixedSingle;

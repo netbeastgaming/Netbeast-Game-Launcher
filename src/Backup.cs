@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 static class BackupData {
   // The data files worth backing up. Account/credential files and re-downloadable caches (covers, WebView data) are left out.
-  static readonly string[] Files = { "settings.txt", "notes.txt", "launchopts.txt", "played.txt", "upcoming.txt" };
+  static readonly string[] Files = { "settings.txt", "notes.txt", "launchopts.txt", "played.txt", "playdays.txt", "plugins.txt", "upcoming.txt" };
 
   public static int Export(string zipPath) {
     int n = 0;
@@ -64,7 +64,8 @@ class BackupWindow : Form {
           int n = BackupData.Import(d.FileName);
           if (n == 0) { MessageBox.Show(this, "That file didn't contain any Netbeast data.", "Restore", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
           MessageBox.Show(this, "Restored " + n + " data file" + (n == 1 ? "" : "s") + ". Netbeast will restart now.", "Restore complete", MessageBoxButtons.OK, MessageBoxIcon.Information);
-          Program.Try(Application.Restart);
+          Settings.Frozen = true;                // closing must not write the old settings over the restored ones
+          Program.Try(Program.Restart);
         } catch (Exception x) { MessageBox.Show(this, "Couldn't restore the backup:\n" + x.Message, "Restore", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
       }
     };

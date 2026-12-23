@@ -72,6 +72,7 @@ static class Program {
     AppDomain.CurrentDomain.UnhandledException += (o, e) => CrashReport.Handle(e.ExceptionObject as Exception, "background thread");
 
     bool tray = args.Any(a => a.Equals("/tray", StringComparison.OrdinalIgnoreCase));
+    CloudSave.Start();                    // bring in changes from the person's other PCs before anything reads the files
     Settings.Load();
     // get GOG's real icon cached early (before the intro's "Powered by" row is built), when GOG is in use and Galaxy isn't installed
     if (!Linux) System.Threading.ThreadPool.QueueUserWorkItem(delegate { Try(() => StoreIcons.EnsureGogBrandIcon(GogAccount.SignedIn || Library.HasGogGames())); });
@@ -80,6 +81,7 @@ static class Program {
     bool playedIntro = !tray && !Settings.SkipIntro && !Settings.Minimal && oldPid == 0;
     if (playedIntro) Application.Run(new Intro());
     Application.Run(new MainForm(tray, wake) { JustUpdated = updated, FadeIn = playedIntro });
+    CloudSave.Finish();
     // The window (and its tray icon) is gone; end the process even if a download is still waiting on the network
     Environment.Exit(0);
   }
@@ -203,6 +205,8 @@ static class Settings {
     if (lines.Count == 0) lines.Add("reset=1");        // a file must exist, or Netbeast would import old settings again
     Directory.CreateDirectory(Path.GetDirectoryName(file));
     File.WriteAllLines(file, lines.ToArray());
+    Frozen = true;
+    CloudSave.Disconnect();                            // otherwise the cloud save would bring the old settings straight back
   }
 
   public static void Load() {
@@ -243,6 +247,7 @@ static class Settings {
         else if (k == "collection" && v.Trim() != "") { var parts = v.Split('\t'); if (parts.Length >= 1 && parts[0] != "") { var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase); for (int ci = 1; ci < parts.Length; ci++) if (parts[ci] != "") set.Add(parts[ci]); Collections[parts[0]] = set; } }
         else if (k == "preset" && v.Trim() != "") FilterPresets.Add(v);
         else if (k == "sort") Sort = v;
+        else if (k == "wrappedShown") WrappedShown = v.Trim();
         else if (k == "backupDir") BackupDir = v;
         else if (k == "autoBackup") AutoBackup = v != "0";
         else if (k == "hoverCard") HoverCard = v != "0";
@@ -302,12 +307,15 @@ static class Settings {
     Save();
   }
 
+  public static string WrappedShown = "";      // the day the weekly Gaming Wrapped last opened by itself
+  public static bool Frozen;      // the file was just replaced (restore, reset, joining a cloud save) and Netbeast is about to restart: don't write the old settings over it
   public static void Save() {
+    if (Frozen) return;
     try {
       var lines = new List<string> { "city=" + City, "autoClose=" + (AutoClose ? "1" : "0"), "skipIntro=" + (SkipIntro ? "1" : "0"), "checkUpdates=" + (CheckUpdates ? "1" : "0"), "showNews=" + (ShowNews ? "1" : "0"), "driveRescan=" + (DriveRescan ? "1" : "0"), "controller=" + (Controller ? "1" : "0"), "epicDirect=" + (EpicDirect ? "1" : "0"), "steamDirect=" + (SteamDirect ? "1" : "0"), "listView=" + (ListView ? "1" : "0"), "cpuTemp=" + (CpuTemp ? "1" : "0"), "fullScreen=" + (FullScreen ? "1" : "0"), "theme=" + Theme, "accent=" + Accent, "priority=" + Priority, "monitor=" + Monitor, "lastBounds=" + LastBounds, "hidden=" + string.Join(",", Hidden.ToArray()), "favorites=" + string.Join("|", Favorites.ToArray()), "wishlist=" + string.Join("|", Wishlist.ToArray()), "hiddenGames=" + string.Join("|", HiddenGames.ToArray()), "subscriptions=" + string.Join("|", Subscriptions.ToArray()), "discordRpc=" + (DiscordRpc ? "1" : "0"), "discordAppId=" + DiscordAppId, "discordAnnounce=" + (DiscordAnnounce ? "1" : "0"), "discordAnnounceWebhook=" + DiscordAnnounceWebhook, "completion=" + string.Join("|", Completion.Select(kv => kv.Key + ">" + kv.Value).ToArray()), "ratings=" + string.Join("|", Ratings.Select(kv => kv.Key + ">" + kv.Value).ToArray()), "sort=" + Sort, "backupDir=" + BackupDir, "autoBackup=" + (AutoBackup ? "1" : "0"), "hoverCard=" + (HoverCard ? "1" : "0"), "transparent=" + (Transparent ? "1" : "0"), "opacity=" + OpacityLevel, "hidusbf=" + HidusbfSetup, "streamerMode=" + (StreamerMode ? "1" : "0"), "helperAtStartup=" + (HelperAtStartup ? "1" : "0"), "perfGroup=" + (PerfGroupJoined ? "1" : "0"), "overlay=" + (Overlay ? "1" : "0"), "overlayCorner=" + OverlayCorner, "minimizeLaunchers=" + (MinimizeLaunchers ? "1" : "0"), "streamTwitch=" + (StreamTwitch ? "1" : "0"), "streamOnlyLive=" + (StreamOnlyLive ? "1" : "0"),
       "streamPlaying=" + StreamPlayingTitle, "streamIdle=" + StreamIdleTitle, "streamKick=" + (StreamKick ? "1" : "0"), "streamYouTube=" + (StreamYouTube ? "1" : "0"), "streamRumble=" + (StreamRumble ? "1" : "0"), "streamTikTok=" + (StreamTikTok ? "1" : "0"), "tiktokCategories=" + TikTokCategories, "playerSpotify=" + PlayerSpotify, "playerOpen=" + (PlayerOpen ? "1" : "0"), "miniPlayer=" + (MiniPlayer ? "1" : "0"), "menuSounds=" + (MenuSounds ? "1" : "0"), "sendCrashReports=" + (SendCrashReports ? "1" : "0"), "crashWebhook=" + CrashWebhook, "minimalMode=" + (Minimal ? "1" : "0"), "friendsOpen=" + (FriendsOpen ? "1" : "0"), "defenderAsked=" + (DefenderAsked ? "1" : "0"), "useAntiMicro=" + (UseAntiMicro ? "1" : "0"), "holidayThemes=" + (HolidayThemes ? "1" : "0"), "voiceCommands=" + (VoiceCommands ? "1" : "0"), "voiceWake=" + (VoiceWake ? "1" : "0"),
       "streamChangeTitle=" + (StreamChangeTitle ? "1" : "0"), "streamIdleCategory=" + StreamIdleCategory, "profiles=" + string.Join("\t", Profiles.Select(kv => kv.Key + "|" + kv.Value).ToArray()),
-      "voiceDevice=" + VoiceDevice, "voiceStrictness=" + VoiceStrictness, "voiceGames=" + (VoiceGames ? "1" : "0"), "voiceConfirmOpen=" + (VoiceConfirmOpen ? "1" : "0"), "displayProfilesOn=" + (DisplayProfilesOn ? "1" : "0"), "displayProfiles=" + string.Join("\t", DisplayProfiles.Select(kv => kv.Key + "|" + kv.Value).ToArray()) };
+      "wrappedShown=" + WrappedShown, "voiceDevice=" + VoiceDevice, "voiceStrictness=" + VoiceStrictness, "voiceGames=" + (VoiceGames ? "1" : "0"), "voiceConfirmOpen=" + (VoiceConfirmOpen ? "1" : "0"), "displayProfilesOn=" + (DisplayProfilesOn ? "1" : "0"), "displayProfiles=" + string.Join("\t", DisplayProfiles.Select(kv => kv.Key + "|" + kv.Value).ToArray()) };
       lines.AddRange(Added.Distinct(StringComparer.OrdinalIgnoreCase).Select(a => "added=" + a));
       lines.AddRange(WishlistExtra.Distinct(StringComparer.OrdinalIgnoreCase).Select(w => "wishlistExtra=" + w));
       lines.AddRange(Collections.Select(kv => "collection=" + kv.Key + "\t" + string.Join("\t", kv.Value.ToArray())));
@@ -540,6 +548,7 @@ static class Native {
 
   public static void BlackTitleBar(Form f) {
     ApplyOpacity(f);
+    SlimScroll.Hook(f);
     if (Program.Linux) return;                 // the desktop draws title bars on Linux
     f.HandleCreated += delegate {
       Program.Try(() => {

@@ -93,7 +93,7 @@ class MainForm : Form {
     // streamer mode: are the connected platforms still signed in?
     StreamHealth.Changed += () => Program.Try(() => BeginInvoke((Action)StreamChecked));
     var checkTimer = new System.Windows.Forms.Timer { Interval = 15000 };
-    checkTimer.Tick += delegate { if (sampleMode) return; StreamHealth.RunIfDue(); if (askReconnect) AskReconnect(); };
+    checkTimer.Tick += delegate { if (sampleMode) return; StreamHealth.RunIfDue(); if (askReconnect) AskReconnect(); CloudSave.PushSoon(); WeeklyWrapped(); };
     checkTimer.Start();
     // the status line is shown in the bottom bar (left of the Close-launchers icon); this label is just its off-screen text holder
     status.TextChanged += delegate { statusStamp = DateTime.UtcNow; monitor.SetStatus(status.Text); };
@@ -591,7 +591,14 @@ class MainForm : Form {
     AskReconnect();
   }
   // never on top of a game, and only when Netbeast's window is there to be seen
-  bool CanAsk() { return PlayTracker.Current == null && Visible && WindowState != FormWindowState.Minimized && Enabled; }
+  bool CanAsk() { return PlayTracker.Current == null && Visible && WindowState != FormWindowState.Minimized && CanFocus; }      // CanFocus: false while a dialog of ours is open
+  // Once a week, always on the same day: Gaming Wrapped opens by itself. Never over a game or another window; the timer asks again later that day.
+  void WeeklyWrapped() {
+    if (!WrappedWindow.Due(DateTime.Today) || scanning || !CanAsk() || (reconnectPrompt != null && !reconnectPrompt.IsDisposed && reconnectPrompt.Visible)) return;
+    if (!games.Any(g => g.MinutesPlayed > 0)) return;                    // nothing to wrap up yet
+    WrappedWindow.OpenWeekly(this, games);
+  }
+
   void AskReconnect() {
     var lost = StreamHealth.NeedReconnecting();
     if (lost.Count == 0 || !Settings.StreamerMode) { askReconnect = false; return; }
