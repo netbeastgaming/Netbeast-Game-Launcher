@@ -1,7 +1,9 @@
 // Netbeast - optional helper for real CPU temperature and game FPS.
-// It runs with administrator rights from Program Files (where only administrators can change it),
-// started by a Windows scheduled task at sign-in. Netbeast itself stays a normal program and only
-// reads the small files the helper writes to ProgramData.
+// Set-up is a one-time thing: Windows asks permission ONCE, and Netbeast creates a scheduled task that
+// runs this helper with administrator rights automatically at every sign-in (Task Scheduler launches a
+// "highest privileges" task with no prompt - that is how we avoid a permission box on every launch).
+// The helper runs for the whole Windows session, writing the small files Netbeast reads from ProgramData.
+// Netbeast itself stays a normal program; on launch it just makes sure the task is running (no prompt).
 //   CPU temperature: read through the PawnIO driver (namazso, GPL-2.0) and its signed modules (LGPL-2.1).
 //   FPS: counted from the Present events Windows' graphics system already reports (Event Tracing for
 //        Windows); nothing is added to or injected into games.
@@ -23,7 +25,8 @@ using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
 static class Sensor {
-  public const string TaskName = "Netbeast Sensor Helper";
+  public const string TaskName = "Netbeast Sensor Daemon";   // the current, in-place logon task
+  const string OldTaskName = "Netbeast Sensor Helper";       // an earlier design kept a copy in Program Files; we clean it up
   const string MutexName = @"Global\NetbeastSensorHelper";
 
   static string Dir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Netbeast"); } }
@@ -116,14 +119,31 @@ static class Sensor {
 
   static string VersionFile { get { return Path.Combine(Dir, "helper-version.txt"); } }
 
-  // Netbeast is closing: the helper has nothing to do without it
+  // Netbeast is closing. When the logon task runs the helper for the whole Windows session, we leave it
+  // running (the next launch then reads the temperature instantly, and FPS stops on its own when no game
+  // is open). Only the older per-session helper, tied to this Netbeast, is asked to stop.
   public static void RequestStop() {
-    if (Program.Linux) return;
+    if (Program.Linux || TaskExists()) return;
     Program.Try(() => { if (Directory.Exists(Dir) && Running) File.WriteAllText(StopFile, "stop"); });
   }
 
   public static bool TaskExists() { return !Program.Linux && Program.Run("schtasks.exe", "/Query /TN \"" + TaskName + "\"") != null; }
+  static bool OldTaskExists() { return !Program.Linux && Program.Run("schtasks.exe", "/Query /TN \"" + OldTaskName + "\"") != null; }
   public static void StartTask() { if (!Program.Linux) Program.Run("schtasks.exe", "/Run /TN \"" + TaskName + "\""); }
+
+  // Has the one-time setup been done (so the helper starts itself with no prompt)?
+  public static bool IsSetUp { get { return !Program.Linux && TaskExists(); } }
+
+  // On a normal launch: make sure the helper is running for this Windows session, with NO permission prompt.
+  // Returns true if it's running (or was started); false if setup hasn't been done yet.
+  public static bool EnsureSilent() {
+    if (Program.Linux) return false;
+    if (Running) return true;
+    if (!TaskExists()) return false;
+    StartTask();                              // running our own task needs no elevation; the task itself runs elevated
+    for (int i = 0; i < 20 && !Running; i++) Thread.Sleep(250);
+    return Running;
+  }
 
   public static bool PawnInstalled() {
     foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
@@ -152,6 +172,7 @@ static class Sensor {
   public static int Remove() {
     if (!IsAdmin()) return 2;
     StopHelper();
+    Program.Run("schtasks.exe", "/Delete /TN \"" + TaskName + "\" /F");   // the sign-in task, so it won't come back
     CleanOldSetup();
     Program.Try(() => File.Delete(TempFile));
     Program.Try(() => File.Delete(FpsFile));
@@ -165,11 +186,34 @@ static class Sensor {
   // Earlier versions kept a copy in Program Files started by a scheduled task. Netbeast doesn't use that any more.
   public static bool OldSetupExists { get { try { return !Program.Linux && File.Exists(HelperExe); } catch { return false; } } }
   static void CleanOldSetup() {
-    if (!OldSetupExists && !TaskExists()) return;
-    Program.Run("schtasks.exe", "/Delete /TN \"" + TaskName + "\" /F");
+    if (!OldSetupExists && !OldTaskExists()) return;
+    Program.Run("schtasks.exe", "/Delete /TN \"" + OldTaskName + "\" /F");
     for (int i = 0; i < 10 && File.Exists(HelperExe); i++) { Program.Try(() => File.Delete(HelperExe)); if (File.Exists(HelperExe)) Thread.Sleep(500); }
     Program.Try(() => Directory.Delete(HelperDir));
     Program.Try(() => File.Delete(VersionFile));
+  }
+
+  // ---------- one-time setup (run once with administrator rights: Windows asks permission a single time) ----------
+  // Creates the scheduled task that runs the helper, with administrator rights, automatically at every sign-in.
+  static bool CreateTask() {
+    if (!IsAdmin()) return false;
+    Program.Run("schtasks.exe", "/Delete /TN \"" + TaskName + "\" /F");          // replace any earlier one
+    // /TR value is: "<full path to Netbeast.exe>" /sensor /logon   (inner quotes escaped for the command line)
+    string tr = "\\\"" + Updater.ExePath + "\\\" /sensor /logon";
+    string args = "/Create /TN \"" + TaskName + "\" /SC ONLOGON /RL HIGHEST /TR \"" + tr + "\" /F";
+    Program.Run("schtasks.exe", args);
+    return TaskExists();
+  }
+
+  // The whole one-time setup. Returns 0 on success, non-zero otherwise.
+  public static int Setup() {
+    if (!IsAdmin()) return 2;
+    Program.Try(CleanOldSetup);
+    Program.Try(InstallPawn);                          // the CPU-temperature driver (for FPS alone this is a no-op if it's not supported)
+    Program.Try(() => JoinPerfGroup(WindowsIdentity.GetCurrent().Name));   // lets Netbeast read FPS on its own too, with no helper
+    if (!CreateTask()) return 3;
+    StartTask();                                        // start it for this session right away
+    return 0;
   }
 
   // Installs the PawnIO driver from the copy inside Netbeast, if it isn't there yet (run with administrator rights)
@@ -231,14 +275,19 @@ static class Sensor {
   }
 
   // ---------- the helper itself (run with administrator rights by the scheduled task) ----------
-  // Runs for one Netbeast session: it ends when that Netbeast closes (args: /sensor <Netbeast's process id> [/install])
+  // Two ways in:
+  //   /sensor /logon            - started by the logon task; runs for the whole Windows session (the current design)
+  //   /sensor <process id>      - older per-session mode; runs until that Netbeast closes
   public static void RunHelper(string[] args) {
     if (!IsAdmin()) return;
+    bool logon = args.Contains("/logon");
     int parentId = 0;
     for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "/sensor") int.TryParse(args[i + 1], out parentId);
     Process parent = null;
-    try { if (parentId > 0) parent = Process.GetProcessById(parentId); } catch { return; }   // Netbeast already gone
-    if (parent == null) return;
+    if (!logon) {
+      try { if (parentId > 0) parent = Process.GetProcessById(parentId); } catch { return; }   // Netbeast already gone
+      if (parent == null) return;
+    }
     bool first;
     using (var mutex = new Mutex(true, MutexName, out first)) {
       if (!first) return;
@@ -250,7 +299,7 @@ static class Sensor {
       var cpu = new CpuReader();
       int failures = 0;
       for (int tick = 0; !File.Exists(StopFile); tick++) {
-        if (tick % 10 == 0) { bool gone = true; Program.Try(() => { parent.Refresh(); gone = parent.HasExited; }); if (gone) break; }
+        if (!logon && tick % 10 == 0) { bool gone = true; Program.Try(() => { parent.Refresh(); gone = parent.HasExited; }); if (gone) break; }
         if (tick % 10 == 0) {                         // CPU temperature once a second
           int t = -1;
           if (failures < 5 || failures % 30 == 0) {   // stop hammering a missing driver; try again every ~30 s
