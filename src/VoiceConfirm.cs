@@ -5,7 +5,7 @@ using System.Drawing;
 using System.Windows.Forms;
 
 class VoiceConfirm : Form {
-  const int Seconds = 12;
+  const int Seconds = 7;
   static VoiceConfirm current;
   readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 100 };
   readonly DateTime started = DateTime.UtcNow;

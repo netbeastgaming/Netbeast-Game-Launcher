@@ -178,7 +178,7 @@ static class Settings {
   public static bool VoiceCommands, VoiceWake = true;     // open and close games by voice; only after "Netbeast"   // a Spotify song, playlist or album for the intro; "" = a music file or none
   public static string VoiceDevice = "";                  // preferred microphone (product name) for voice control; "" = system default
   public static int VoiceStrictness = 1;                  // how sure voice must be: 0 relaxed, 1 balanced, 2 strict (fewer stray commands)
-  public static bool VoiceConfirmOpen = true;             // show a 12-second countdown with Cancel before a game heard by voice is opened
+  public static bool VoiceConfirmOpen = true;             // show a 7-second countdown with Cancel before a game heard by voice is opened
   public static bool VoiceGames = true;                   // allow opening/closing games by voice (off = music control only, no stray launches)
   public static bool DisplayProfilesOn;                    // switch the monitor's resolution/refresh for a game, then restore when you stop
   public static Dictionary<string, string> DisplayProfiles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // game key -> "WxH@Hz"
