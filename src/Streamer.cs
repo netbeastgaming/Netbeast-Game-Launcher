@@ -749,28 +749,34 @@ static class YouTubeStream {
     return "22";
   }
 
+  // What to send YouTube to change a video's title (null = keep) and category; null when nothing needs changing.
+  // YouTube clears whatever is left out, so the stream's description, tags and languages are sent back just as they were.
+  internal static string VideoChange(string id, object video, string title, string categoryId) {
+    Func<string, string> had = k => Json.At(video, "snippet." + k) as string;
+    var nowTitle = had("title") ?? "";
+    if (title != null && title.Length > 100) title = title.Substring(0, char.IsHighSurrogate(title[99]) ? 99 : 100);      // YouTube's limit
+    if (had("categoryId") == categoryId && (title == null || title == nowTitle)) return null;
+    var sb = new StringBuilder("{\"id\":\"" + StreamJson.Escape(id) + "\",\"snippet\":{\"title\":\"" + StreamJson.Escape(title ?? nowTitle) + "\",\"categoryId\":\"" + StreamJson.Escape(categoryId) + "\"");
+    foreach (var k in new[] { "description", "defaultLanguage", "defaultAudioLanguage" }) if (had(k) != null) sb.Append(",\"" + k + "\":\"" + StreamJson.Escape(had(k)) + "\"");
+    var tags = Json.At(video, "snippet.tags") as List<object>;
+    if (tags != null) sb.Append(",\"tags\":[" + string.Join(",", tags.OfType<string>().Select(t => "\"" + StreamJson.Escape(t) + "\"").ToArray()) + "]");
+    return sb.Append("}}").ToString();
+  }
+
   // Updates the live broadcast (or, when not live yet, the next scheduled one); false when there's none
   public static bool SetBroadcast(string title, string categoryId) {
     foreach (var status in new[] { "active", "upcoming" }) {
       var list = Json.At(Json.Parse(Call("GET", "liveBroadcasts?part=snippet&broadcastType=all&maxResults=5&broadcastStatus=" + status, null)), "items") as List<object>;
       if (list == null || list.Count == 0) continue;
-      var b = list[0];
-      var id = Json.At(b, "id") as string;
-      var start = Json.At(b, "snippet.scheduledStartTime") as string;
+      var id = Json.At(list[0], "id") as string;
       if (string.IsNullOrEmpty(id)) continue;
-      if (string.IsNullOrEmpty(start)) start = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
-      if (title != null)
-        Call("PUT", "liveBroadcasts?part=snippet", "{\"id\":\"" + StreamJson.Escape(id) + "\",\"snippet\":{\"title\":\"" + StreamJson.Escape(title) + "\",\"scheduledStartTime\":\"" + StreamJson.Escape(start) + "\"}}");
-      // the category lives on the broadcast's video; skip the change when it's already right (saves YouTube quota)
+      // Title and category both live on the broadcast's video, so only that is changed. (Changing the broadcast itself means sending its start
+      // time too, and YouTube refuses that once a stream has begun: "scheduledStartTimeModificationNotAllowed".)
       var video = Json.At(Json.Parse(Call("GET", "videos?part=snippet&id=" + Uri.EscapeDataString(id), null)), "items") as List<object>;
-      if (video != null && video.Count > 0) {
-        var nowCat = Json.At(video[0], "snippet.categoryId") as string;
-        var nowTitle = Json.At(video[0], "snippet.title") as string;
-        if (nowCat == categoryId && (title == null || title == nowTitle)) return true;
-      }
-      // YouTube needs the title sent with the category, so the current one is sent back unchanged
-      var keep = title ?? (Json.At(b, "snippet.title") as string ?? "");
-      Call("PUT", "videos?part=snippet", "{\"id\":\"" + StreamJson.Escape(id) + "\",\"snippet\":{\"title\":\"" + StreamJson.Escape(keep) + "\",\"categoryId\":\"" + categoryId + "\"}}");
+      if (video == null || video.Count == 0) throw new Exception("YouTube didn't give the stream's details, so it was left alone");
+      var body = VideoChange(id, video[0], title, categoryId);
+      if (body == null) return true;                          // already right (saves YouTube quota)
+      Call("PUT", "videos?part=snippet", body);
       return true;
     }
     return false;
