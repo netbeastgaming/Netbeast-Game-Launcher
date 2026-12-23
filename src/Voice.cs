@@ -11,7 +11,7 @@ using System.Text;
 using System.Threading;
 
 static class Voice {
-  public static readonly string[] OpenWords = { "open", "launch", "play", "start" };
+  public static readonly string[] OpenWords = { "open", "launch", "start" };   // not "play" - too easily tripped by music/game audio ("play <game>")
   public static readonly string[] CloseWords = { "close", "quit", "exit" };
   public static readonly string[] AnyGame = { "the game", "game", "my game", "this game" };
   public static readonly string[] Wake = { "Netbeast", "Net beast", "Hey Netbeast", "Hey Net beast" };
@@ -232,9 +232,9 @@ static class Voice {
   // Confidence gates. The recognizer always maps audio to the nearest grammar phrase, so a loose gate lets
   // ambient talk fire commands. Real spoken commands land ~85-95%; mishears cluster lower, so keep these high.
   const float MinWoke = 0.80f;        // music command, after the "Netbeast" wake word
-  const float MinWoke2 = 0.82f;       // launch/close a game, after the wake word
+  const float MinWoke2 = 0.90f;       // launch/close a game, after the wake word (disruptive, so demand near-certainty)
   const float MinPlainMedia = 0.86f;  // music command, no wake word
-  const float MinPlain = 0.90f;       // launch/close a game, no wake word
+  const float MinPlain = 0.93f;       // launch/close a game, no wake word
 
   static void Note(string what) { var c = ui; if (c != null) c.Post(delegate { if (OnHeard != null) Program.Try(() => OnHeard(what)); }, null); }
 
@@ -302,6 +302,7 @@ static class Voice {
       bool media = what != null && what.StartsWith("media:");
       float need = media ? (woke ? MinWoke : MinPlainMedia) : (woke ? MinWoke2 : MinPlain);
       string skip = requireWake && !woke ? "\u201CNetbeast\u201D wasn't said first" : sure < need ? "not sure enough" : what == null ? "not understood" : null;
+      if (skip == null && what == "open" && PlayTracker.Current != null) skip = "a game is already running";   // don't voice-launch while playing (game audio trips it)
       Log("heard \u201C" + text + "\u201D, sure " + Math.Round(sure * 100) + "%" + (skip != null ? " \u2014 ignored: " + skip : " \u2014 " + what + (g != null ? " " + g.Name : "")));
       if (skip != null) {
         if (skip == "not sure enough") Note("\uD83C\uDFA4 Heard \u201C" + text + "\u201D but wasn't sure: say it again a little slower");
