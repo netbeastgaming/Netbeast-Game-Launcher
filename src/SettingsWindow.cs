@@ -79,7 +79,7 @@ class SettingsWindow : Form {
 
 
     // Theme
-    var theme = Section("\uD83C\uDFA8  Theme", 160);
+    var theme = Section("\uD83C\uDFA8  Theme", 104);
     theme.Controls.Add(Note("Current theme", 16, 42));
     var holiday = Themes.ActiveHoliday();
     theme.Controls.Add(new Label { Text = holiday != null ? holiday.Emoji + " " + holiday.Name + " theme" : Settings.Theme + (Settings.Accent != "" ? " with a custom accent" : ""), AutoSize = false, AutoEllipsis = true, Size = new Size(264, 24), Location = new Point(16, 62), ForeColor = Color.White, Font = Theme.Font(11, FontStyle.Bold) });
@@ -87,10 +87,7 @@ class SettingsWindow : Form {
     themes.TextAlign = ContentAlignment.MiddleCenter; themes.Padding = Padding.Empty; themes.BackColor = Theme.Accent; themes.Location = new Point(292, 46);
     themes.Click += delegate { if (ThemeWindow.Open(this)) Program.Restart(); };
     theme.Controls.Add(themes);
-    var hol = Check("Dress Netbeast up for holidays", Settings.HolidayThemes, 104);
-    hol.CheckedChanged += delegate { Settings.HolidayThemes = hol.Checked; Settings.Save(); needsRestart = true; };
-    theme.Controls.Add(hol);
-    theme.Controls.Add(Note("Netbeast wears festive colours around New Year, Valentine's Day, St. Patrick's Day, the 4th of July, Halloween and the December holidays, then goes back to your theme.", 38, 128, 430));
+    // (Holiday themes on/off lives in Settings -> Plugins now, with the other feature toggles)
     Page("Appearance", theme);
 
     // Weather
