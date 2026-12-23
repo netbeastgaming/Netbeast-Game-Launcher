@@ -109,26 +109,20 @@ class SettingsWindow : Form {
     Page("Appearance", weather);
 
     // Launchers
-    var launchers = Section("\u23F9  Game launchers", 190);
+    var launchers = Section("\u23F9  Game launchers", 150);
     var minLaunch = Check("Minimize the launcher to the taskbar when a game starts", Settings.MinimizeLaunchers && !Program.Linux, 44);
     minLaunch.Enabled = !Program.Linux;
     minLaunch.CheckedChanged += delegate { Settings.MinimizeLaunchers = minLaunch.Checked; Settings.Save(); };
     launchers.Controls.Add(minLaunch);
     launchers.Controls.Add(Note(Program.Linux ? "Available on Windows only." : "When you start a game that opens its store launcher (Steam, Epic, Ubisoft, EA, Battle.net, Rockstar, GOG), Netbeast tucks the launcher window out of the way \u2014 it keeps running.", 38, 68, 440));
-    var autoClose = Check("Close launchers after playing", Settings.AutoClose && !Program.Linux, 120);
-    autoClose.Enabled = !Program.Linux;
-    autoClose.CheckedChanged += delegate { Settings.AutoClose = autoClose.Checked; Settings.Save(); };
-    launchers.Controls.Add(autoClose);
-    launchers.Controls.Add(Note(Program.Linux ? "" : "About a minute after you quit a game started from Netbeast, its launcher is closed.", 38, 146, 440));
+    launchers.Controls.Add(Note(Program.Linux ? "" : "\u201CClose launchers after playing\u201D is in Settings \u2192 Plugins.", 16, 120, 440));
     Page("Games", launchers);
 
     // Controller
-    var pad = Section("\uD83C\uDFAE  Controller", 128);
-    var usePad = Check("Use a game controller to move around Netbeast", Settings.Controller, 42);
-    usePad.CheckedChanged += delegate { Settings.Controller = usePad.Checked; Settings.Save(); };
-    pad.Controls.Add(usePad);
+    var pad = Section("\uD83C\uDFAE  Controller", 120);
+    pad.Controls.Add(Note("Turn controller navigation on or off in Settings \u2192 Plugins.", 16, 42, 440));
     pad.Controls.Add(Note("D-pad or stick to move, A to play, X for options, LB / RB to switch stores, Y to search, B to go back, Start for Settings. "
-      + "Netbeast only listens when it's the window in front, so it won't react while you're playing.", 38, 68, 440));
+      + "Netbeast only listens when it's the window in front, so it won't react while you're playing.", 16, 66, 450));
     pad.Controls[pad.Controls.Count - 1].Height = 50;
     Page("Controller", pad);
 
@@ -238,11 +232,9 @@ class SettingsWindow : Form {
 
     // IGDB: game details and cover art
     // Hover card: details and achievements when the mouse rests on a game
-    var hoverBox = Section("\uD83C\uDFC6  Achievements", 112);
-    var hoverOn = Check("Show a game's achievements when I hover over it", Settings.HoverCard, 42);
-    hoverOn.CheckedChanged += delegate { Settings.HoverCard = hoverOn.Checked; Settings.Save(); };
-    hoverBox.Controls.Add(hoverOn);
-    hoverBox.Controls.Add(Note("Rest the mouse on a game to see its details. Steam games also show your progress, latest unlocks and what to get next. Click the card for the full list.", 38, 68, 440));
+    var hoverBox = Section("\uD83C\uDFC6  Achievements", 108);
+    hoverBox.Controls.Add(Note("Rest the mouse on a game to see its details. Steam games also show your progress, latest unlocks and what to get next. Click the card for the full list.", 16, 44, 450));
+    hoverBox.Controls.Add(Note("Turn hover info cards on or off in Settings \u2192 Plugins.", 16, 80, 440));
     Page("Games", hoverBox);
 
     Page("Games", IgdbSection());
@@ -388,15 +380,13 @@ class SettingsWindow : Form {
 
     // Voice commands (Windows)
     if (!Program.Linux) {
-      var voice = Section("\uD83C\uDFA4  Voice commands", 186);
-      var voiceOn = Check("Open and close games with my voice", Settings.VoiceCommands, 44);
-      var wake = Check("Only when I say \u201CNetbeast\u201D first", Settings.VoiceWake, 74);
-      var voiceNote = Note("Say \u201CNetbeast, open Fortnite\u201D or \u201CNetbeast, close the game\u201D. You can also control the Spotify player: \u201Cskip song\u201D, \u201Cprevious song\u201D, \u201Cpause music\u201D or \u201Cplay music\u201D. Uses Windows\u2019 own speech recognition, on this PC: nothing you say is recorded or sent anywhere. A closed game gets 10 seconds to save and quit before it\u2019s stopped.", 38, 104, 430);
+      var voice = Section("\uD83C\uDFA4  Voice commands", 180);
+      voice.Controls.Add(Note("Turn voice commands on or off in Settings \u2192 Plugins.", 16, 42, 440));
+      var wake = Check("Only when I say \u201CNetbeast\u201D first", Settings.VoiceWake, 70);
+      var voiceNote = Note("Say \u201CNetbeast, open Fortnite\u201D or \u201CNetbeast, close the game\u201D. You can also control the Spotify player: \u201Cskip song\u201D, \u201Cprevious song\u201D, \u201Cpause music\u201D or \u201Cplay music\u201D. Uses Windows\u2019 own speech recognition, on this PC: nothing you say is recorded or sent anywhere. A closed game gets 10 seconds to save and quit before it\u2019s stopped.", 38, 100, 430);
       voiceNote.Height = 70;
-      wake.Enabled = Settings.VoiceCommands;
-      voiceOn.CheckedChanged += delegate { Settings.VoiceCommands = voiceOn.Checked; wake.Enabled = voiceOn.Checked; Settings.Save(); };
       wake.CheckedChanged += delegate { Settings.VoiceWake = wake.Checked; Settings.Save(); };
-      voice.Controls.Add(voiceOn); voice.Controls.Add(wake); voice.Controls.Add(voiceNote);
+      voice.Controls.Add(wake); voice.Controls.Add(voiceNote);
       Page("General", voice);
     }
 
@@ -639,9 +629,8 @@ class SettingsWindow : Form {
 
   Control StreamerSection() {
     var box = Section("\uD83D\uDCFA  Streamer mode", 600);
-    var on = Check("Turn on streamer mode", Settings.StreamerMode, 42);
-    on.CheckedChanged += delegate { Settings.StreamerMode = on.Checked; Settings.Save(); if (on.Checked) StreamerMode.EnsureIdle(); };
-    box.Controls.Add(on);
+    var pointer = Note("Turn streamer mode on or off in Settings \u2192 Plugins.", 16, 42, 440);
+    box.Controls.Add(pointer);
     var intro = Note("When you start a game from Netbeast, your stream's category switches to that game automatically. When the game closes, it switches to the category you pick below.", 38, 66, 430);
     intro.Height = 54;
     box.Controls.Add(intro);
@@ -657,7 +646,7 @@ class SettingsWindow : Form {
       b.TextAlign = ContentAlignment.MiddleCenter; b.Padding = Padding.Empty; b.Location = new Point(346, y);
       Action show = () => { bool c = connected(); st.Text = c ? "\u2714 " + who() : "Not connected"; b.Text = c ? "Disconnect" : "Connect\u2026"; b.BackColor = c ? Theme.PanelHi : Theme.Accent; };
       show();
-      b.Click += delegate { if (connected()) disconnect(); else { connect(); if (connected()) { cb.Checked = true; on.Checked = true; StreamerMode.EnsureIdle(); } } show(); };
+      b.Click += delegate { if (connected()) disconnect(); else { connect(); if (connected()) { cb.Checked = true; StreamerMode.EnsureIdle(); } } show(); };
       box.Controls.Add(cb); box.Controls.Add(st); box.Controls.Add(b);
       y += 38; return y;
     };
@@ -753,18 +742,17 @@ class SettingsWindow : Form {
     box.Controls.Add(now);
     box.Controls.Add(Note("Sign-ins are kept encrypted for your Windows account.", 206, y + 40, 260));
     box.Height = y + 84;
-    // everything below "Turn on streamer mode" is greyed out while it's off
-    var title = box.Controls[0];
+    // the platform setup below is greyed out while streamer mode is off (toggle it in Settings -> Plugins)
     Action follow = () => {
+      bool sm = Settings.StreamerMode;
       foreach (Control c in box.Controls) {
-        if (c == on || c == title) continue;
-        c.Enabled = on.Checked;
+        if (c == pointer || c == intro) continue;
+        c.Enabled = sm;
         var b = c as Button;                           // coloured buttons fade too
-        if (b != null && !on.Checked && !(b.Tag is Color)) { b.Tag = b.BackColor; b.BackColor = Theme.PanelHi; }
-        else if (b != null && on.Checked && b.Tag is Color) { b.BackColor = (Color)b.Tag; b.Tag = null; }
+        if (b != null && !sm && !(b.Tag is Color)) { b.Tag = b.BackColor; b.BackColor = Theme.PanelHi; }
+        else if (b != null && sm && b.Tag is Color) { b.BackColor = (Color)b.Tag; b.Tag = null; }
       }
     };
-    on.CheckedChanged += delegate { follow(); };
     follow();
     return box;
   }
@@ -881,9 +869,7 @@ class SettingsWindow : Form {
 
   Control DiscordSection() {
     var box = Section("\uD83C\uDFAE  Discord", 348);
-    var on = Check("Rich Presence \u2014 show the game I'm playing on my Discord profile", Settings.DiscordRpc, 42);
-    on.CheckedChanged += delegate { Settings.DiscordRpc = on.Checked; Settings.Save(); if (!on.Checked) Program.Try(Discord.Clear); };
-    box.Controls.Add(on);
+    box.Controls.Add(Note("Turn Discord Rich Presence on or off in Settings \u2192 Plugins. Set its Application ID below.", 16, 42, 452));
     var reqNote = Note("Rich Presence (the \u201CPlaying <game>\u201D line on your profile) requires the official Discord DESKTOP app to be installed and running on this PC \u2014 the browser version won't work. It also needs a Discord Application ID (free, below).", 38, 68, 452);
     reqNote.ForeColor = Theme.Gold; box.Controls.Add(reqNote);
     var idLabel = new Label { Text = "Discord Application (client) ID:", AutoSize = true, Location = new Point(38, 120), ForeColor = Theme.Dim, Font = Theme.Font(8.5f) };
