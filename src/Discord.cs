@@ -4,6 +4,7 @@
 using System;
 using System.Diagnostics;
 using System.IO.Pipes;
+using System.Net;
 using System.Text;
 using System.Threading;
 
@@ -22,10 +23,27 @@ static class Discord {
       lock (gate) {
         if (!EnsureConnected()) return;
         long start = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
-        string activity = "{\"details\":" + J("Playing " + Clip(g.Name, 110)) + ",\"state\":\"via Netbeast\",\"timestamps\":{\"start\":" + start + "},\"assets\":{\"large_text\":" + J(Program.AppName) + "}}";
+        // keep the activity minimal: details + state + elapsed time. (No assets block: a large_text without a large_image makes Discord drop the whole activity.)
+        string activity = "{\"details\":" + J("Playing " + Clip(g.Name, 110)) + ",\"state\":\"via Netbeast\",\"timestamps\":{\"start\":" + start + "}}";
         Frame(1, "{\"cmd\":\"SET_ACTIVITY\",\"args\":{\"pid\":" + Process.GetCurrentProcess().Id + ",\"activity\":" + activity + "},\"nonce\":\"" + Guid.NewGuid() + "\"}");
       }
     });
+  }
+
+  // Post a "Now playing" / "Finished playing" message to a Discord channel via a webhook. Works WITHOUT the Discord app installed.
+  public static void Announce(Game g, bool starting) {
+    if (!Settings.DiscordAnnounce || string.IsNullOrEmpty(Settings.DiscordAnnounceWebhook) || g == null) return;
+    var hook = Settings.DiscordAnnounceWebhook.Trim();
+    var msg = (starting ? "\uD83C\uDFAE Now playing: **" : "\u23F9\uFE0F Finished playing: **") + g.Name + "**";
+    new Thread(() => Program.Try(() => {
+      ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
+      var json = "{\"content\":" + J(msg) + "}";
+      var req = (HttpWebRequest)WebRequest.Create(hook);
+      req.Method = "POST"; req.ContentType = "application/json"; req.Timeout = 8000; req.UserAgent = "Netbeast/" + Program.Version;
+      var bytes = Encoding.UTF8.GetBytes(json); req.ContentLength = bytes.Length;
+      using (var s = req.GetRequestStream()) s.Write(bytes, 0, bytes.Length);
+      using (var resp = (HttpWebResponse)req.GetResponse()) { }
+    })) { IsBackground = true }.Start();
   }
 
   // Call when the game ends (or on exit): remove the presence.
@@ -49,6 +67,7 @@ static class Discord {
         pipe = p;
         Frame(0, "{\"v\":1,\"client_id\":\"" + AppId + "\"}");   // handshake
         StartReader();
+        Thread.Sleep(120);   // let Discord process the handshake (READY) before the first SET_ACTIVITY, or it can be dropped
         return true;
       } catch { try { } catch { } }
     }
