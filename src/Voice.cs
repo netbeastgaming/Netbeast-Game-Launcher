@@ -30,7 +30,28 @@ static class Voice {
   public static Action<string> OnHeard;              // a short note for the status bar
 
   static object engine;
+  static Mic.CaptureStream micStream;
   static Dictionary<string, Game> names = new Dictionary<string, Game>(StringComparer.OrdinalIgnoreCase);
+
+  // Route the recognizer to the chosen microphone, if one is set and present; otherwise the system default.
+  static void SetInput(Type tEngine, object e) {
+    int dev = Mic.IndexOf(Settings.VoiceDevice);
+    if (dev >= 0) {
+      try {
+        var stream = new Mic.CaptureStream(dev);
+        var asmSpeech = tEngine.Assembly;
+        var tFmt = asmSpeech.GetType("System.Speech.AudioFormat.SpeechAudioFormatInfo", true);
+        var tBits = asmSpeech.GetType("System.Speech.AudioFormat.AudioBitsPerSample", true);
+        var tChan = asmSpeech.GetType("System.Speech.AudioFormat.AudioChannel", true);
+        var fmt = Activator.CreateInstance(tFmt, new object[] { 16000, Enum.Parse(tBits, "Sixteen"), Enum.Parse(tChan, "Mono") });
+        tEngine.GetMethod("SetInputToAudioStream", new[] { typeof(System.IO.Stream), tFmt }).Invoke(e, new object[] { stream, fmt });
+        micStream = stream;
+        Log("voice input: \"" + Settings.VoiceDevice + "\" (device " + dev + ")");
+        return;
+      } catch (Exception ex) { Log("chosen mic failed, using default: " + ex.Message); if (micStream != null) { Program.Try(micStream.Dispose); micStream = null; } }
+    }
+    tEngine.GetMethod("SetInputToDefaultAudioDevice", Type.EmptyTypes).Invoke(e, null);
+  }
   static SynchronizationContext ui;
   static Assembly speech;
   static Type T(string name) {
@@ -148,7 +169,7 @@ static class Voice {
       Log("speech recognizers in Windows: " + installed.Count);
       if (pick == null) { Log("none installed"); Problem = "Windows has no speech recognition installed. Add it in Windows Settings \u2192 Time & language \u2192 Speech."; return false; }
       var e = Activator.CreateInstance(tEngine, pick);
-      tEngine.GetMethod("SetInputToDefaultAudioDevice", Type.EmptyTypes).Invoke(e, null);
+      SetInput(tEngine, e);
 
       var tChoices = T("Choices"); var tBuilder = T("GrammarBuilder"); var tGrammar = T("Grammar");
       Func<string[], object> choices = words => Activator.CreateInstance(tChoices, new object[] { words });
@@ -256,6 +277,7 @@ static class Voice {
     if (e == null) return;
     Program.Try(() => e.GetType().GetMethod("RecognizeAsyncCancel").Invoke(e, null));
     Program.Try(() => ((IDisposable)e).Dispose());
+    if (micStream != null) { Program.Try(micStream.Dispose); micStream = null; }
   }
 
   // Windows heard one of the phrases (on a background thread)

@@ -23,6 +23,7 @@ static class PlayTracker {
     Current = g; Started = DateTime.Now; Detected = false;
     PlayHistory.Started(g);
     AntiMicro.GameStarted(g);                              // its keyboard/mouse mapping, if it has one
+    Display.GameStarted(g);                                // switch to the game's display profile (resolution/refresh), if it has one
     Plugins.GameStarted(g);                                // user-defined game tools (overlays, mappers, recorders\u2026)
     StreamerMode.GameStarted(g);                           // stream title and category, when streamer mode is on
     Discord.Playing(g);                                    // show "Playing <game>" on your Discord profile, if enabled
@@ -31,7 +32,7 @@ static class PlayTracker {
     new Thread(() => Watch(g, mine)) { IsBackground = true }.Start();
   }
 
-  public static void End() { Interlocked.Increment(ref session); var was = Current; Current = null; Detected = false; AntiMicro.GameEnded(was); Plugins.GameEnded(was); if (was != null) { StreamerMode.GameEnded(); Discord.Clear(); } Raise(); }
+  public static void End() { Interlocked.Increment(ref session); var was = Current; Current = null; Detected = false; AntiMicro.GameEnded(was); Display.GameEnded(was); Plugins.GameEnded(was); if (was != null) { StreamerMode.GameEnded(); Discord.Clear(); } Raise(); }
 
   static void Raise() { var c = Changed; if (c != null) Program.Try(() => c()); }
 

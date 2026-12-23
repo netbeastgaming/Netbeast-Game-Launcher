@@ -380,13 +380,28 @@ class SettingsWindow : Form {
 
     // Voice commands (Windows)
     if (!Program.Linux) {
-      var voice = Section("\uD83C\uDFA4  Voice commands", 180);
+      var voice = Section("\uD83C\uDFA4  Voice commands", 258);
       voice.Controls.Add(Note("Turn voice commands on or off in Settings \u2192 Plugins.", 16, 42));
       var wake = Check("Only when I say \u201CNetbeast\u201D first", Settings.VoiceWake, 70);
       var voiceNote = Note("Say \u201CNetbeast, open Fortnite\u201D or \u201CNetbeast, close the game\u201D. You can also control the Spotify player: \u201Cskip song\u201D, \u201Cprevious song\u201D, \u201Cpause music\u201D or \u201Cplay music\u201D. Uses Windows\u2019 own speech recognition, on this PC: nothing you say is recorded or sent anywhere. A closed game gets 10 seconds to save and quit before it\u2019s stopped.", 38, 100, 430);
       voiceNote.Height = 70;
       wake.CheckedChanged += delegate { Settings.VoiceWake = wake.Checked; Settings.Save(); };
       voice.Controls.Add(wake); voice.Controls.Add(voiceNote);
+
+      // Microphone picker
+      voice.Controls.Add(new Label { Text = "Microphone", Location = new Point(16, 186), AutoSize = true, ForeColor = Color.White, Font = Theme.Font(9, FontStyle.Bold) });
+      var mic = new ComboBox { Location = new Point(18, 208), Width = 440, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Theme.Panel, ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Font = Theme.Font(10) };
+      var micDevices = Mic.Devices();
+      mic.Items.Add("System default microphone");
+      foreach (var d in micDevices) mic.Items.Add(d);
+      int micSel = micDevices.FindIndex(d => string.Equals(d, Settings.VoiceDevice, StringComparison.OrdinalIgnoreCase));
+      mic.SelectedIndex = micSel >= 0 ? micSel + 1 : 0;
+      mic.SelectedIndexChanged += delegate {
+        Settings.VoiceDevice = (mic.SelectedIndex >= 1 && mic.SelectedIndex - 1 < micDevices.Count) ? micDevices[mic.SelectedIndex - 1] : "";
+        Settings.Save();   // voice restarts on the new device when this window closes
+      };
+      voice.Controls.Add(mic);
+      voice.Controls.Add(Note(Program.Linux ? "" : (micDevices.Count == 0 ? "No microphones detected." : "Takes effect when you close Settings."), 18, 236, 430));
       Page("General", voice);
     }
 
@@ -1009,16 +1024,17 @@ class SettingsWindow : Form {
       new[] { "backup", "Automatic save backups", "Back up your game saves on a schedule." },
       new[] { "voice", "Voice commands", "Open and close games by voice after \u201CNetbeast\u201D." },
       new[] { "overlay", "In-game overlay", "Show CPU temp and FPS over games (borderless/windowed)." },
+      new[] { "displayprofiles", "Display profiles", "Switch resolution/refresh per game, then restore on exit." },
     };
     var box = Section("\uD83E\uDDE9  Modules", 60 + mods.Length * 54 + 30);
     Func<string, bool> get = k =>
       k == "discord" ? Settings.DiscordRpc : k == "news" ? Settings.ShowNews : k == "controller" ? Settings.Controller :
       k == "autoclose" ? Settings.AutoClose : k == "holiday" ? Settings.HolidayThemes : k == "streamer" ? Settings.StreamerMode :
-      k == "hover" ? Settings.HoverCard : k == "backup" ? Settings.AutoBackup : k == "voice" ? Settings.VoiceCommands : Settings.Overlay;
+      k == "hover" ? Settings.HoverCard : k == "backup" ? Settings.AutoBackup : k == "voice" ? Settings.VoiceCommands : k == "overlay" ? Settings.Overlay : Settings.DisplayProfilesOn;
     Action<string, bool> set = (k, v) => {
       if (k == "discord") Settings.DiscordRpc = v; else if (k == "news") Settings.ShowNews = v; else if (k == "controller") Settings.Controller = v;
       else if (k == "autoclose") Settings.AutoClose = v; else if (k == "holiday") Settings.HolidayThemes = v; else if (k == "streamer") Settings.StreamerMode = v;
-      else if (k == "hover") Settings.HoverCard = v; else if (k == "backup") Settings.AutoBackup = v; else if (k == "voice") Settings.VoiceCommands = v; else Settings.Overlay = v;
+      else if (k == "hover") Settings.HoverCard = v; else if (k == "backup") Settings.AutoBackup = v; else if (k == "voice") Settings.VoiceCommands = v; else if (k == "overlay") Settings.Overlay = v; else Settings.DisplayProfilesOn = v;
       Settings.Save();
       if (k == "news" && newsChanged != null) newsChanged();      // ticker shows/hides right away
       if (k == "hover" || k == "controller") launchersChanged = true;   // the grid refreshes when Settings closes
