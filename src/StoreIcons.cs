@@ -24,6 +24,7 @@ static class StoreIcons {
       b = null;
       if (!Program.Linux) try { var exe = LauncherExe(store); if (exe != null) b = FromExe(exe); } catch { b = null; }
       if (b == null && store == "GOG") try { b = GogBrand(); } catch { b = null; }      // GOG without Galaxy: its real icon, fetched from gog.com and cached
+      if (b == null && store == "Xbox" && !Program.Linux) try { b = XboxAppIcon(); } catch { b = null; }   // the Xbox app is a Store app: take its icon from the installed package
       if (b == null) b = Symbol(store);
       cache[store] = b;
       return b;
@@ -83,6 +84,65 @@ static class StoreIcons {
       case "Amazon": return FromLink("amazon-games");
       default: return null;
     }
+  }
+
+  // ---------- the Xbox app's icon (a Microsoft Store / UWP app, so there's no plain .exe to read) ----------
+  static Bitmap XboxAppIcon() {
+    var root = UwpPackageFolder("Microsoft.GamingApp_") ?? UwpPackageFolder("Microsoft.XboxApp_");
+    if (root == null) return null;
+    var manifest = Path.Combine(root, "AppxManifest.xml");
+    if (!File.Exists(manifest)) return null;
+    var xml = System.Xml.Linq.XDocument.Load(manifest);
+    string logo = null;
+    foreach (var e in xml.Descendants()) {
+      var a = e.Attribute("Square44x44Logo") ?? e.Attribute("Square150x150Logo") ?? e.Attribute("Logo");
+      if (a != null) { logo = a.Value; break; }
+    }
+    if (logo == null) return null;
+    var file = ResolveLogoFile(root, logo);
+    if (file == null) return null;
+    using (var raw = new Bitmap(file)) {
+      var bmp = new Bitmap(Size, Size);
+      using (var g = Graphics.FromImage(bmp)) {
+        g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        g.DrawImage(raw, new Rectangle(0, 0, Size, Size));
+      }
+      return bmp;
+    }
+  }
+
+  // The install folder of an installed Store app whose package name starts with the given prefix.
+  static string UwpPackageFolder(string prefix) {
+    using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages")) {
+      if (k == null) return null;
+      foreach (var name in k.GetSubKeyNames())
+        if (name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+          using (var p = k.OpenSubKey(name)) {
+            var root = p == null ? null : p.GetValue("PackageRootFolder") as string;
+            if (!string.IsNullOrEmpty(root) && Directory.Exists(root) && File.Exists(Path.Combine(root, "AppxManifest.xml"))) return root;
+          }
+    }
+    return null;
+  }
+
+  // The manifest names a logo like "Assets\Square44x44Logo.png"; on disk it exists as scale/targetsize variants. Pick the best.
+  static string ResolveLogoFile(string root, string logo) {
+    logo = logo.Replace('/', '\\');
+    var full = Path.Combine(root, logo);
+    if (File.Exists(full)) return full;
+    var dir = Path.GetDirectoryName(full);
+    var baseName = Path.GetFileNameWithoutExtension(full);
+    var ext = Path.GetExtension(full);
+    if (!Directory.Exists(dir)) return null;
+    var candidates = Directory.GetFiles(dir, baseName + "*" + ext);
+    if (candidates.Length == 0) return null;
+    Func<string, int> score = f => {
+      var n = Path.GetFileName(f).ToLowerInvariant();
+      int s = n.Contains("targetsize-44") ? 100 : n.Contains("targetsize-48") ? 95 : n.Contains("scale-200") ? 80
+            : n.Contains("scale-100") ? 70 : n.Contains("targetsize") ? 60 : 50;
+      return n.Contains("unplated") ? s - 40 : s;     // prefer the plated icon (with its background) - more recognizable
+    };
+    return candidates.OrderByDescending(score).First();
   }
 
   static string Installed(string store) {
