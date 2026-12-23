@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using Microsoft.Win32;
 
 static class AntiMicro {
@@ -63,7 +64,12 @@ static class AntiMicro {
 
   static Game loadedFor;
 
-  // A game started: load its profile (AntiMicroX passes this on to a copy that's already running)
+  // Close AntiMicroX (there's no reliable CLI quit flag, so end the process).
+  static void Quit() {
+    foreach (var p in Process.GetProcessesByName("antimicrox")) Program.Try(() => { try { if (!p.HasExited) p.Kill(); } finally { p.Dispose(); } });
+  }
+
+  // A game started: open AntiMicroX with its profile (if the game has one mapped).
   public static void GameStarted(Game g) {
     if (!Settings.UseAntiMicro) return;
     var p = ProfileFor(g);
@@ -71,16 +77,15 @@ static class AntiMicro {
     Program.Try(() => { Run("--tray --profile \"" + p + "\""); loadedFor = g; });
   }
 
-  // The game closed: take the mapping off again, so the controller is a controller.
-  // AntiMicroX's --unload wants a controller after it ("missing value after --unload" without one), so unload each
-  // connected controller by its number. A number with no controller is simply ignored.
+  // The game closed: take the mapping off so the controller is a controller again, then close AntiMicroX
+  // so it isn't left running. AntiMicroX's --unload wants a controller after it, so unload each by number.
   public static void GameEnded(Game g) {
     if (!Settings.UseAntiMicro) { loadedFor = null; return; }
     if (loadedFor == null || (g != null && loadedFor != g)) return;
     loadedFor = null;
-    Program.Try(() => {
-      int n = Math.Max(1, Gamepad.Count());
-      for (int i = 1; i <= n; i++) Run("--tray --unload " + i);
+    ThreadPool.QueueUserWorkItem(delegate {                // off the caller's thread: unload then quit without blocking
+      Program.Try(() => { int n = Math.Max(1, Gamepad.Count()); for (int i = 1; i <= n; i++) Run("--tray --unload " + i); });
+      Thread.Sleep(700); Program.Try(Quit);               // then close AntiMicroX entirely
     });
   }
 }
