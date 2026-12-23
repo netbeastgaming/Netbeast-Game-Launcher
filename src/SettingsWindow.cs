@@ -960,7 +960,7 @@ class SettingsWindow : Form {
   }
 
   Control HelperSection() {
-    var box = Section("\uD83C\uDF21  CPU temperature and game FPS", 350);
+    var box = Section("\uD83C\uDF21  CPU temperature and game FPS", 196);
     var state = new Label { AutoSize = true, Location = new Point(16, 42), ForeColor = Color.White, Font = Theme.Font(10.5f, FontStyle.Bold) };
     var note = Note("", 16, 66, 450); note.Height = 68;
     var button = Theme.FlatButton("", 150, 36);
@@ -1022,26 +1022,6 @@ class SettingsWindow : Form {
       });
     };
     box.Controls.Add(state); box.Controls.Add(note); box.Controls.Add(button); box.Controls.Add(start); box.Controls.Add(credit);
-
-    // game FPS with no prompt at all: Windows' Performance Log Users group may read frame events
-    var fpsState = new Label { AutoSize = true, Location = new Point(16, 226), ForeColor = Color.White, Font = Theme.Font(10, FontStyle.Bold) };
-    fpsState.Text = Sensor.CanReadFpsDirectly ? "\u2714 Game FPS works without any permission prompt" : Settings.PerfGroupJoined ? "Game FPS without prompts: sign out of Windows and back in to finish" : "Game FPS without permission prompts";
-    var fpsNote = Note("One time, Windows asks permission to add your account to its built-in \u201CPerformance Log Users\u201D group, which may read frame timing. After you sign out and back in, game FPS shows with no prompts and no helper.", 16, 250, 450);
-    fpsNote.Height = 52;
-    var allow = Theme.FlatButton("Allow game FPS", 150, 32);
-    allow.TextAlign = ContentAlignment.MiddleCenter; allow.Padding = Padding.Empty; allow.BackColor = Theme.Accent; allow.Location = new Point(16, 306);
-    allow.Visible = !Sensor.CanReadFpsDirectly && !Settings.PerfGroupJoined;
-    allow.Click += delegate {
-      int code = -1; string msg;
-      try {
-        var account = System.Security.Principal.WindowsIdentity.GetCurrent().Name;
-        using (var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Updater.ExePath, "/perf-group \"" + account + "\"") { UseShellExecute = true, Verb = "runas" })) { p.WaitForExit(); code = p.ExitCode; }
-        msg = code == 0 || code == 1 ? "Done. Sign out of Windows and back in, and game FPS will show without any permission prompt." : "Windows didn't add your account (code " + code + ").";
-        if (code == 0 || code == 1) { Settings.PerfGroupJoined = true; Settings.Save(); allow.Visible = false; fpsState.Text = "Game FPS without prompts: sign out of Windows and back in to finish"; }
-      } catch (System.ComponentModel.Win32Exception x) { msg = x.NativeErrorCode == 1223 ? "Permission wasn't given, so nothing was changed." : x.Message; }
-      MessageBox.Show(this, msg, "Game FPS", MessageBoxButtons.OK, MessageBoxIcon.Information);
-    };
-    box.Controls.Add(fpsState); box.Controls.Add(fpsNote); box.Controls.Add(allow);
     return box;
   }
 
