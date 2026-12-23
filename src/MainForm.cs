@@ -223,9 +223,9 @@ class MainForm : Form {
     var miCheats = mk("\uD83D\uDCA1  Tips & cheats"); miCheats.Click += delegate { CheatsWindow.Open(this, games, null); };
     toolsMenu.Items.AddRange(new ToolStripItem[] { miDrives, miSaves, miCheats });
 
-    var libraryBtn = Theme.FlatButton("\uD83D\uDCDA  Library                     \u25BE", 186, 30); libraryBtn.Margin = new Padding(0, 6, 0, 2); libraryBtn.UseMnemonic = false;
+    var libraryBtn = Theme.FlatButton("\uD83D\uDCDA  Library  \u25BE", 186, 30); libraryBtn.Margin = new Padding(0, 6, 0, 2); libraryBtn.UseMnemonic = false;
     libraryBtn.Click += delegate { libraryMenu.Show(libraryBtn, new Point(0, libraryBtn.Height)); };
-    var toolsBtn = Theme.FlatButton("\uD83D\uDEE0\uFE0F  Tools                        \u25BE", 186, 30); toolsBtn.Margin = new Padding(0, 0, 0, 2); toolsBtn.UseMnemonic = false;
+    var toolsBtn = Theme.FlatButton("\uD83D\uDEE0\uFE0F  Tools  \u25BE", 186, 30); toolsBtn.Margin = new Padding(0, 0, 0, 2); toolsBtn.UseMnemonic = false;
     toolsBtn.Click += delegate { toolsMenu.Show(toolsBtn, new Point(0, toolsBtn.Height)); };
 
     // legend for the star badge on game tiles (shown here now that the status line clears when idle)
