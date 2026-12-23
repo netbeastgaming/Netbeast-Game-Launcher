@@ -8,7 +8,9 @@ using System.Linq;
 static class PlayHistory {
   class Entry { public DateTime Last; public double Minutes; }
   static readonly string file = Path.Combine(Program.DataDir, "played.txt");
+  static readonly string dayFile = Path.Combine(Program.DataDir, "playdays.txt");   // minutes played per calendar day, for the heatmap & streaks
   static readonly Dictionary<string, Entry> entries = new Dictionary<string, Entry>();
+  static readonly Dictionary<string, double> days = new Dictionary<string, double>();   // "yyyy-MM-dd" -> minutes
   static bool loaded;
   static readonly object gate = new object();
 
@@ -24,10 +26,36 @@ static class PlayHistory {
         entries[p[0]] = new Entry { Last = new DateTime(ticks, DateTimeKind.Local), Minutes = minutes };
       }
     });
+    Program.Try(() => {
+      if (!File.Exists(dayFile)) return;
+      foreach (var line in File.ReadAllLines(dayFile)) {
+        var p = line.Split('|');
+        double minutes;
+        if (p.Length < 2 || !double.TryParse(p[1], NumberStyles.Float, CultureInfo.InvariantCulture, out minutes)) continue;
+        days[p[0]] = minutes;
+      }
+    });
   }
 
   static void Save() {
     Program.Try(() => File.WriteAllLines(file, entries.Select(e => e.Key + "|" + e.Value.Last.Ticks + "|" + e.Value.Minutes.ToString("0.#", CultureInfo.InvariantCulture)).ToArray()));
+  }
+
+  static void SaveDays() {
+    Program.Try(() => File.WriteAllLines(dayFile, days.OrderBy(d => d.Key).Select(d => d.Key + "|" + d.Value.ToString("0.#", CultureInfo.InvariantCulture)).ToArray()));
+  }
+
+  // Minutes played per day, keyed by date, for the days on or after 'from'. Snapshot; safe to read on the UI thread.
+  public static Dictionary<DateTime, double> DaysFrom(DateTime from) {
+    var outp = new Dictionary<DateTime, double>();
+    lock (gate) {
+      Load();
+      foreach (var kv in days) {
+        DateTime d;
+        if (DateTime.TryParseExact(kv.Key, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out d) && d.Date >= from.Date) outp[d.Date] = kv.Value;
+      }
+    }
+    return outp;
   }
 
   // Fills in LastPlayed and minutes for a freshly scanned list
@@ -58,9 +86,11 @@ static class PlayHistory {
       Load();
       Entry e;
       if (!entries.TryGetValue(g.Key, out e)) entries[g.Key] = e = new Entry();
-      e.Last = DateTime.Now; e.Minutes += Math.Max(0, played.TotalMinutes);
+      double mins = Math.Max(0, played.TotalMinutes);
+      e.Last = DateTime.Now; e.Minutes += mins;
       g.LastPlayed = e.Last; g.MinutesPlayed = e.Minutes;
       Save();
+      if (mins > 0) { var key = DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture); double had; days.TryGetValue(key, out had); days[key] = had + mins; SaveDays(); }
     }
   }
 
