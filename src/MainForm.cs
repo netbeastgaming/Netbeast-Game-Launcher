@@ -353,6 +353,19 @@ class MainForm : Form {
     minimalButton = ViewButton("\u25AD", "");
     minimalButton.Click += delegate { Settings.Minimal = !Settings.Minimal; Settings.Save(); ApplyMinimal(); };
     views.Controls.Add(minimalButton);
+    // in minimal mode, Settings and Close-launchers move up here (and the Friends button is dropped)
+    minSettingsButton = ViewButton("\u2699", "Settings");
+    minSettingsButton.Font = new Font("Segoe UI Symbol", 12);
+    minSettingsButton.Click += delegate { OpenSettings(); };
+    minSettingsButton.Visible = false;
+    views.Controls.Add(minSettingsButton);
+    if (!Program.Linux) {
+      minCloseButton = ViewButton("\u23FB", "Close game launchers");
+      minCloseButton.Font = new Font("Segoe UI Symbol", 12);
+      minCloseButton.Click += delegate { CloseLaunchers(); };
+      minCloseButton.Visible = false;
+      views.Controls.Add(minCloseButton);
+    }
     // tips & cheats now live in the sidebar menu (under "Saves && shader cache"), not as a top-bar icon
     viewsPanel = views;
     // the Spotify player (Windows): opens a panel on the right
@@ -378,7 +391,7 @@ class MainForm : Form {
   }
 
   // ---------- view: grid or list, and full screen ----------
-  Button gridButton, listButton, fullButton, playerButton, voiceButton, minimalButton;
+  Button gridButton, listButton, fullButton, playerButton, voiceButton, minimalButton, minSettingsButton, minCloseButton;
   bool minimalShown;
   Rectangle fullBounds;
   FormWindowState fullState;
@@ -392,6 +405,9 @@ class MainForm : Form {
     if (sidePanel != null) sidePanel.Visible = !on;
     if (streamBadge != null) streamBadge.Visible = Settings.StreamerMode && !on;
     foreach (var b in new[] { gridButton, listButton, fullButton, playerButton, voiceButton }) if (b != null) b.Visible = !on;
+    if (minSettingsButton != null) minSettingsButton.Visible = on;      // Settings + Close-launchers show in the top bar only in minimal mode
+    if (minCloseButton != null) minCloseButton.Visible = on;
+    monitor.Compact = on;                                               // hide the bottom bar's buttons (incl. Friends) in minimal mode
     ApplyNews();
     if (on) { if (player != null) player.Visible = false; }
     else if (Settings.PlayerOpen) ShowPlayer(true);
@@ -550,6 +566,9 @@ class MainForm : Form {
       w += 3 * 46;                                           // grid, list, full screen
       if (playerButton != null) w += 46;                     // Spotify player
       if (voiceButton != null) w += 46;                      // voice commands
+    } else {
+      w += 46;                                               // Settings (minimal)
+      if (minCloseButton != null) w += 46;                   // Close launchers (minimal, Windows)
     }
     if (streamBadge != null && Settings.StreamerMode && !Settings.Minimal) w += 156;
     if (viewsPanel.Width != w) viewsPanel.Width = w;

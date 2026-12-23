@@ -259,6 +259,7 @@ class MonitorBar : Control {
   RectangleF cpuTempArea, settingsArea, friendsArea, closeArea;
   bool overSettings, overFriends, overClose;
   public bool FriendsOn;                    // the friends list is showing (the button is lit)
+  public bool Compact;                      // minimal mode: hide the Settings/Friends/Close buttons (they move up to the top bar)
   protected override void OnMouseMove(MouseEventArgs e) {
     base.OnMouseMove(e);
     bool over = settingsArea.Contains(e.Location), overF = friendsArea.Contains(e.Location), overC = closeArea.Contains(e.Location);
@@ -300,7 +301,9 @@ class MonitorBar : Control {
       Temperature(g, x, "GPU TEMP", snap.GpuTemp, 70, 83, "--");
       Temperature(g, x + 146, "CPU TEMP", snap.CpuTemp, 70, 85, Program.Linux ? "--" : offerStart ? "click to start" : "N/A");
     }
-    // Settings, beside CPU TEMP
+    // Settings / Steam friends / Close-launchers buttons. In minimal mode these move up to the top bar, so hide them here.
+    if (Compact) { settingsArea = friendsArea = closeArea = RectangleF.Empty; }
+    else {
     var cpuShown = snap.CpuTemp < 0 ? (Program.Linux ? "--" : offerStart ? "click to start" : "N/A") : snap.CpuTemp + " \u00B0C";
     float afterTemp = x + 146 + 70 + g.MeasureString(cpuShown, Theme.Font(10.5f, FontStyle.Bold)).Width + 14;
     int btnCount = Program.Linux ? 2 : 3;                  // Settings, Steam friends, and (Windows) Close game launchers
@@ -325,6 +328,7 @@ class MonitorBar : Control {
         g.DrawString("\u23FB", icon, Brushes.White, new RectangleF(closeArea.X, closeArea.Y, closeArea.Width, closeArea.Height), fmt);
     }
     x = Math.Max(x, (Program.Linux ? friendsArea.Right : closeArea.Right) + 16 - 290);       // keeps spacing after the buttons
+    }
     // (the running game's FPS now shows in the sidebar, under the star legend, instead of here)
     // the bottom row: PC specs on the left, the status line filling to the right edge (Close-launchers now sits up top by the friends button)
     float specsRight = Width - 48;
