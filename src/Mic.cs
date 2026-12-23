@@ -119,18 +119,19 @@ static class Mic {
 
     public override int Read(byte[] buffer, int offset, int count) {
       int wrote = 0;
+      // Block until the whole request is filled. The speech recognizer treats a short read as end-of-stream,
+      // so we must NOT hand back a partial buffer while more audio is still coming.
       while (wrote < count) {
         if (partial == null || partialPos >= partial.Length) {
           lock (gate) {
             while (queue.Count == 0 && !closed) Monitor.Wait(gate);
-            if (queue.Count == 0 && closed) break;
+            if (queue.Count == 0 && closed) break;   // only true EOF, on dispose
             partial = queue.Dequeue(); partialPos = 0;
           }
         }
         int take = Math.Min(count - wrote, partial.Length - partialPos);
         Buffer.BlockCopy(partial, partialPos, buffer, offset + wrote, take);
         partialPos += take; wrote += take;
-        if (wrote > 0 && queue.Count == 0) break;   // hand back what we have; don't stall the recognizer
       }
       if (wrote == 0) Log("capture: Read returned 0 (EOF) — closed=" + closed + " buffers so far=" + cbCount);
       return wrote;
