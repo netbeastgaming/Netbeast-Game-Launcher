@@ -221,7 +221,18 @@ class MainForm : Form {
     var miDrives = mk("\uD83D\uDCBE  Drives & duplicates"); miDrives.Click += delegate { OpenStorage(); };
     var miSaves = mk("\uD83D\uDCBE  Saves & shader cache"); miSaves.Click += delegate { ToolsWindow.Open(this, games.Where(g => !Settings.Hidden.Contains(g.Store)).ToList()); };
     var miCheats = mk("\uD83D\uDCA1  Tips & cheats"); miCheats.Click += delegate { CheatsWindow.Open(this, games, null); };
-    toolsMenu.Items.AddRange(new ToolStripItem[] { miDrives, miSaves, miCheats });
+    var miHidden = mk("\uD83D\uDE48  Hidden games"); miHidden.Click += delegate { HiddenWindow.Open(this, games, () => ShowGames()); };
+    var miBackup = mk("\uD83D\uDCBE  Back up / restore\u2026"); miBackup.Click += delegate { BackupWindow.Open(this); };
+    var toolsItems = new List<ToolStripItem> { miDrives, miSaves, miCheats, miHidden, miBackup };
+    if (!Program.Linux) {
+      if (Program.IsAdmin()) { var adm = mk("\u2714  Running as administrator"); adm.Enabled = false; toolsItems.Add(adm); }
+      else {
+        var adm = mk("\uD83D\uDEE1  Restart as administrator\u2026");
+        adm.Click += delegate { if (MessageBox.Show(this, "Restart Netbeast with administrator rights?\n\nThis lets controller mapping (AntiMicroX) run as administrator for games that need it \u2014 and lets Netbeast close it again when you finish playing.", "Restart as administrator", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK) Program.RestartAsAdmin(); };
+        toolsItems.Add(adm);
+      }
+    }
+    toolsMenu.Items.AddRange(toolsItems.ToArray());
 
     var libraryBtn = Theme.FlatButton("\uD83D\uDCDA  Library  \u25BE", 186, 30); libraryBtn.Margin = new Padding(0, 6, 0, 2); libraryBtn.UseMnemonic = false;
     libraryBtn.Click += delegate { libraryMenu.Show(libraryBtn, new Point(0, libraryBtn.Height)); };
@@ -908,7 +919,7 @@ class MainForm : Form {
       tips.SetToolTip(kv.Value, StoreLabel(kv.Key) + "  \u2014  " + n + (n == 1 ? " game" : " games"));
     }
 
-    var shown = Sorted(games.Where(g => !Settings.Hidden.Contains(g.Store) && (filter == "All" || g.Store == filter || (filter == "Favorites" && Settings.Favorites.Contains(g.Key)) || (filter == "Wishlist" && Settings.Wishlist.Contains(g.Key)) || (filter.StartsWith("col:") && InCollection(filter.Substring(4), g))) && (driveFilter == null || g.Drive == driveFilter) &&
+    var shown = Sorted(games.Where(g => !Settings.Hidden.Contains(g.Store) && !Settings.HiddenGames.Contains(g.Key) && (filter == "All" || g.Store == filter || (filter == "Favorites" && Settings.Favorites.Contains(g.Key)) || (filter == "Wishlist" && Settings.Wishlist.Contains(g.Key)) || (filter.StartsWith("col:") && InCollection(filter.Substring(4), g))) && (driveFilter == null || g.Drive == driveFilter) &&
       g.Name.IndexOf(search.Text.Trim(), StringComparison.OrdinalIgnoreCase) >= 0)).ToList();
     grid.SuspendLayout();
     while (grid.Controls.Count > 0) grid.Controls[0].Dispose();
@@ -968,7 +979,7 @@ class MainForm : Form {
     if (recentWrap == null) return;
     while (recentFlow.Controls.Count > 0) recentFlow.Controls[0].Dispose();
     bool show = filter == "All" && search.Text.Trim() == "" && !GameTile.ListMode && !Settings.Minimal;
-    var recents = show ? games.Where(g => g.LastPlayed != null && !Settings.Hidden.Contains(g.Store)).OrderByDescending(g => g.LastPlayed).Take(6).ToList() : new List<Game>();
+    var recents = show ? games.Where(g => g.LastPlayed != null && !Settings.Hidden.Contains(g.Store) && !Settings.HiddenGames.Contains(g.Key)).OrderByDescending(g => g.LastPlayed).Take(6).ToList() : new List<Game>();
     if (recents.Count < 2) { recentWrap.Visible = false; recentWrap.Height = 0; return; }
     foreach (var g in recents) {
       var t = new GameTile(g) { Size = new Size(104, 150), Margin = new Padding(6, 2, 6, 2) };
@@ -1075,6 +1086,11 @@ class MainForm : Form {
     };
     StyleDrop(colMenu); m.Items.Add(colMenu);
 
+    if (!Program.Linux)
+      m.Items.Add((LaunchOpts.Has(g) ? "\u2699  Launch options (set)\u2026" : "\u2699  Launch options\u2026"), null, delegate { BeginInvoke((Action)(() => LaunchOptsWindow.Open(this, g))); });
+
+    m.Items.Add("\uD83D\uDE48  Hide game", null, delegate { BeginInvoke((Action)(() => { Settings.HiddenGames.Add(g.Key); Settings.Save(); status.Text = "Hid " + g.Name + "  \u2014  Tools \u25B8 Hidden games to bring it back"; ShowGames(); })); });
+
     if (!Program.Linux && (g.Store == "Steam" || g.Folder != null || g.Store == "Added"))
       m.Items.Add("\uD83D\uDDD1  Uninstall\u2026", null, delegate { BeginInvoke((Action)(() => {
         if (MessageBox.Show(this, "Uninstall " + g.Name + "?\n\nThis runs the game's own uninstaller (or opens where you can remove it). Netbeast won't delete anything itself.", "Uninstall " + g.Name, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes) Uninstall(g);
@@ -1139,6 +1155,14 @@ class MainForm : Form {
     return m;
   }
 
+  // the game's own arguments plus any custom extra arguments the user set (when no alternate program is configured)
+  string ArgsFor(Game g) {
+    var lo = LaunchOpts.Get(g);
+    var extra = lo != null && string.IsNullOrEmpty(lo.Exe) ? (lo.Args ?? "").Trim() : "";
+    var baseArgs = g.Args ?? "";
+    return string.IsNullOrEmpty(extra) ? baseArgs : (baseArgs + " " + extra).Trim();
+  }
+
   void Play(Game g) {
     hoverWait.Stop(); HoverCard.HideNow();
     if (g.NotInstalled) {    // owned on GOG but not installed here: download and install it right inside Netbeast (DRM-free, no Galaxy)
@@ -1153,6 +1177,15 @@ class MainForm : Form {
     }
     Sfx.Launch();
     using (var a = new LaunchAnimation(g)) a.ShowDialog(this);
+    // custom launch: run an alternate program (mod loader / config tool / different exe) in place of the game
+    var lo = LaunchOpts.Get(g);
+    if (!Program.Linux && lo != null && !string.IsNullOrEmpty(lo.Exe) && File.Exists(lo.Exe)) {
+      try {
+        var wd = !string.IsNullOrEmpty(lo.Dir) && Directory.Exists(lo.Dir) ? lo.Dir : Path.GetDirectoryName(lo.Exe);
+        Process.Start(new ProcessStartInfo(lo.Exe, lo.Args ?? "") { UseShellExecute = true, WorkingDirectory = wd ?? "" });
+        status.Text = "Started " + g.Name + " (custom)"; PlayTracker.Begin(g); return;
+      } catch (Exception x) { status.Text = "Couldn't run the custom program: " + x.Message; return; }
+    }
     if (EpicLaunch.CanTry(g)) { PlayEpic(g); return; }
     if (PlayDirect(g)) return;
     try {
@@ -1160,10 +1193,10 @@ class MainForm : Form {
       if (Program.Linux) {
         if (g.Target.Contains("://")) Program.Open(g.Target);                       // steam:// and heroic:// links
         else if (g.Target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))         // Windows game added by hand
-          Process.Start(new ProcessStartInfo("wine", "\"" + g.Target + "\" " + g.Args) { UseShellExecute = false, WorkingDirectory = dir ?? "" });
-        else Process.Start(new ProcessStartInfo(g.Target, g.Args) { UseShellExecute = false, WorkingDirectory = dir ?? "" });
+          Process.Start(new ProcessStartInfo("wine", "\"" + g.Target + "\" " + ArgsFor(g)) { UseShellExecute = false, WorkingDirectory = dir ?? "" });
+        else Process.Start(new ProcessStartInfo(g.Target, ArgsFor(g)) { UseShellExecute = false, WorkingDirectory = dir ?? "" });
       } else {
-        var p = new ProcessStartInfo(g.Target, g.Args) { UseShellExecute = true };
+        var p = new ProcessStartInfo(g.Target, ArgsFor(g)) { UseShellExecute = true };
         if (dir != null) p.WorkingDirectory = dir;
         Process.Start(p);
       }
@@ -1323,7 +1356,10 @@ class MainForm : Form {
     if (Program.Linux || g.DirectExe == null || !File.Exists(g.DirectExe)) return false;
     if (g.Store == "Steam" && !Settings.SteamDirect) return false;
     try {
-      var p = new ProcessStartInfo(g.DirectExe, g.DirectArgs ?? "") { UseShellExecute = false,
+      var lo = LaunchOpts.Get(g);
+      var da = (g.DirectArgs ?? "");
+      if (lo != null && string.IsNullOrEmpty(lo.Exe) && !string.IsNullOrEmpty(lo.Args)) da = (da + " " + lo.Args).Trim();   // custom extra arguments
+      var p = new ProcessStartInfo(g.DirectExe, da) { UseShellExecute = false,
         WorkingDirectory = g.DirectDir != null && Directory.Exists(g.DirectDir) ? g.DirectDir : Path.GetDirectoryName(g.DirectExe) };
       if (g.Store == "Steam") p.EnvironmentVariables["SteamAppId"] = g.AppId;   // lets a game that does look for Steam find its own entry
       Process.Start(p);
