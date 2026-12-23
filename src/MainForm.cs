@@ -454,10 +454,18 @@ class MainForm : Form {
   // ---------- voice commands: "Netbeast, open <game>" / "Netbeast, close the game" ----------
   void ApplyVoice(bool tellProblems) {
     if (Program.Linux || voiceButton == null) return;
-    Voice.OnOpen = g => {
+    Action<Game> openNow = g => {
       status.Text = "\uD83C\uDFA4 Opening " + g.Name + "\u2026";
       if (!Visible) Program.Try(() => tray.ShowBalloonTip(2500, "Opening " + g.Name, "You asked for it by voice.", ToolTipIcon.Info));
       Play(g);
+    };
+    Voice.OnOpen = g => {
+      if (!Settings.VoiceConfirmOpen) { openNow(g); return; }
+      status.Text = "\uD83C\uDFA4 Opening " + g.Name + " in a few seconds\u2026";
+      VoiceConfirm.Ask(g, () => {
+        if (PlayTracker.Current != null) { Voice.Log("countdown: a game was already running, didn't open " + g.Name); return; }   // one was started meanwhile
+        Voice.Log("countdown: opened " + g.Name); openNow(g);
+      }, () => { Voice.Log("countdown: cancelled " + g.Name); status.Text = "\uD83C\uDFA4 " + g.Name + " wasn\u2019t opened."; });
     };
     Voice.OnClose = g => CloseGame(g);
     Voice.OnMedia = a => { if (!Program.Linux) Program.Try(() => SpotifyView.Media(a)); };

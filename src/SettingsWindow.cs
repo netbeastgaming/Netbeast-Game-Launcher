@@ -115,6 +115,7 @@ class SettingsWindow : Form {
     minLaunch.CheckedChanged += delegate { Settings.MinimizeLaunchers = minLaunch.Checked; Settings.Save(); };
     launchers.Controls.Add(minLaunch);
     launchers.Controls.Add(Note(Program.Linux ? "Available on Windows only." : "When you start a game that opens its store launcher (Steam, Epic, Ubisoft, EA, Battle.net, Rockstar, GOG), Netbeast tucks the launcher window out of the way \u2014 it keeps running.", 38, 68, 440));
+    launchers.Controls[launchers.Controls.Count - 1].Height = 50;
     launchers.Controls.Add(Note(Program.Linux ? "" : "\u201CClose launchers after playing\u201D is in Settings \u2192 Plugins.", 16, 120));
     Page("Games", launchers);
 
@@ -187,17 +188,17 @@ class SettingsWindow : Form {
     perf.Controls.Add(Note(Program.Linux ? "Available on Windows only."
       : "Games you start from Netbeast get more of your CPU's time. \u201CHigh\u201D can make other apps feel slower while you play. Some games with anti-cheat don't allow it and are left as they are.",
       16, 94, 450));
-    perf.Controls[perf.Controls.Count - 1].Height = 34;
+    perf.Controls[perf.Controls.Count - 1].Height = 50; perf.Height = Math.Max(perf.Height, 152);
     Page("Performance", perf);
 
     // Plugins (the module hub: Netbeast's own features, on/off in one place)
     Page("Plugins", PluginsSection());
 
     // Game launchers
-    var launcherList = Section("\uD83D\uDDC2  Game launchers", 78 + (Library.Launchers.Length + 1) / 2 * 34 + 24);
+    var launcherList = Section("\uD83D\uDDC2  Game launchers", 78 + (Library.Launchers.Length + 1) / 2 * 34 + 42);
     launcherList.Controls.Add(Note("Turn a launcher off to hide its games from Netbeast.", 16, 40));
     launcherList.Controls.Add(Note(Program.Linux ? "On Linux, Epic, GOG and Amazon games come from the Heroic Games Launcher."
-      : "Epic, GOG and Amazon games installed with the Heroic Games Launcher are found too.", 16, 78 + (Library.Launchers.Length + 1) / 2 * 34));
+      : "Epic, GOG and Amazon games installed with the Heroic Games Launcher are found too.", 16, 78 + (Library.Launchers.Length + 1) / 2 * 34, 450));
     for (int i = 0; i < Library.Launchers.Length; i++) {
       var store = Library.Launchers[i];
       int x = 16 + (i % 2) * 230, y = 70 + (i / 2) * 34;
@@ -321,10 +322,10 @@ class SettingsWindow : Form {
 
     // Windows Defender exclusion (Windows)
     if (!Program.Linux) {
-      var def = Section("\uD83D\uDEE1  Windows Defender", 128);
+      var def = Section("\uD83D\uDEE1  Windows Defender", 144);
       var defState = new Label { AutoSize = true, Location = new Point(16, 44), ForeColor = Color.White, Font = Theme.Font(10.5f, FontStyle.Bold) };
       var defBtn = Theme.FlatButton("", 150, 30); defBtn.TextAlign = ContentAlignment.MiddleCenter; defBtn.Padding = Padding.Empty; defBtn.Location = new Point(16, 74);
-      var defNote = Note("Excludes Netbeast's folder from Defender's real-time scanning, so it isn't flagged or slowed on startup. Changing this asks Windows for administrator permission.", 180, 70, 288); defNote.Height = 44;
+      var defNote = Note("Excludes Netbeast's folder from Defender's real-time scanning, so it isn't flagged or slowed on startup. Changing this asks Windows for administrator permission.", 180, 70, 288); defNote.Height = 64;
       Action showDef = () => {
         var ex = Defender.IsExcluded();
         defState.Text = ex == true ? "\u2714 Netbeast is excluded" : ex == false ? "Not excluded" : "Defender isn\u2019t managing this PC";
@@ -380,17 +381,17 @@ class SettingsWindow : Form {
 
     // Voice commands (Windows)
     if (!Program.Linux) {
-      var voice = Section("\uD83C\uDFA4  Voice commands", 372);
+      var voice = Section("\uD83C\uDFA4  Voice commands", 466);
       voice.Controls.Add(Note("Turn voice commands on or off in Settings \u2192 Plugins.", 16, 42));
       var wake = Check("Only when I say \u201CNetbeast\u201D first", Settings.VoiceWake, 70);
       var voiceNote = Note("Say \u201CNetbeast, open Fortnite\u201D or \u201CNetbeast, close the game\u201D. You can also control the Spotify player: \u201Cskip song\u201D, \u201Cprevious song\u201D, \u201Cpause music\u201D or \u201Cplay music\u201D. Uses Windows\u2019 own speech recognition, on this PC: nothing you say is recorded or sent anywhere. A closed game gets 10 seconds to save and quit before it\u2019s stopped.", 38, 100, 430);
-      voiceNote.Height = 70;
+      voiceNote.Height = 94;
       wake.CheckedChanged += delegate { Settings.VoiceWake = wake.Checked; Settings.Save(); };
       voice.Controls.Add(wake); voice.Controls.Add(voiceNote);
 
       // Microphone picker
-      voice.Controls.Add(new Label { Text = "Microphone", Location = new Point(16, 186), AutoSize = true, ForeColor = Color.White, Font = Theme.Font(9, FontStyle.Bold) });
-      var mic = new ComboBox { Location = new Point(18, 208), Width = 440, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Theme.Panel, ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Font = Theme.Font(10) };
+      voice.Controls.Add(new Label { Text = "Microphone", Location = new Point(16, 208), AutoSize = true, ForeColor = Color.White, Font = Theme.Font(9, FontStyle.Bold) });
+      var mic = new ComboBox { Location = new Point(18, 230), Width = 440, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Theme.Panel, ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Font = Theme.Font(10) };
       var micDevices = Mic.Devices();
       mic.Items.Add("System default microphone");
       foreach (var d in micDevices) mic.Items.Add(d);
@@ -401,16 +402,21 @@ class SettingsWindow : Form {
         Settings.Save();   // voice restarts on the new device when this window closes
       };
       voice.Controls.Add(mic);
-      voice.Controls.Add(Note(Program.Linux ? "" : (micDevices.Count == 0 ? "No microphones detected." : "Tip: pick your real mic, not a virtual \u201Cmix\u201D device \u2014 those carry game audio and cause stray commands."), 18, 236, 448));
+      voice.Controls.Add(Note(Program.Linux ? "" : (micDevices.Count == 0 ? "No microphones detected." : "Tip: pick your real mic, not a virtual \u201Cmix\u201D device \u2014 those carry game audio and cause stray commands."), 18, 260, 448));
 
       // Stray-command controls
-      var games = Check("Let voice open and close games", Settings.VoiceGames, 264);
+      var games = Check("Let voice open and close games", Settings.VoiceGames, 300);
       games.CheckedChanged += delegate { Settings.VoiceGames = games.Checked; Settings.Save(); };
       voice.Controls.Add(games);
-      voice.Controls.Add(Note("Turn this off for music-only control \u2014 no game can be launched by voice.", 38, 290, 440));
+      voice.Controls.Add(Note("Turn this off for music-only control \u2014 no game can be launched by voice.", 38, 326));
+      var ask = Check("Count down before opening a game", Settings.VoiceConfirmOpen, 356);
+      ask.CheckedChanged += delegate { Settings.VoiceConfirmOpen = ask.Checked; Settings.Save(); };
+      ask.Enabled = games.Checked; games.CheckedChanged += delegate { ask.Enabled = games.Checked; };
+      voice.Controls.Add(ask);
+      voice.Controls.Add(Note("The game opens after 12 seconds unless you click Cancel.", 38, 382));
 
-      voice.Controls.Add(new Label { Text = "Sensitivity", Location = new Point(16, 318), AutoSize = true, ForeColor = Color.White, Font = Theme.Font(9, FontStyle.Bold) });
-      var strict = new ComboBox { Location = new Point(18, 340), Width = 260, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Theme.Panel, ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Font = Theme.Font(10) };
+      voice.Controls.Add(new Label { Text = "Sensitivity", Location = new Point(16, 412), AutoSize = true, ForeColor = Color.White, Font = Theme.Font(9, FontStyle.Bold) });
+      var strict = new ComboBox { Location = new Point(18, 434), Width = 260, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Theme.Panel, ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Font = Theme.Font(10) };
       strict.Items.AddRange(new object[] { "Relaxed \u2014 easiest to trigger", "Balanced", "Strict \u2014 fewest stray commands" });
       strict.SelectedIndex = Math.Max(0, Math.Min(2, Settings.VoiceStrictness));
       strict.SelectedIndexChanged += delegate { Settings.VoiceStrictness = strict.SelectedIndex; Settings.Save(); };
@@ -899,7 +905,7 @@ class SettingsWindow : Form {
     var box = Section("\uD83C\uDFAE  Discord", 348);
     box.Controls.Add(Note("Turn Discord Rich Presence on or off in Settings \u2192 Plugins.", 16, 42));
     var reqNote = Note("Rich Presence (the \u201CPlaying <game>\u201D line on your profile) requires the official Discord DESKTOP app to be installed and running on this PC \u2014 the browser version won't work. It also needs a Discord Application ID (free, below).", 38, 68, 452);
-    reqNote.ForeColor = Theme.Gold; box.Controls.Add(reqNote);
+    reqNote.Height = 50; reqNote.ForeColor = Theme.Gold; box.Controls.Add(reqNote);
     var idLabel = new Label { Text = "Discord Application (client) ID:", AutoSize = true, Location = new Point(38, 120), ForeColor = Theme.Dim, Font = Theme.Font(8.5f) };
     var id = new TextBox { Location = new Point(38, 142), Width = 230, BackColor = Theme.PanelHi, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
     if (Settings.DiscordAppId != "") id.Text = Settings.DiscordAppId; else Theme.Placeholder(id, "e.g. 1234567890123456789");
@@ -926,13 +932,13 @@ class SettingsWindow : Form {
     var on = Check("Send a crash report to the developer if Netbeast crashes", Settings.SendCrashReports, 42);
     on.CheckedChanged += delegate { Settings.SendCrashReports = on.Checked; Settings.Save(); };
     box.Controls.Add(on);
-    box.Controls.Add(Note("If Netbeast ever crashes it saves the details to crash.log and \u2014 with this on \u2014 sends them to the developer so it can be fixed. You're always shown what happened, and reports leave out your Windows user name.", 38, 68, 452));
+    var crashNote = Note("If Netbeast ever crashes it saves the details to crash.log and \u2014 with this on \u2014 sends them to the developer so it can be fixed. You're always shown what happened, and reports leave out your Windows user name.", 38, 68, 452); crashNote.Height = 50; box.Controls.Add(crashNote);
     var webLabel = new Label { Text = "Send to (Discord webhook URL) \u2014 optional, for your own builds:", AutoSize = true, Location = new Point(16, 132), ForeColor = Theme.Dim, Font = Theme.Font(8.5f) };
-    var web = new TextBox { Location = new Point(16, 154), Width = 338, BackColor = Theme.PanelHi, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
+    var web = new TextBox { Location = new Point(16, 154), Width = 312, BackColor = Theme.PanelHi, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
     if (Settings.CrashWebhook != "") web.Text = Settings.CrashWebhook; else Theme.Placeholder(web, "https://discord.com/api/webhooks/\u2026");
     web.Leave += delegate { Settings.CrashWebhook = web.Text.Trim(); Settings.Save(); };
     var view = Theme.FlatButton("View crash log", 132, 30);
-    view.TextAlign = ContentAlignment.MiddleCenter; view.Padding = Padding.Empty; view.BackColor = Theme.PanelHi; view.Location = new Point(362, 153);
+    view.TextAlign = ContentAlignment.MiddleCenter; view.Padding = Padding.Empty; view.BackColor = Theme.PanelHi; view.Location = new Point(336, 153);
     view.Click += delegate { Program.Try(() => { if (System.IO.File.Exists(CrashReport.LogPath)) Program.Open(CrashReport.LogPath); else MessageBox.Show("No crashes have been logged \u2014 nice.", "Crash log", MessageBoxButtons.OK, MessageBoxIcon.Information); }); };
     box.Controls.AddRange(new Control[] { webLabel, web, view });
     return box;
@@ -946,7 +952,7 @@ class SettingsWindow : Form {
     button.TextAlign = ContentAlignment.MiddleCenter; button.Padding = Padding.Empty; button.Location = new Point(16, 142);
     var start = Theme.FlatButton("Start now", 120, 36);
     start.TextAlign = ContentAlignment.MiddleCenter; start.Padding = Padding.Empty; start.Location = new Point(174, 142); start.BackColor = Theme.Accent;
-    var credit = Note("Uses PawnIO by namazso (GPL-2.0) and its modules (LGPL-2.1).", 302, 146, 170); credit.Height = 34;
+    var credit = Note("Uses PawnIO by namazso (GPL-2.0) and its modules (LGPL-2.1).", 302, 146, 170); credit.Height = 50;
     Action show = () => {
       bool setup = Sensor.IsSetUp, running = Sensor.Running;
       int t = Sensor.CpuTemp();
