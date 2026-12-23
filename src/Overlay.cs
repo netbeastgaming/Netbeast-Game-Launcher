@@ -75,7 +75,7 @@ class OverlayForm : Form {
     TopMost = true;
     DoubleBuffered = true;
     BackColor = Color.FromArgb(18, 18, 24);
-    Size = new Size(184, 96);
+    Size = new Size(184, 120);
     SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
   }
 
@@ -146,6 +146,10 @@ class OverlayForm : Form {
       // FPS
       g.DrawString("FPS", label, dim, x, y + 2);
       if (fps >= 0) using (var b = new SolidBrush(FpsColor(fps))) g.DrawString(fps.ToString(), value, b, x + 44, y - 1);
+      y += row;
+      // Frame time (ms) - the time each frame takes; derived from FPS
+      g.DrawString("FRAME", label, dim, x, y + 2);
+      if (fps > 0) using (var b = new SolidBrush(Color.White)) g.DrawString((1000.0 / fps).ToString("0.0") + " ms", value, b, x + 54, y - 1);
     }
   }
 }
