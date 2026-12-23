@@ -187,8 +187,8 @@ static class Voice {
       var closing = builder(choices(CloseWords)); append.Invoke(closing, new[] { choices(AnyGame.Concat(gameNames).ToArray()) });
       var media = builder(choices(AllMedia));     // "skip song", "pause music", etc. (no game name)
       var parts = new List<object>();
-      if (gameNames.Length > 0) parts.Add(opening);
-      parts.Add(closing); parts.Add(media);
+      if (Settings.VoiceGames) { if (gameNames.Length > 0) parts.Add(opening); parts.Add(closing); }   // only listen for game phrases when games-by-voice is on
+      parts.Add(media);
       var arr = Array.CreateInstance(tBuilder, parts.Count);
       for (int i = 0; i < parts.Count; i++) arr.SetValue(parts[i], i);
       var command = Activator.CreateInstance(tChoices, new object[] { arr });
@@ -300,8 +300,10 @@ static class Voice {
       // launching or closing a game is disruptive, so it needs much higher confidence than a music command,
       // especially with no wake word (open-mic speech or music can otherwise trip "play/open/start <game>")
       bool media = what != null && what.StartsWith("media:");
-      float need = media ? (woke ? MinWoke : MinPlainMedia) : (woke ? MinWoke2 : MinPlain);
-      string skip = requireWake && !woke ? "\u201CNetbeast\u201D wasn't said first" : sure < need ? "not sure enough" : what == null ? "not understood" : null;
+      float bias = Settings.VoiceStrictness == 2 ? 0.06f : Settings.VoiceStrictness == 0 ? -0.06f : 0f;   // Strict demands more certainty; Relaxed less
+      float need = Math.Min(0.98f, Math.Max(0.30f, (media ? (woke ? MinWoke : MinPlainMedia) : (woke ? MinWoke2 : MinPlain)) + bias));
+      bool gameCmd = what == "open" || what == "close";
+      string skip = requireWake && !woke ? "\u201CNetbeast\u201D wasn't said first" : (gameCmd && !Settings.VoiceGames) ? "game commands are off" : sure < need ? "not sure enough" : what == null ? "not understood" : null;
       if (skip == null && what == "open" && PlayTracker.Current != null) skip = "a game is already running";   // don't voice-launch while playing (game audio trips it)
       Log("heard \u201C" + text + "\u201D, sure " + Math.Round(sure * 100) + "%" + (skip != null ? " \u2014 ignored: " + skip : " \u2014 " + what + (g != null ? " " + g.Name : "")));
       if (skip != null) {
