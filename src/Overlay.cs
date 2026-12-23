@@ -26,6 +26,20 @@ static class Overlay {
     if (form != null && !form.IsDisposed && form.Visible) Program.Try(() => form.Hide());
   }
 
+  // Flash the overlay with sample values for a few seconds, so you can see it works and where it appears.
+  public static void Preview() {
+    if (Program.Linux || !Settings.Overlay) return;
+    Program.Try(() => {
+      if (form == null || form.IsDisposed) form = new OverlayForm();
+      form.Set(55, 120);
+      form.Place();
+      if (!form.Visible) form.ShowNoActivate();
+      var t = new System.Windows.Forms.Timer { Interval = 4000 };
+      t.Tick += delegate { t.Stop(); t.Dispose(); if (PlayTracker.Current == null) Hide(); };   // keep it up if a game is actually running
+      t.Start();
+    });
+  }
+
   public static void Close() {
     if (form != null && !form.IsDisposed) Program.Try(() => { form.Hide(); form.Dispose(); });
     form = null;
