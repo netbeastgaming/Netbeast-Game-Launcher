@@ -282,7 +282,7 @@ class SettingsWindow : Form {
     minOn.CheckedChanged += delegate { Settings.Minimal = minOn.Checked; Settings.Save(); };
     minimal.Controls.Add(minOn);
     var minNote = Note("A small, light window with just the search box and your games. The intro, news, weather, Spotify, sound effects, voice commands and hover cards are switched off. The \u25AD button at the top switches it too.", 38, 70, 430);
-    minNote.Height = 30; minimal.Height = 116; minNote.Height = 44;
+    minNote.Height = 62; minimal.Height = 140;
     minimal.Controls.Add(minNote);
     Page("General", minimal);
 

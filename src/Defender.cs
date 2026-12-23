@@ -136,17 +136,17 @@ static class Defender {
   // A friendly explain-and-choose dialog (not a bare Yes/No box)
   class Dialog : Form {
     public Dialog() {
-      Text = "Windows Defender"; ClientSize = new System.Drawing.Size(460, 250); FormBorderStyle = FormBorderStyle.FixedDialog;
+      Text = "Windows Defender"; ClientSize = new System.Drawing.Size(460, 296); FormBorderStyle = FormBorderStyle.FixedDialog;
       StartPosition = FormStartPosition.CenterParent; MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false;
       BackColor = Theme.Bg; ForeColor = System.Drawing.Color.White; Font = Theme.Font(10);
       Native.BlackTitleBar(this);
       Program.Try(() => Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath));
       Controls.Add(new Label { Text = "Add Netbeast to Windows Defender's exclusions?", Location = new System.Drawing.Point(20, 18), AutoSize = true, Font = Theme.Font(12, System.Drawing.FontStyle.Bold) });
-      Controls.Add(new Label { Location = new System.Drawing.Point(20, 52), Size = new System.Drawing.Size(420, 110), ForeColor = System.Drawing.Color.Gainsboro, Font = Theme.Font(9.5f),
+      Controls.Add(new Label { Location = new System.Drawing.Point(20, 52), Size = new System.Drawing.Size(420, 166), ForeColor = System.Drawing.Color.Gainsboro, Font = Theme.Font(9.5f),
         Text = "Netbeast is a new app and isn't digitally signed yet, so Windows Defender may flag it or slow it down when it starts.\n\nExcluding Netbeast's own folder stops that. Windows will ask for administrator permission.\n\nOnly do this for apps you trust. You can undo it any time in Windows Security, under Exclusions." });
-      var yes = Theme.FlatButton("Add exclusion", 150, 36); yes.TextAlign = System.Drawing.ContentAlignment.MiddleCenter; yes.Padding = Padding.Empty; yes.BackColor = Theme.Accent; yes.Location = new System.Drawing.Point(20, 196);
-      var no = Theme.FlatButton("Not now", 110, 36); no.TextAlign = System.Drawing.ContentAlignment.MiddleCenter; no.Padding = Padding.Empty; no.BackColor = Theme.PanelHi; no.Location = new System.Drawing.Point(180, 196);
-      var status = new Label { Location = new System.Drawing.Point(300, 204), Size = new System.Drawing.Size(150, 40), ForeColor = Theme.Dim, Font = Theme.Font(9), TextAlign = System.Drawing.ContentAlignment.MiddleLeft };
+      var yes = Theme.FlatButton("Add exclusion", 150, 36); yes.TextAlign = System.Drawing.ContentAlignment.MiddleCenter; yes.Padding = Padding.Empty; yes.BackColor = Theme.Accent; yes.Location = new System.Drawing.Point(20, 240);
+      var no = Theme.FlatButton("Not now", 110, 36); no.TextAlign = System.Drawing.ContentAlignment.MiddleCenter; no.Padding = Padding.Empty; no.BackColor = Theme.PanelHi; no.Location = new System.Drawing.Point(180, 240);
+      var status = new Label { Location = new System.Drawing.Point(300, 238), Size = new System.Drawing.Size(150, 40), ForeColor = Theme.Dim, Font = Theme.Font(9), TextAlign = System.Drawing.ContentAlignment.MiddleLeft };
       yes.Click += delegate {
         yes.Enabled = false; status.ForeColor = Theme.Dim; status.Text = "Asking Windows\u2026";
         System.Threading.ThreadPool.QueueUserWorkItem(delegate {
