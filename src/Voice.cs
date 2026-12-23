@@ -229,10 +229,12 @@ static class Voice {
   static bool requireWake = true;
   // how sure Windows has to be. Launching/closing a game is disruptive, so it's held to a higher bar than music control,
   // and the no-wake-word bar is high so open-mic speech or music doesn't trip a game launch.
-  const float MinWoke = 0.45f;        // music command, after the "Netbeast" wake word
-  const float MinWoke2 = 0.62f;       // launch/close a game, after the wake word
-  const float MinPlainMedia = 0.72f;  // music command, no wake word
-  const float MinPlain = 0.88f;       // launch/close a game, no wake word
+  // Confidence gates. The recognizer always maps audio to the nearest grammar phrase, so a loose gate lets
+  // ambient talk fire commands. Real spoken commands land ~85-95%; mishears cluster lower, so keep these high.
+  const float MinWoke = 0.80f;        // music command, after the "Netbeast" wake word
+  const float MinWoke2 = 0.82f;       // launch/close a game, after the wake word
+  const float MinPlainMedia = 0.86f;  // music command, no wake word
+  const float MinPlain = 0.90f;       // launch/close a game, no wake word
 
   static void Note(string what) { var c = ui; if (c != null) c.Post(delegate { if (OnHeard != null) Program.Try(() => OnHeard(what)); }, null); }
 
