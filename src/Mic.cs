@@ -141,14 +141,16 @@ static class Mic {
       base.Dispose(disposing);
     }
 
+    // The speech recognizer probes the stream (Length/Seek/Position); for a live capture these must not throw,
+    // or SetInputToAudioStream fails with NotSupportedException. Report an effectively endless, non-seekable stream.
     public override bool CanRead { get { return true; } }
     public override bool CanSeek { get { return false; } }
     public override bool CanWrite { get { return false; } }
-    public override long Length { get { throw new NotSupportedException(); } }
+    public override long Length { get { return long.MaxValue; } }
     public override long Position { get { return 0; } set { } }
     public override void Flush() { }
-    public override long Seek(long o, SeekOrigin r) { throw new NotSupportedException(); }
-    public override void SetLength(long v) { throw new NotSupportedException(); }
-    public override void Write(byte[] b, int o, int c) { throw new NotSupportedException(); }
+    public override long Seek(long o, SeekOrigin r) { return 0; }
+    public override void SetLength(long v) { }
+    public override void Write(byte[] b, int o, int c) { }
   }
 }
