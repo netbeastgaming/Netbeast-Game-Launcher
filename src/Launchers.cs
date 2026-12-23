@@ -11,6 +11,44 @@ static class LauncherCloser {
   static readonly List<string> watching = new List<string>();
   static readonly string[] skip = { "setup", "crash", "redist", "unins", "prereq", "helper", "report", "anticheat" };
 
+  [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+  [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+  [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  const int SW_MINIMIZE = 6;
+
+  // the process(es) that own a launcher's window
+  static string[] WindowProcs(string store) {
+    switch (store) {
+      case "Steam": return new[] { "steam" };
+      case "Epic": return new[] { "EpicGamesLauncher" };
+      case "Ubisoft": return new[] { "UbisoftConnect", "upc" };
+      case "EA": return new[] { "EADesktop", "EALauncher" };
+      case "Battle.net": return new[] { "Battle.net" };
+      case "Rockstar": return new[] { "Launcher" };
+      case "GOG": return new[] { "GalaxyClient" };
+      default: return new string[0];
+    }
+  }
+
+  // Keep a game's launcher out of the way: minimize its window to the taskbar when the game starts.
+  // The launcher can take a few seconds to show (and may re-show during sign-in/updates), so nudge it for a short while.
+  public static void Minimize(Game g) {
+    if (Program.Linux || !Settings.MinimizeLaunchers) return;
+    var names = WindowProcs(g.Store);
+    if (names.Length == 0) return;
+    bool rockstar = g.Store == "Rockstar";
+    new Thread(() => Program.Try(() => {
+      for (int i = 0; i < 10; i++) {                       // ~15 s of gentle nudging
+        Thread.Sleep(1500);
+        foreach (var n in names) foreach (var p in Process.GetProcessesByName(n)) Program.Try(() => {
+          if (rockstar && (p.MainModule == null || p.MainModule.FileName.IndexOf("Rockstar", StringComparison.OrdinalIgnoreCase) < 0)) return;
+          var h = p.MainWindowHandle;
+          if (h != IntPtr.Zero && IsWindowVisible(h) && !IsIconic(h)) ShowWindow(h, SW_MINIMIZE);
+        });
+      }
+    })) { IsBackground = true }.Start();
+  }
+
   public static void Watch(Game g) {
     if (Program.Linux || g.Store == "GOG" || g.Store == "Added" || g.Store == "Emulators" || g.Store == "Amazon" || g.Store == "Xbox") return; // Windows only
     if (g.Target != null && g.Target.StartsWith("heroic://")) return;                // Heroic isn't one of the launchers Netbeast closes

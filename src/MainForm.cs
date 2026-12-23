@@ -100,7 +100,7 @@ class MainForm : Form {
     statusRevert.Start();
     Disposed += delegate { statusRevert.Dispose(); };
     var side = BuildSidebar();
-    var top = topBar = BuildTopBar();
+    var top = BuildTopBar();
     var content = contentPanel = new Panel { Dock = DockStyle.Fill };
     // "Jump back in" strip: a short row of your most recently played games, above the full library
     recentWrap = new Panel { Dock = DockStyle.Top, Height = 0, Visible = false, BackColor = Theme.Bg };
@@ -345,12 +345,10 @@ class MainForm : Form {
     gridButton = ViewButton("\u25A6", "Grid view");
     listButton = ViewButton("\u2630", "List view");
     fullButton = ViewButton("\u26F6", "Full screen (F11)");
-    bigPicButton = ViewButton("\uD83D\uDCFA", "Big Picture \u2014 couch mode for a TV & controller (F10)");
     gridButton.Click += delegate { SetView(false); };
     listButton.Click += delegate { SetView(true); };
     fullButton.Click += delegate { ToggleFullScreen(); };
-    bigPicButton.Click += delegate { ToggleBigPicture(); };
-    views.Controls.Add(gridButton); views.Controls.Add(listButton); views.Controls.Add(fullButton); views.Controls.Add(bigPicButton);
+    views.Controls.Add(gridButton); views.Controls.Add(listButton); views.Controls.Add(fullButton);
     // minimal mode: a small window with just your games
     minimalButton = ViewButton("\u25AD", "");
     minimalButton.Click += delegate { Settings.Minimal = !Settings.Minimal; Settings.Save(); ApplyMinimal(); };
@@ -380,7 +378,7 @@ class MainForm : Form {
   }
 
   // ---------- view: grid or list, and full screen ----------
-  Button gridButton, listButton, fullButton, bigPicButton, playerButton, voiceButton, minimalButton;
+  Button gridButton, listButton, fullButton, playerButton, voiceButton, minimalButton;
   bool minimalShown;
   Rectangle fullBounds;
   FormWindowState fullState;
@@ -549,7 +547,7 @@ class MainForm : Form {
     if (viewsPanel == null) return;
     int w = 12 + 46 + 46;                                    // sort, minimal mode
     if (!Settings.Minimal) {
-      w += 4 * 46;                                           // grid, list, full screen, big picture
+      w += 3 * 46;                                           // grid, list, full screen
       if (playerButton != null) w += 46;                     // Spotify player
       if (voiceButton != null) w += 46;                      // voice commands
     }
@@ -559,28 +557,6 @@ class MainForm : Form {
   bool fullScreen;
   Rectangle normalBounds;
   FormWindowState normalState;
-  Control topBar;
-  bool bigPicture;
-
-  // Big Picture / couch mode: full screen, bigger tiles, and no sidebar/top-bar/news/monitor chrome \u2014 made for a TV and a controller.
-  void ToggleBigPicture() {
-    if (Settings.Minimal) return;
-    bigPicture = !bigPicture;
-    if (bigPicture) {
-      if (!fullScreen) ToggleFullScreen();
-      Library.TileScale = 1.45;
-      if (topBar != null) topBar.Visible = false;
-      if (sidePanel != null) sidePanel.Visible = false;
-      ticker.Visible = false; monitor.Visible = false;
-    } else {
-      Library.TileScale = 1.0;
-      if (topBar != null) topBar.Visible = true;
-      if (sidePanel != null) sidePanel.Visible = true;
-      ticker.Visible = Settings.ShowNews; monitor.Visible = true;
-      if (fullScreen) ToggleFullScreen();
-    }
-    ShowGames();
-  }
 
   Button ViewButton(string icon, string tip) {
     var b = Theme.FlatButton(icon, 40, 40);
@@ -644,9 +620,7 @@ class MainForm : Form {
   }
 
   protected override bool ProcessCmdKey(ref Message msg, Keys keyData) {
-    if (keyData == Keys.F10) { ToggleBigPicture(); return true; }
-    if (keyData == Keys.F11) { if (bigPicture) ToggleBigPicture(); else ToggleFullScreen(); return true; }
-    if (keyData == Keys.Escape && bigPicture) { ToggleBigPicture(); return true; }
+    if (keyData == Keys.F11) { ToggleFullScreen(); return true; }
     if (keyData == Keys.Escape && fullScreen) { ToggleFullScreen(); return true; }
     return base.ProcessCmdKey(ref msg, keyData);
   }
@@ -1259,6 +1233,7 @@ class MainForm : Form {
       status.Text = "Started " + g.Name;
       PlayTracker.Begin(g);
       LauncherCloser.Watch(g);
+      LauncherCloser.Minimize(g);
     } catch (Exception x) {
       MessageBox.Show(this, x.Message, "Couldn't start " + g.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
@@ -1444,6 +1419,7 @@ class MainForm : Form {
           status.Text = "Started " + g.Name + (g.Target.StartsWith("heroic://") ? " through Heroic" : " with the Epic launcher") + (reason != null ? " \u2014 " + reason : "");
           PlayTracker.Begin(g);
           LauncherCloser.Watch(g);
+          LauncherCloser.Minimize(g);
         } catch (Exception x) { MessageBox.Show(this, x.Message, "Couldn't start " + g.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
       }, null);
     });
@@ -1466,7 +1442,6 @@ class MainForm : Form {
   internal void ShowSampleNews(List<NewsItem> list) { ticker.SetItems(list); }
   internal void ShowSamplePlaying(Game g) { PlayTracker.Current = g; PlayTracker.Started = DateTime.Now.AddMinutes(-23).AddSeconds(-7); PlayTracker.Detected = true; PlayChanged(); }
   internal void ShowSampleStarting(Game g) { PlayTracker.Current = g; PlayTracker.Started = DateTime.Now.AddSeconds(-6); PlayTracker.Detected = false; PlayChanged(); }
-  internal void ShowSampleBigPicture() { ToggleBigPicture(); }
   internal void ShowSample(List<Game> list) { sampleMode = true; scanRound++; statsTimer.Stop(); games = list; scanning = false; ShowGames(); }
 }
 
