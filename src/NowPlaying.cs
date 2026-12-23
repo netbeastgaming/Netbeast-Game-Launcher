@@ -61,16 +61,33 @@ static class PlayTracker {
   static readonly HashSet<int> boosted = new HashSet<int>();
 
   // True if any of the game's programs is running; also raises their priority if that's turned on
-  static bool Running(HashSet<string> names) {
+  static bool Running(Game g, HashSet<string> names) {
     if (names.Count == 0) return false;
     bool found = false;
     foreach (var p in Process.GetProcesses()) {
       string n = null;
       try { n = p.ProcessName.ToLowerInvariant(); } catch { }
-      if (n != null && names.Contains(n)) { found = true; Boost(p); }
+      if (n != null && names.Contains(n) && FromGame(p, g)) { found = true; Boost(p); }
       p.Dispose();
     }
     return found;
+  }
+
+  // A process whose name matches a game exe only counts if it actually runs from that game's folder.
+  // This stops an unrelated or background process that merely shares a name from leaving the "now playing"
+  // badge stuck on after the game has closed. If the path can't be read (access denied), trust the name.
+  static bool FromGame(Process p, Game g) {
+    if (Program.Linux) return true;
+    try {
+      string path = null;
+      try { if (p.MainModule != null) path = p.MainModule.FileName; } catch { }
+      if (string.IsNullOrEmpty(path)) return true;                       // can't see it: fall back to the name match
+      path = path.ToLowerInvariant();
+      if (!string.IsNullOrEmpty(g.Folder)) return path.StartsWith(g.Folder.ToLowerInvariant());
+      if (!string.IsNullOrEmpty(g.WatchExe)) return path.EndsWith("\\" + g.WatchExe.ToLowerInvariant()) || path.Contains(g.WatchExe.ToLowerInvariant());
+      if (!string.IsNullOrEmpty(g.Target)) return path == g.Target.ToLowerInvariant();
+      return true;
+    } catch { return true; }
   }
 
   static void Boost(Process p) {
@@ -85,13 +102,13 @@ static class PlayTracker {
       var names = Names(g);
       PlayTracker.GameNames = names;
       // wait up to 3 minutes for the game to start (updates, sign-ins)
-      for (int i = 0; i < 36 && !Running(names); i++) { if (session != mine) return; Thread.Sleep(5000); }
+      for (int i = 0; i < 36 && !Running(g, names); i++) { if (session != mine) return; Thread.Sleep(5000); }
       if (session != mine) return;
-      if (!Running(names)) { End(); return; }     // never saw it start
+      if (!Running(g, names)) { End(); return; }     // never saw it start
       Detected = true; Raise();
       // then until it has been closed for about 12 seconds
       var seen = DateTime.Now;
-      for (int gone = 0; session == mine && gone < 3; ) { Thread.Sleep(4000); if (Running(names)) { gone = 0; seen = DateTime.Now; } else gone++; }
+      for (int gone = 0; session == mine && gone < 3; ) { Thread.Sleep(4000); if (Running(g, names)) { gone = 0; seen = DateTime.Now; } else gone++; }
       PlayHistory.Finished(g, seen - Started);          // record time played, even if the banner was closed early
       Discord.Clear();                                   // remove the Discord presence now the game has closed
       Discord.Announce(g, false);                         // post "Finished playing" to the Discord channel, if that's on
