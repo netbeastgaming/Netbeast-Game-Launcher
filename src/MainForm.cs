@@ -1498,7 +1498,7 @@ class GameGrid : FlowLayoutPanel {
     Dock = DockStyle.Fill; AutoScroll = true; Padding = new Padding(13, 4, 13, 10); DoubleBuffered = true;
     Resize += delegate { FitRows(); if (flakes != null) { int w = Math.Max(1, ClientSize.Width); for (int i = 0; i < flakes.Length; i++) if (flakes[i].X > w) flakes[i].X = (float)snowRnd.NextDouble() * w; } };   // keep snow within a resized grid
     ControlAdded += (o, e) => { var t = e.Control as GameTile; if (t != null && t.Row) t.Width = RowWidth; };
-    snowTimer = new System.Windows.Forms.Timer { Interval = 60 };     // gentle snow behind the covers during the December holidays
+    snowTimer = new System.Windows.Forms.Timer { Interval = 40 };     // snow behind the covers during the December holidays
     snowTimer.Tick += delegate { if (SnowOn()) { Step(); Invalidate(); } };
     snowTimer.Start();
     Disposed += delegate { snowTimer.Dispose(); };
@@ -1516,12 +1516,12 @@ class GameGrid : FlowLayoutPanel {
   Flake NewFlake(bool anywhere) {
     int w = Math.Max(1, ClientSize.Width), ht = Math.Max(1, ClientSize.Height);
     return new Flake { X = (float)snowRnd.NextDouble() * w, Y = anywhere ? (float)snowRnd.NextDouble() * ht : -6,
-      R = 1.2f + (float)snowRnd.NextDouble() * 2.3f, Speed = 0.5f + (float)snowRnd.NextDouble() * 1.6f,
-      Drift = ((float)snowRnd.NextDouble() - 0.5f) * 0.5f, Phase = (float)snowRnd.NextDouble() * 6.28f };
+      R = 1.5f + (float)snowRnd.NextDouble() * 2.6f, Speed = 1.6f + (float)snowRnd.NextDouble() * 3.0f,
+      Drift = ((float)snowRnd.NextDouble() - 0.5f) * 0.6f, Phase = (float)snowRnd.NextDouble() * 6.28f };
   }
   void Step() {
     if (ClientSize.Width < 60 || ClientSize.Height < 60) return;   // wait until the grid is laid out, so flakes spread across the real width
-    if (flakes == null) { flakes = new Flake[150]; for (int i = 0; i < flakes.Length; i++) flakes[i] = NewFlake(true); }
+    if (flakes == null) { flakes = new Flake[320]; for (int i = 0; i < flakes.Length; i++) flakes[i] = NewFlake(true); }
     int ht = ClientSize.Height;
     for (int i = 0; i < flakes.Length; i++) {
       flakes[i].Y += flakes[i].Speed; flakes[i].Phase += 0.05f;
@@ -1534,7 +1534,7 @@ class GameGrid : FlowLayoutPanel {
     if (!SnowOn() || flakes == null) return;
     var g = e.Graphics;
     g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-    using (var b = new SolidBrush(Color.FromArgb(180, 255, 255, 255)))
+    using (var b = new SolidBrush(Color.FromArgb(235, 255, 255, 255)))
       foreach (var f in flakes) g.FillEllipse(b, f.X - f.R, f.Y - f.R, f.R * 2, f.R * 2);
   }
   // list rows stretch across the whole width (leaving room for the scroll bar)
