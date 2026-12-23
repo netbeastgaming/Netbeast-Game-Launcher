@@ -1008,7 +1008,7 @@ class MainForm : Form {
       foreach (var g in list) {
         if (round != scanRound) return;
         Library.LoadArt(g);
-        if (g.Cover != null || g.Logo != null) { var game = g; ui.Post(delegate { grid.Repaint(game); }, null); }
+        if (g.Cover != null || g.Logo != null) { var game = g; ui.Post(delegate { grid.Repaint(game); RepaintRecent(game); }, null); }
       }
     });
   }
@@ -1083,6 +1083,12 @@ class MainForm : Form {
   }
 
   bool InCollection(string name, Game g) { HashSet<string> set; return Settings.Collections.TryGetValue(name, out set) && set.Contains(g.Key); }
+
+  // A game's cover has arrived: show it in the "Jump back in" strip too
+  void RepaintRecent(Game g) {
+    if (recentFlow == null || recentFlow.IsDisposed) return;
+    foreach (Control c in recentFlow.Controls) { var t = c as GameTile; if (t != null && t.Game == g) t.Invalidate(); }
+  }
 
   // Populate the "Jump back in" strip with the most recently played games (only on the unfiltered grid view).
   void FillRecent() {

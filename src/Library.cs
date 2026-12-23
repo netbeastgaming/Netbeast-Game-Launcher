@@ -190,11 +190,19 @@ static class Library {
         Walk(drive.RootDirectory, 0, found, slot);
     });
 
+    // 4. Real titles and pictures from Epic's own list of the library
+    Program.Try(() => EpicArt.Load(dirs.Select(d => Path.GetDirectoryName(d)).Distinct(StringComparer.OrdinalIgnoreCase)));
+    Program.Try(() => EpicArt.Ask(found.Values.Where(e => e.Folder != null && EpicArt.Find(e.App, e.Ns, e.Item) == null).Select(e => new[] { e.Ns, e.Item }).ToList()));
+
     foreach (var e in found.Values) {
       if (e.Folder == null) continue;
+      var info = EpicArt.Find(e.App, e.Ns, e.Item);
+      var from = !string.IsNullOrEmpty(e.Name) ? "install record" : info != null ? "Epic's list" : "folder name";
+      if (string.IsNullOrEmpty(e.Name)) e.Name = info != null ? info.Title : EpicArt.FromFolder(Path.GetFileName(e.Folder.TrimEnd('\\')));
+      EpicArt.Log(e.Name + "  (" + e.App + "): title from " + from + ", " + (info == null ? "not in Epic's list" : info.Tall != "" ? "has a cover" : info.Wide != "" ? "has a wide picture only" : "has no pictures"));
       bool fortnite = e.App.Equals("Fortnite", StringComparison.OrdinalIgnoreCase);
       games.Add(new Game {
-        Name = fortnite ? "Fortnite" : (string.IsNullOrEmpty(e.Name) ? Path.GetFileName(e.Folder.TrimEnd('\\')) : e.Name),
+        Name = fortnite ? "Fortnite" : e.Name,
         Store = "Epic", AppId = e.App, Folder = e.Folder, Size = e.Size,
         EpicExe = e.Exe != null ? Path.Combine(e.Folder, e.Exe) : null, EpicCommand = e.Command, EpicNs = e.Ns, EpicItem = e.Item,
         EpicOffline = e.Offline, EpicOwnership = e.Ownership,
@@ -580,7 +588,12 @@ static class Library {
       return;
     }
     if (g.Store == "Steam") Program.Try(() => g.Cover = SteamCover(g.AppId));
-    if (g.Cover == null) Program.Try(() => g.Cover = Igdb.Cover(g.Name));          // when IGDB is set up in Settings
+    var source = g.Cover != null ? "Steam" : null;
+    if (g.Store == "Epic") { Program.Try(() => g.Cover = EpicArt.Cover(g, false)); if (g.Cover != null) source = "Epic"; }
+    if (g.Cover == null) { Program.Try(() => g.Cover = Igdb.Cover(g.Name)); if (g.Cover != null) source = "IGDB"; }         // when IGDB is set up in Settings
+    if (g.Cover == null && g.Store != "Steam") { Program.Try(() => { var id = EpicArt.SteamId(g.Name); if (id != null) g.Cover = SteamCover(id); }); if (g.Cover != null) source = "Steam (same title)"; }
+    if (g.Cover == null && g.Store == "Epic") { Program.Try(() => g.Cover = EpicArt.Cover(g, true)); if (g.Cover != null) source = "Epic (wide picture)"; }
+    EpicArt.Log("cover: " + g.Store + " / " + g.Name + " <- " + (source ?? "none: its icon is shown"));
     if (g.Cover == null && g.XboxLogo != null) Program.Try(() => {
       // Windows keeps scaled copies beside the named file: Logo.scale-200.png and so on
       var dir = Path.GetDirectoryName(g.XboxLogo); var stem = Path.GetFileNameWithoutExtension(g.XboxLogo);
