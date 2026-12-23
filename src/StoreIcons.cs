@@ -228,6 +228,7 @@ static class StoreIcons {
     if (Program.Linux) return null;
     try { var exe = LauncherExe(store); if (exe != null) return FromExe(exe); } catch { }
     if (store == "GOG") try { return GogBrand(); } catch { }      // GOG without Galaxy still shows its real icon once fetched
+    if (store == "Xbox") try { return XboxAppIcon(); } catch { }  // the Xbox app's icon from its installed package
     return null;
   }
 
