@@ -115,12 +115,12 @@ class SettingsWindow : Form {
     minLaunch.CheckedChanged += delegate { Settings.MinimizeLaunchers = minLaunch.Checked; Settings.Save(); };
     launchers.Controls.Add(minLaunch);
     launchers.Controls.Add(Note(Program.Linux ? "Available on Windows only." : "When you start a game that opens its store launcher (Steam, Epic, Ubisoft, EA, Battle.net, Rockstar, GOG), Netbeast tucks the launcher window out of the way \u2014 it keeps running.", 38, 68, 440));
-    launchers.Controls.Add(Note(Program.Linux ? "" : "\u201CClose launchers after playing\u201D is in Settings \u2192 Plugins.", 16, 120, 440));
+    launchers.Controls.Add(Note(Program.Linux ? "" : "\u201CClose launchers after playing\u201D is in Settings \u2192 Plugins.", 16, 120));
     Page("Games", launchers);
 
     // Controller
     var pad = Section("\uD83C\uDFAE  Controller", 120);
-    pad.Controls.Add(Note("Turn controller navigation on or off in Settings \u2192 Plugins.", 16, 42, 440));
+    pad.Controls.Add(Note("Turn controller navigation on or off in Settings \u2192 Plugins.", 16, 42));
     pad.Controls.Add(Note("D-pad or stick to move, A to play, X for options, LB / RB to switch stores, Y to search, B to go back, Start for Settings. "
       + "Netbeast only listens when it's the window in front, so it won't react while you're playing.", 16, 66, 450));
     pad.Controls[pad.Controls.Count - 1].Height = 50;
@@ -234,7 +234,7 @@ class SettingsWindow : Form {
     // Hover card: details and achievements when the mouse rests on a game
     var hoverBox = Section("\uD83C\uDFC6  Achievements", 108);
     hoverBox.Controls.Add(Note("Rest the mouse on a game to see its details. Steam games also show your progress, latest unlocks and what to get next. Click the card for the full list.", 16, 44, 450));
-    hoverBox.Controls.Add(Note("Turn hover info cards on or off in Settings \u2192 Plugins.", 16, 80, 440));
+    hoverBox.Controls.Add(Note("Turn hover info cards on or off in Settings \u2192 Plugins.", 16, 80));
     Page("Games", hoverBox);
 
     Page("Games", IgdbSection());
@@ -381,7 +381,7 @@ class SettingsWindow : Form {
     // Voice commands (Windows)
     if (!Program.Linux) {
       var voice = Section("\uD83C\uDFA4  Voice commands", 180);
-      voice.Controls.Add(Note("Turn voice commands on or off in Settings \u2192 Plugins.", 16, 42, 440));
+      voice.Controls.Add(Note("Turn voice commands on or off in Settings \u2192 Plugins.", 16, 42));
       var wake = Check("Only when I say \u201CNetbeast\u201D first", Settings.VoiceWake, 70);
       var voiceNote = Note("Say \u201CNetbeast, open Fortnite\u201D or \u201CNetbeast, close the game\u201D. You can also control the Spotify player: \u201Cskip song\u201D, \u201Cprevious song\u201D, \u201Cpause music\u201D or \u201Cplay music\u201D. Uses Windows\u2019 own speech recognition, on this PC: nothing you say is recorded or sent anywhere. A closed game gets 10 seconds to save and quit before it\u2019s stopped.", 38, 100, 430);
       voiceNote.Height = 70;
@@ -629,7 +629,7 @@ class SettingsWindow : Form {
 
   Control StreamerSection() {
     var box = Section("\uD83D\uDCFA  Streamer mode", 600);
-    var pointer = Note("Turn streamer mode on or off in Settings \u2192 Plugins.", 16, 42, 440);
+    var pointer = Note("Turn streamer mode on or off in Settings \u2192 Plugins.", 16, 42);
     box.Controls.Add(pointer);
     var intro = Note("When you start a game from Netbeast, your stream's category switches to that game automatically. When the game closes, it switches to the category you pick below.", 38, 66, 430);
     intro.Height = 54;
@@ -869,7 +869,7 @@ class SettingsWindow : Form {
 
   Control DiscordSection() {
     var box = Section("\uD83C\uDFAE  Discord", 348);
-    box.Controls.Add(Note("Turn Discord Rich Presence on or off in Settings \u2192 Plugins. Set its Application ID below.", 16, 42, 452));
+    box.Controls.Add(Note("Turn Discord Rich Presence on or off in Settings \u2192 Plugins.", 16, 42));
     var reqNote = Note("Rich Presence (the \u201CPlaying <game>\u201D line on your profile) requires the official Discord DESKTOP app to be installed and running on this PC \u2014 the browser version won't work. It also needs a Discord Application ID (free, below).", 38, 68, 452);
     reqNote.ForeColor = Theme.Gold; box.Controls.Add(reqNote);
     var idLabel = new Label { Text = "Discord Application (client) ID:", AutoSize = true, Location = new Point(38, 120), ForeColor = Theme.Dim, Font = Theme.Font(8.5f) };
