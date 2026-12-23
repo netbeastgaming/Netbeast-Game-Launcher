@@ -194,37 +194,43 @@ class MainForm : Form {
     flow.Controls.Add(storeGrid);
     var add = Theme.FlatButton("+  Add a game", 186, 30); add.Margin = new Padding(0, 6, 0, 2); add.Click += delegate { AddGame(); };
     var rescan = Theme.FlatButton("\u21BB  Rescan library", 186, 30); rescan.Margin = new Padding(0, 0, 0, 2); rescan.Click += delegate { Rescan(); };
-    var drives = Theme.FlatButton("\uD83D\uDCBE  Drives & duplicates", 186, 30); drives.UseMnemonic = false; drives.Click += delegate { OpenStorage(); };
-    drives.Margin = new Padding(0, 0, 0, 2);
     var upcoming = Theme.FlatButton("\uD83D\uDCC5  Upcoming games", 186, 30); upcoming.Margin = new Padding(0, 0, 0, 2);
     upcoming.Click += delegate { UpcomingWindow.Open(this); };
-    var tools = Theme.FlatButton("\uD83D\uDCBE  Saves & shader cache", 186, 30); tools.Margin = new Padding(0, 0, 0, 2); tools.UseMnemonic = false;
-    tools.Click += delegate { ToolsWindow.Open(this, games.Where(g => !Settings.Hidden.Contains(g.Store)).ToList()); };
-    var cheats = Theme.FlatButton("\uD83D\uDCA1  Tips & cheats", 186, 30); cheats.Margin = new Padding(0, 0, 0, 2); cheats.UseMnemonic = false;
-    cheats.Click += delegate { CheatsWindow.Open(this, games, null); };
-    var builtin = Theme.FlatButton("\uD83C\uDFAE  Built-in games", 186, 30); builtin.Margin = new Padding(0, 0, 0, 2); builtin.UseMnemonic = false;
-    builtin.Click += delegate { GamesWindow.Open(this); };
-    var wishBtn = Theme.FlatButton("\uD83C\uDF81  Wishlist", 186, 30); wishBtn.Margin = new Padding(0, 0, 0, 2); wishBtn.UseMnemonic = false;
-    wishBtn.Click += delegate { WishlistWindow.Open(this, games); };
-    var collBtn = Theme.FlatButton("\uD83D\uDCC2  Collections", 186, 30); collBtn.Margin = new Padding(0, 0, 0, 2); collBtn.UseMnemonic = false;
-    var collMenu = new ContextMenuStrip { Renderer = new DarkMenu() };
-    collBtn.Click += delegate {
-      collMenu.Items.Clear();
-      collMenu.Items.Add("All games", null, delegate { filter = "All"; ShowGames(); });
-      foreach (var nm in Settings.Collections.Keys.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList()) { var name = nm; collMenu.Items.Add("\uD83D\uDCC1  " + name + "  (" + Settings.Collections[name].Count + ")", null, delegate { filter = "col:" + name; ShowGames(); }); }
-      if (Settings.Collections.Count == 0) { var none = collMenu.Items.Add("No collections yet \u2014 right-click a game \u2192 Collections"); none.Enabled = false; }
-      foreach (ToolStripItem it in collMenu.Items) { it.ForeColor = Color.White; it.BackColor = Theme.Panel; }
-      collMenu.Show(collBtn, new Point(0, collBtn.Height));
+
+    // The rest roll into two tidy dropdowns so the menu stays short. Helper makes a themed menu item.
+    Func<string, ToolStripMenuItem> mk = text => new ToolStripMenuItem(text) { ForeColor = Color.White, BackColor = Theme.Panel };
+
+    // Library \u25BE
+    var libraryMenu = new ContextMenuStrip { Renderer = new DarkMenu() };
+    var miWish = mk("\uD83C\uDF81  Wishlist"); miWish.Click += delegate { WishlistWindow.Open(this, games); };
+    var miColl = mk("\uD83D\uDCC2  Collections"); StyleDrop(miColl);
+    miColl.DropDownOpening += delegate {
+      miColl.DropDownItems.Clear();
+      var all = mk("All games"); all.Click += delegate { filter = "All"; ShowGames(); }; miColl.DropDownItems.Add(all);
+      foreach (var nm in Settings.Collections.Keys.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList()) { var name = nm; var ci = mk("\uD83D\uDCC1  " + name + "  (" + Settings.Collections[name].Count + ")"); ci.Click += delegate { filter = "col:" + name; ShowGames(); }; miColl.DropDownItems.Add(ci); }
+      if (Settings.Collections.Count == 0) { var none = mk("No collections yet \u2014 right-click a game \u2192 Collections"); none.Enabled = false; miColl.DropDownItems.Add(none); }
     };
-    var surprise = Theme.FlatButton("\uD83C\uDFB2  Surprise me", 186, 30); surprise.Margin = new Padding(0, 0, 0, 2); surprise.UseMnemonic = false;
-    surprise.Click += delegate { SurpriseMe(); };
-    var stats = Theme.FlatButton("\uD83D\uDCCA  Playtime stats", 186, 30); stats.Margin = new Padding(0, 0, 0, 2); stats.UseMnemonic = false;
-    stats.Click += delegate { StatsWindow.Open(this, games); };
-    var shots = Theme.FlatButton("\uD83D\uDDBC  Screenshots", 186, 30); shots.Margin = new Padding(0, 0, 0, 2); shots.UseMnemonic = false;
-    shots.Click += delegate { ScreenshotsWindow.Open(this); };
+    var miSurprise = mk("\uD83C\uDFB2  Surprise me"); miSurprise.Click += delegate { SurpriseMe(); };
+    var miBuiltin = mk("\uD83C\uDFAE  Built-in games"); miBuiltin.Click += delegate { GamesWindow.Open(this); };
+    var miStats = mk("\uD83D\uDCCA  Playtime stats"); miStats.Click += delegate { StatsWindow.Open(this, games); };
+    var miShots = mk("\uD83D\uDDBC  Screenshots"); miShots.Click += delegate { ScreenshotsWindow.Open(this); };
+    libraryMenu.Items.AddRange(new ToolStripItem[] { miWish, miColl, miSurprise, miBuiltin, miStats, miShots });
+
+    // Tools \u25BE
+    var toolsMenu = new ContextMenuStrip { Renderer = new DarkMenu() };
+    var miDrives = mk("\uD83D\uDCBE  Drives & duplicates"); miDrives.Click += delegate { OpenStorage(); };
+    var miSaves = mk("\uD83D\uDCBE  Saves & shader cache"); miSaves.Click += delegate { ToolsWindow.Open(this, games.Where(g => !Settings.Hidden.Contains(g.Store)).ToList()); };
+    var miCheats = mk("\uD83D\uDCA1  Tips & cheats"); miCheats.Click += delegate { CheatsWindow.Open(this, games, null); };
+    toolsMenu.Items.AddRange(new ToolStripItem[] { miDrives, miSaves, miCheats });
+
+    var libraryBtn = Theme.FlatButton("\uD83D\uDCDA  Library                     \u25BE", 186, 30); libraryBtn.Margin = new Padding(0, 6, 0, 2); libraryBtn.UseMnemonic = false;
+    libraryBtn.Click += delegate { libraryMenu.Show(libraryBtn, new Point(0, libraryBtn.Height)); };
+    var toolsBtn = Theme.FlatButton("\uD83D\uDEE0\uFE0F  Tools                        \u25BE", 186, 30); toolsBtn.Margin = new Padding(0, 0, 0, 2); toolsBtn.UseMnemonic = false;
+    toolsBtn.Click += delegate { toolsMenu.Show(toolsBtn, new Point(0, toolsBtn.Height)); };
+
     // legend for the star badge on game tiles (shown here now that the status line clears when idle)
-    var starNote = new Label { Text = "\u2605  = likely runs without its launcher", Width = 190, Height = 30, Margin = new Padding(4, 2, 0, 2), ForeColor = Theme.Dim, Font = Theme.Font(8.25f), TextAlign = ContentAlignment.MiddleLeft };
-    flow.Controls.Add(add); flow.Controls.Add(rescan); flow.Controls.Add(upcoming); flow.Controls.Add(drives); flow.Controls.Add(tools); flow.Controls.Add(cheats); flow.Controls.Add(builtin); flow.Controls.Add(wishBtn); flow.Controls.Add(collBtn); flow.Controls.Add(surprise); flow.Controls.Add(stats); flow.Controls.Add(shots); flow.Controls.Add(starNote);    // Settings is on the bar at the bottom, beside CPU TEMP; the FPS line is docked below the menu
+    var starNote = new Label { Text = "\u2605  = likely runs without its launcher", Width = 190, Height = 30, Margin = new Padding(4, 8, 0, 2), ForeColor = Theme.Dim, Font = Theme.Font(8.25f), TextAlign = ContentAlignment.MiddleLeft };
+    flow.Controls.Add(add); flow.Controls.Add(rescan); flow.Controls.Add(upcoming); flow.Controls.Add(libraryBtn); flow.Controls.Add(toolsBtn); flow.Controls.Add(starNote);    // Settings is on the bar at the bottom, beside CPU TEMP; the FPS line is docked below the menu
     weather.Dock = DockStyle.Bottom;
     tips.SetToolTip(weather, "Click to open settings");
     string monitorTip = Program.Linux ? "" : "For your CPU\u2019s own temperature, turn on CPU temperature in Settings. While a game is open, its FPS shows here too.";
