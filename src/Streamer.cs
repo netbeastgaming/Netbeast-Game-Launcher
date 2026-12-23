@@ -21,6 +21,7 @@ static class TwitchStream {
   const string Scope = "channel:manage:broadcast";
   static string File { get { return Path.Combine(Program.DataDir, "twitch-stream.dat"); } }
   static readonly object gate = new object();
+  internal static string AuthBase = "https://id.twitch.tv/oauth2/", ApiBase = "https://api.twitch.tv/helix/";   // swapped only by tests
   static string clientId, refresh, access, userId, login;
   static DateTime accessUntil;
   static bool loaded;
@@ -57,7 +58,7 @@ static class TwitchStream {
   public static DeviceCode Begin(string id) {
     using (var w = Web.Client()) {
       w.Headers[HttpRequestHeader.ContentType] = "application/x-www-form-urlencoded";
-      var json = w.UploadString("https://id.twitch.tv/oauth2/device", "client_id=" + Uri.EscapeDataString(id) + "&scopes=" + Uri.EscapeDataString(Scope));
+      var json = w.UploadString(AuthBase + "device", "client_id=" + Uri.EscapeDataString(id) + "&scopes=" + Uri.EscapeDataString(Scope));
       int interval, expires;
       int.TryParse(Json.Number(json, "interval"), out interval); int.TryParse(Json.Number(json, "expires_in"), out expires);
       return new DeviceCode { Device = Json.Text(json, "device_code"), User = Json.Text(json, "user_code"), Uri = Json.Text(json, "verification_uri"),
@@ -71,7 +72,7 @@ static class TwitchStream {
     try {
       using (var w = Web.Client()) {
         w.Headers[HttpRequestHeader.ContentType] = "application/x-www-form-urlencoded";
-        json = w.UploadString("https://id.twitch.tv/oauth2/token", "client_id=" + Uri.EscapeDataString(id) + "&scopes=" + Uri.EscapeDataString(Scope)
+        json = w.UploadString(AuthBase + "token", "client_id=" + Uri.EscapeDataString(id) + "&scopes=" + Uri.EscapeDataString(Scope)
           + "&device_code=" + Uri.EscapeDataString(code.Device) + "&grant_type=" + Uri.EscapeDataString("urn:ietf:params:oauth:grant-type:device_code"));
       }
     } catch (WebException x) {
@@ -111,14 +112,15 @@ static class TwitchStream {
       try {
         using (var w = Web.Client()) {
           w.Headers[HttpRequestHeader.ContentType] = "application/x-www-form-urlencoded";
-          json = w.UploadString("https://id.twitch.tv/oauth2/token", "client_id=" + Uri.EscapeDataString(clientId) + "&grant_type=refresh_token&refresh_token=" + Uri.EscapeDataString(refresh));
+          json = w.UploadString(AuthBase + "token", "client_id=" + Uri.EscapeDataString(clientId) + "&grant_type=refresh_token&refresh_token=" + Uri.EscapeDataString(refresh));
         }
       } catch (WebException x) {
-        var r = x.Response as HttpWebResponse;
-        if (r != null && ((int)r.StatusCode == 400 || (int)r.StatusCode == 401)) { Disconnect(); throw new InvalidOperationException("Twitch signed Netbeast out. Connect again in Settings \u2192 Streaming."); }
+        if (StreamHealth.Refused(x)) throw Dropped();
         throw;
       }
-      access = Json.Text(json, "access_token");
+      var got = Json.Text(json, "access_token");
+      if (got == "") throw new InvalidOperationException("Twitch's answer made no sense");      // a hotel or caf\u00E9 Wi-Fi sign-in page, say
+      access = got;
       var next = Json.Text(json, "refresh_token");
       if (next != "") refresh = next;                 // the old one only works once
       int secs; int.TryParse(Json.Number(json, "expires_in"), out secs);
@@ -128,13 +130,28 @@ static class TwitchStream {
     }
   }
 
+  static Exception Dropped() { Disconnect(); StreamHealth.MarkLost("Twitch"); return new InvalidOperationException("Twitch signed Netbeast out. Connect again in Settings \u2192 Streaming."); }
+
+  // Asks Twitch whether the sign-in still works; throws when it doesn't (signed out) or can't be reached
+  public static void Check() {
+    for (int i = 0; ; i++) {
+      var t = Token();
+      try { using (var w = Web.Client()) { w.Headers[HttpRequestHeader.Authorization] = "OAuth " + t; w.DownloadString(AuthBase + "validate"); } return; }
+      catch (WebException x) {
+        if (!StreamHealth.Unauthorized(x)) throw;
+        if (i > 0) throw Dropped();
+        lock (gate) if (access == t) access = null;            // ended early: try once more with a new one
+      }
+    }
+  }
+
   static string Helix(string method, string path, string body, string id, string token) {
     using (var w = Web.Client()) {
       w.Headers["Client-Id"] = id;
       w.Headers[HttpRequestHeader.Authorization] = "Bearer " + token;
-      if (method == "GET") return w.DownloadString("https://api.twitch.tv/helix/" + path);
+      if (method == "GET") return w.DownloadString(ApiBase + path);
       w.Headers[HttpRequestHeader.ContentType] = "application/json";
-      return w.UploadString("https://api.twitch.tv/helix/" + path, method, body ?? "{}");
+      return w.UploadString(ApiBase + path, method, body ?? "{}");
     }
   }
   static string Call(string method, string path, string body = null) { var t = Token(); return Helix(method, path, body, clientId, t); }
@@ -222,14 +239,15 @@ static class StreamerMode {
   public static void Switch(Game g) {
     int mine = Interlocked.Increment(ref round);
     new Thread(() => {
-      var done = new List<string>();
+      var done = new List<string>(); var failed = new List<string>();
       string title = !Settings.StreamChangeTitle ? null : g != null ? TitleFor(g) : IdleTitle();
       string wanted = g != null ? g.Name : IdleCategory;
       Action<string, Func<string>> each = (platform, work) => {
         if (mine != round) return;
         try { var r = work(); if (r != null) done.Add(platform + ": " + r); }
-        catch (Exception x) { done.Add(platform + ": couldn't update (" + x.Message + ")"); }
+        catch (Exception x) { done.Add(platform + ": couldn't update (" + x.Message + ")"); if (platform != "TikTok") failed.Add(platform); }
       };
+      foreach (var p in StreamHealth.NeedReconnecting()) done.Add(p + ": needs reconnecting");
       if (Settings.StreamTwitch && TwitchStream.Connected) each("Twitch", () => {
         if (Settings.StreamOnlyLive && !TwitchStream.Live()) return "not live, left alone";
         string found = null; var cat = g != null ? TwitchStream.CategoryFor(g.Name, out found) : TwitchStream.CategoryNamed(IdleCategory);
@@ -256,6 +274,7 @@ static class StreamerMode {
         if (TwitchStream.Connected) Program.Try(() => { string f; twitchId = g != null ? TwitchStream.CategoryFor(g.Name, out f) : TwitchStream.CategoryNamed(IdleCategory); });
         return SELiveTikTok.Switch(g, IdleCategory, title, twitchId);
       });
+      if (failed.Count > 0) StreamHealth.Run(failed);              // was it signed out?
       if (done.Count > 0) Report(mine, "Streamer mode \u2014 " + string.Join("  \u00B7  ", done.ToArray()));
     }) { IsBackground = true }.Start();
   }
@@ -442,6 +461,7 @@ static class BrowserSignIn {
 static class KickStream {
   public const string AppsPage = "https://kick.com/settings/developer";
   public static string Redirect { get { return "http://localhost:" + BrowserSignIn.Port + "/callback"; } }
+  internal static string AuthBase = "https://id.kick.com/oauth/", ApiBase = "https://api.kick.com/public/";      // swapped only by tests
   static string access; static DateTime accessUntil;
   static readonly object gate = new object();
 
@@ -451,16 +471,17 @@ static class KickStream {
 
   public static void SignIn(string id, string secret, Func<bool> cancelled) {
     var verifier = BrowserSignIn.NewVerifier(); var state = BrowserSignIn.NewVerifier().Substring(0, 16);
-    var url = "https://id.kick.com/oauth/authorize?" + BrowserSignIn.Form("response_type", "code", "client_id", id, "redirect_uri", Redirect,
+    var url = AuthBase + "authorize?" + BrowserSignIn.Form("response_type", "code", "client_id", id, "redirect_uri", Redirect,
       "scope", "user:read channel:read channel:write", "code_challenge", BrowserSignIn.Challenge(verifier), "code_challenge_method", "S256", "state", state);
     var code = BrowserSignIn.WaitForCode(url, state, cancelled);
-    var json = BrowserSignIn.Post("https://id.kick.com/oauth/token", BrowserSignIn.Form("grant_type", "authorization_code", "client_id", id, "client_secret", secret,
+    var json = BrowserSignIn.Post(AuthBase + "token", BrowserSignIn.Form("grant_type", "authorization_code", "client_id", id, "client_secret", secret,
       "redirect_uri", Redirect, "code_verifier", verifier, "code", code));
     lock (gate) {
       Keep(json);
       StreamAccounts.Set("kick.id", id, "kick.secret", secret, "kick.refresh", Json.Text(json, "refresh_token"));
     }
-    Program.Try(() => { var me = Call("GET", "users", null); var name = Json.Text(me, "name"); StreamAccounts.Set("kick.name", name != "" ? name : "your channel"); });
+    Program.Try(FindName);
+    if (Login == "") StreamAccounts.Set("kick.name", "your channel");
   }
 
   static void Keep(string json) {
@@ -474,9 +495,10 @@ static class KickStream {
       if (access != null && DateTime.UtcNow < accessUntil) return access;
       string json;
       try {
-        json = BrowserSignIn.Post("https://id.kick.com/oauth/token", BrowserSignIn.Form("grant_type", "refresh_token", "client_id", StreamAccounts.Get("kick.id"),
+        json = BrowserSignIn.Post(AuthBase + "token", BrowserSignIn.Form("grant_type", "refresh_token", "client_id", StreamAccounts.Get("kick.id"),
           "client_secret", StreamAccounts.Get("kick.secret"), "refresh_token", StreamAccounts.Get("kick.refresh")));
-      } catch (WebException) { Disconnect(); throw new InvalidOperationException("Kick signed Netbeast out. Connect again in Settings \u2192 Streaming."); }
+      } catch (WebException x) { if (StreamHealth.Refused(x)) throw Dropped(); throw; }        // (no internet, or Kick having trouble: still signed in)
+      if (Json.Text(json, "access_token") == "") throw new InvalidOperationException("Kick's answer made no sense");
       Keep(json);
       var next = Json.Text(json, "refresh_token");
       if (next != "") StreamAccounts.Set("kick.refresh", next);
@@ -488,10 +510,26 @@ static class KickStream {
     using (var w = Web.Client()) {
       w.Headers[HttpRequestHeader.Authorization] = "Bearer " + Token();
       w.Headers[HttpRequestHeader.Accept] = "application/json";
-      if (method == "GET") return w.DownloadString("https://api.kick.com/public/" + path);
+      if (method == "GET") return w.DownloadString(ApiBase + path);
       w.Headers[HttpRequestHeader.ContentType] = "application/json";
-      return w.UploadString("https://api.kick.com/public/" + path, method, body);
+      return w.UploadString(ApiBase + path, method, body);
     }
+  }
+
+  static void FindName() { var name = Json.Text(Call("GET", "v1/users", null), "name"); if (name != "") StreamAccounts.Set("kick.name", name); }
+  static Exception Dropped() { Disconnect(); StreamHealth.MarkLost("Kick"); return new InvalidOperationException("Kick signed Netbeast out. Connect again in Settings \u2192 Streaming."); }
+
+  // Reads your own channel; throws when Kick has signed Netbeast out or can't be reached
+  public static void Check() {
+    for (int i = 0; ; i++) {
+      try { Call("GET", "v1/channels", null); break; }
+      catch (WebException x) {
+        if (!StreamHealth.Unauthorized(x)) throw;
+        if (i > 0) throw Dropped();
+        lock (gate) access = null;                             // ended early: try once more with a new one
+      }
+    }
+    if (Login == "" || Login == "your channel") Program.Try(FindName);
   }
 
   public static string CategoryFor(string name, out string found) {
@@ -647,7 +685,8 @@ static class YouTubeStream {
       try {
         json = BrowserSignIn.Post(OAuthBase + "/token", BrowserSignIn.Form("grant_type", "refresh_token", "client_id", StreamAccounts.Get("yt.id"),
           "client_secret", StreamAccounts.Get("yt.secret"), "refresh_token", StreamAccounts.Get("yt.refresh")));
-      } catch (WebException) { Disconnect(); throw new InvalidOperationException("YouTube signed Netbeast out. Connect again in Settings \u2192 Streaming."); }
+      } catch (WebException x) { if (StreamHealth.Refused(x)) throw Dropped(); throw; }        // (no internet, or Google having trouble: still signed in)
+      if (Json.Text(json, "access_token") == "") throw new InvalidOperationException("Google's answer made no sense");
       Keep(json);
       return access;
     }
@@ -663,6 +702,11 @@ static class YouTubeStream {
       }
     } catch (WebException x) { throw new Exception(Explain(x)); }
   }
+
+  static Exception Dropped() { Disconnect(); StreamHealth.MarkLost("YouTube"); return new InvalidOperationException("YouTube signed Netbeast out. Connect again in Settings \u2192 Streaming."); }
+
+  // Asks Google for a fresh pass, which only works while the sign-in is still good (and doesn't use any of YouTube's daily limit)
+  public static void Check() { lock (gate) { access = null; Token(); } }
 
   // Turns YouTube's raw HTTP errors into something the person can act on
   static string Explain(WebException x) {

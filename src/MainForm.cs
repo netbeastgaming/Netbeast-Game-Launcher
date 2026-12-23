@@ -90,6 +90,11 @@ class MainForm : Form {
       }
     }) { IsBackground = true }.Start();
     StreamerMode.Status += msg => Program.Try(() => BeginInvoke((Action)(() => { if (!Settings.StreamerMode) return; streamNote = msg.Replace("Streamer mode: ", "Last change: "); var line = ShortStreamer(msg); lastStreamerMsg = line; status.Text = line; if (friends != null) friends.SetStreamer(msg); ShowStreamBadge(); })));
+    // streamer mode: are the connected platforms still signed in?
+    StreamHealth.Changed += () => Program.Try(() => BeginInvoke((Action)StreamChecked));
+    var checkTimer = new System.Windows.Forms.Timer { Interval = 15000 };
+    checkTimer.Tick += delegate { if (sampleMode) return; StreamHealth.RunIfDue(); if (askReconnect) AskReconnect(); };
+    checkTimer.Start();
     // the status line is shown in the bottom bar (left of the Close-launchers icon); this label is just its off-screen text holder
     status.TextChanged += delegate { statusStamp = DateTime.UtcNow; monitor.SetStatus(status.Text); };
     statusRevert.Tick += delegate {
@@ -351,7 +356,7 @@ class MainForm : Form {
     streamBadge = ViewButton("\u25CF  STREAMER MODE", "Streamer mode is on: your stream title follows your games. Click for settings.");
     streamBadge.Width = 150; streamBadge.Font = Theme.Font(9f, FontStyle.Bold);
     streamBadge.BackColor = Color.FromArgb(200, 30, 60); streamBadge.FlatAppearance.MouseOverBackColor = Color.FromArgb(230, 50, 80);
-    streamBadge.Click += delegate { SettingsWindow.NextPage = "Streaming"; OpenSettings(); };
+    streamBadge.Click += delegate { SettingsWindow.NextPage = "Streaming"; OpenSettings(); ShowStreamBadge(); };
     views.Controls.Add(streamBadge);
     views.Controls.Add(sortButton);
     gridButton = ViewButton("\u25A6", "Grid view");
@@ -570,10 +575,44 @@ class MainForm : Form {
     for (int i = 0; i < parts.Length; i++) if (parts[i].Length > 46) parts[i] = parts[i].Substring(0, 45).TrimEnd() + "\u2026";
     return string.Join("  \u00B7  ", parts);
   }
+  // ---------- a platform signed Netbeast out: ask to connect it again ----------
+  readonly HashSet<string> toldLost = new HashSet<string>();
+  bool askReconnect; ReconnectPrompt reconnectPrompt;
+  void StreamChecked() {
+    if (IsDisposed) return;
+    ShowStreamBadge();
+    if (!Settings.StreamerMode) return;
+    var lost = StreamHealth.NeedReconnecting();
+    toldLost.RemoveWhere(p => !lost.Contains(p));
+    if (lost.All(p => toldLost.Contains(p))) return;            // told once per run; the badge stays until it's fixed
+    foreach (var p in lost) toldLost.Add(p);
+    askReconnect = true;
+    if (!CanAsk()) Program.Try(() => tray.ShowBalloonTip(8000, StreamHealth.Names(lost) + (lost.Count == 1 ? " needs reconnecting" : " need reconnecting"), "Your stream category won't change there until you connect again in Netbeast.", ToolTipIcon.Warning));
+    AskReconnect();
+  }
+  // never on top of a game, and only when Netbeast's window is there to be seen
+  bool CanAsk() { return PlayTracker.Current == null && Visible && WindowState != FormWindowState.Minimized && Enabled; }
+  void AskReconnect() {
+    var lost = StreamHealth.NeedReconnecting();
+    if (lost.Count == 0 || !Settings.StreamerMode) { askReconnect = false; return; }
+    if (!CanAsk()) return;                                      // asked again by the timer
+    askReconnect = false;
+    if (reconnectPrompt != null && !reconnectPrompt.IsDisposed) reconnectPrompt.Close();
+    reconnectPrompt = new ReconnectPrompt(lost, () => Reconnect(lost[0]));
+    reconnectPrompt.Location = new Point(Left + (Width - reconnectPrompt.Width) / 2, Top + 90);
+    reconnectPrompt.Show(this);
+  }
+  void Reconnect(string platform) { SettingsWindow.NextPage = "Streaming"; SettingsWindow.ReconnectOnOpen = platform; OpenSettings(); StreamChecked(); }
+
   void ShowStreamBadge() {
     badgeShown = Settings.StreamerMode;
+    var lost = Settings.StreamerMode ? StreamHealth.NeedReconnecting() : new List<string>();
+    streamBadge.Text = lost.Count == 0 ? "\u25CF  STREAMER MODE" : "\u26A0  RECONNECT " + (lost.Count == 1 ? lost[0].ToUpper() : lost.Count.ToString());
+    streamBadge.Width = lost.Count == 0 ? 150 : 178;
+    streamBadge.BackColor = lost.Count == 0 ? Color.FromArgb(200, 30, 60) : Color.FromArgb(190, 110, 0);
+    streamBadge.FlatAppearance.MouseOverBackColor = lost.Count == 0 ? Color.FromArgb(230, 50, 80) : Color.FromArgb(220, 135, 20);
     streamBadge.Visible = Settings.StreamerMode && !Settings.Minimal;
-    tips.SetToolTip(streamBadge, "Streamer mode is on" + (TwitchStream.Connected ? " (Twitch: " + TwitchStream.Login + ")" : " \u2014 Twitch isn't connected yet") +
+    tips.SetToolTip(streamBadge, (lost.Count > 0 ? StreamHealth.Names(lost) + (lost.Count == 1 ? " needs" : " need") + " reconnecting. " : "") + "Streamer mode is on" + (TwitchStream.Connected ? " (Twitch: " + TwitchStream.Login + ")" : " \u2014 Twitch isn't connected yet") +
       (streamNote != "" ? "\n" + streamNote : "") + "\nClick for settings.");
     FitViews();
   }
@@ -590,7 +629,7 @@ class MainForm : Form {
       w += 46;                                               // Settings (minimal)
       if (minCloseButton != null) w += 46;                   // Close launchers (minimal, Windows)
     }
-    if (streamBadge != null && Settings.StreamerMode && !Settings.Minimal) w += 156;
+    if (streamBadge != null && Settings.StreamerMode && !Settings.Minimal) w += streamBadge.Width + 6;
     if (viewsPanel.Width != w) viewsPanel.Width = w;
   }
   bool fullScreen;

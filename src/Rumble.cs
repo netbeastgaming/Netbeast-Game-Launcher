@@ -183,11 +183,14 @@ static class RumbleStream {
     return c;
   }
 
+  // Opens your content page; throws when Rumble has signed Netbeast out or can't be reached
+  public static void Check() { List<Stream> s; Content(out s); }
+
   // Your content page: the page key and your videos, newest first (live streams only)
   internal static string Content(out List<Stream> streams) {
     var r = Send("GET", "/account/content", null, Session(), null);
     if (r.Status >= 300 && r.Status < 400 && (r.Location.Contains("auth.") || r.Location.Contains("login"))) {
-      StreamAccounts.Set("rumble.session", null, "rumble.cookies", null);
+      StreamAccounts.Set("rumble.session", null, "rumble.cookies", null); StreamHealth.MarkLost("Rumble");
       throw new InvalidOperationException("Rumble signed Netbeast out. Connect again in Settings \u2192 Streaming.");
     }
     if (r.Status != 200) throw new InvalidOperationException("Rumble's content page didn't open (error " + r.Status + ").");
