@@ -270,7 +270,9 @@ static class StreamerMode {
       });
       if (Settings.StreamYouTube && YouTubeStream.Connected) each("YouTube", () => {
         var cat = YouTubeStream.CategoryId(IdleCategory, g != null);
-        return YouTubeStream.SetBroadcast(title, cat) ? (g != null ? "Gaming" : "category for " + IdleCategory) : "no live or scheduled stream to change";
+        try { if (YouTubeStream.SetBroadcast(title, cat)) return g != null ? "Gaming" : "category for " + IdleCategory; }
+        catch (Exception x) { if (x.Message != YouTubeStream.NotEnabled) throw; }       // a channel that hasn't got live streaming can't be live either
+        return "stream is not live";
       });
       if (Settings.StreamRumble && RumbleStream.Connected) each("Rumble", () => {
         var set = RumbleStream.SetCategory(g != null ? g.Name : null, IdleCategory);
@@ -715,6 +717,7 @@ static class YouTubeStream {
   // Asks Google for a fresh pass, which only works while the sign-in is still good (and doesn't use any of YouTube's daily limit)
   public static void Check() { lock (gate) { access = null; Token(); } }
 
+  internal const string NotEnabled = "live streaming isn't enabled on your YouTube channel yet";
   // Turns YouTube's raw HTTP errors into something the person can act on
   static string Explain(WebException x) {
     string reason = "", msg = ""; int code = 0;
@@ -728,7 +731,7 @@ static class YouTubeStream {
         if (errs != null && errs.Count > 0) reason = Json.At(errs[0], "reason") as string ?? "";
       } } catch { }
     }
-    if (reason == "liveStreamingNotEnabled") return "live streaming isn't enabled on your YouTube channel yet \u2014 turn it on at youtube.com \u2192 Create \u2192 Go live (it can take up to 24 hours the first time)";
+    if (reason == "liveStreamingNotEnabled") return NotEnabled;
     if (reason == "insufficientPermissions" || code == 401) return "YouTube needs reconnecting in Settings \u2192 Streaming";
     if (reason == "quotaExceeded" || reason == "rateLimitExceeded") return "YouTube's daily API limit was reached \u2014 it'll work again tomorrow";
     if (reason == "accessNotConfigured") return "the YouTube Data API isn't enabled for this build";
