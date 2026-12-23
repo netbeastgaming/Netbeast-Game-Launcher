@@ -1059,6 +1059,7 @@ class SettingsWindow : Form {
       sw.Click += delegate {
         bool now = !get(key); set(key, now);
         sw.Text = now ? "On" : "Off"; sw.BackColor = now ? Theme.Accent : Theme.Panel;
+        if (key == "overlay" && now) Program.Try(Overlay.Preview);      // flash it so you can see it works
       };
       row.Controls.Add(sw);
       box.Controls.Add(row);
