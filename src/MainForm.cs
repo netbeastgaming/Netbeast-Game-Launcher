@@ -55,6 +55,7 @@ class MainForm : Form {
   readonly System.Windows.Forms.Timer hoverWait = new System.Windows.Forms.Timer { Interval = 550 };
   GameTile hoverTile;
   readonly System.Windows.Forms.Timer statsTimer = new System.Windows.Forms.Timer { Interval = 2000 };
+  Snapshot lastSnap = new Snapshot();     // latest CPU/GPU readings, also fed to the in-game overlay
   int statsBusy;
 
   public MainForm(bool hidden, EventWaitHandle wakeHandle) {
@@ -937,7 +938,7 @@ class MainForm : Form {
     ThreadPool.QueueUserWorkItem(delegate {
       Snapshot s = null;
       try { s = SystemInfo.Read(); } catch { }
-      ui.Post(delegate { statsBusy = 0; if (s != null) monitor.Display(s); }, null);
+      ui.Post(delegate { statsBusy = 0; if (s != null) { lastSnap = s; monitor.Display(s); } }, null);
     });
   }
 
@@ -1010,7 +1011,8 @@ class MainForm : Form {
   void SideFps(int fps, string game, string noFps) {
     if (!IsHandleCreated) return;
     BeginInvoke((Action)(() => {
-      Overlay.Update(fps >= 0 && game != null, fps, Sensor.CpuTemp());   // the on-screen overlay over the game
+      var s = lastSnap;
+      Overlay.Update(fps >= 0 && game != null, fps, s.CpuTemp, s.Cpu, s.Gpu, s.GpuTemp);   // the on-screen overlay, shown only over the game
       if (fps >= 0 && game != null) {
         sideFps.ForeColor = fps >= 60 ? Color.FromArgb(70, 230, 140) : fps >= 30 ? Theme.Gold : Color.FromArgb(255, 100, 100);
         sideFps.Text = "\u25B6 " + game + "   \u2022   " + fps + " FPS"; sideFps.Visible = true;
