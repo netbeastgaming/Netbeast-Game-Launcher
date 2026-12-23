@@ -37,8 +37,9 @@ static class Voice {
   static void SetInput(Type tEngine, object e) {
     int dev = Mic.IndexOf(Settings.VoiceDevice);
     if (dev >= 0) {
+      Mic.CaptureStream stream = null;
       try {
-        var stream = new Mic.CaptureStream(dev);
+        stream = new Mic.CaptureStream(dev);
         var asmSpeech = tEngine.Assembly;
         var tFmt = asmSpeech.GetType("System.Speech.AudioFormat.SpeechAudioFormatInfo", true);
         var tBits = asmSpeech.GetType("System.Speech.AudioFormat.AudioBitsPerSample", true);
@@ -48,7 +49,12 @@ static class Voice {
         micStream = stream;
         Log("voice input: \"" + Settings.VoiceDevice + "\" (device " + dev + ")");
         return;
-      } catch (Exception ex) { Log("chosen mic failed, using default: " + ex.Message); if (micStream != null) { Program.Try(micStream.Dispose); micStream = null; } }
+      } catch (Exception ex) {
+        var inner = ex.InnerException ?? ex;    // Invoke() wraps the real cause in TargetInvocationException
+        Log("chosen mic failed, using default: " + inner.GetType().Name + ": " + inner.Message);
+        if (stream != null) Program.Try(stream.Dispose);   // never orphan a half-opened device (its callback delegate would be collected -> crash)
+        micStream = null;
+      }
     }
     tEngine.GetMethod("SetInputToDefaultAudioDevice", Type.EmptyTypes).Invoke(e, null);
   }
