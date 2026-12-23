@@ -1,4 +1,4 @@
-# Netbeast
+# Netbeast Gaming Launcher
 
 A dark-themed game hub that puts all your games in one place. Runs on Windows and Linux.
 
@@ -38,8 +38,8 @@ A dark-themed game hub that puts all your games in one place. Runs on Windows an
 - **Now playing**: a banner shows the game you launched and how long you've been playing, and clears itself when the game closes.
 - **Drives and duplicates**: every game shows which drive it's on. The Drives & duplicates window shows free space and games per drive, lets you filter by drive, and lists games installed more than once. Netbeast rescans when a drive is plugged in or removed.
 - **Theme manager**: seven built-in themes plus any accent colour, with a live preview.
-- **Real CPU temperature** (Windows, optional): turn on "CPU temperature and game FPS" in Settings, then click CPU TEMP in the bottom bar to start it (Windows asks permission). Game FPS can work with no prompts at all: "Allow game FPS" adds your account to Windows' Performance Log Users group once. Netbeast installs the free, signed PawnIO driver it includes and a small helper that runs with administrator rights from Program Files; Netbeast itself stays a normal program. On Linux, CPU temperature comes from the system's own sensors.
-- **Game FPS**: while a game from your library is open, its frames per second show at the right of the bottom bar (Windows, needs CPU temperature turned on). FPS comes from the frame events Windows already reports, updated about five times a second, with nothing injected into games.
+- **Real CPU temperature** (Windows, optional): click "Set up (one time)" under Settings → Performance. Windows asks permission once; after that the helper starts by itself when you sign in, with no more prompts. Netbeast installs the free, signed PawnIO driver it includes and a small helper that runs with administrator rights from Program Files; Netbeast itself stays a normal program. On Linux, CPU temperature comes from the system's own sensors.
+- **Game FPS**: while a game from your library is open, its frames per second show in the left menu, and optionally in a small in-game overlay (Windows; part of the CPU temperature setup). FPS comes from the frame events Windows already reports, with nothing injected into games.
 - **Epic games without the Epic launcher** (Windows): Epic games that can run offline start directly. Games that need Epic's online sign-in start directly once you sign in to Epic in Settings. Fortnite, and any game that can't start this way, still opens through the Epic Games Launcher. The approach follows the open-source [Legendary](https://github.com/legendary-gl/legendary) project; your Epic sign-in is stored encrypted for your Windows account only.
 - **Steam games without Steam** (Windows, optional): starred Steam games (no Steam copy protection) start from their own program, using the launch settings Steam itself keeps.
 - **Xbox app and Microsoft Store games** (Windows): PC Game Pass and other Microsoft Store games are found and started through Windows.
@@ -53,6 +53,12 @@ A dark-themed game hub that puts all your games in one place. Runs on Windows an
 - **See-through windows** (optional): turn on transparency in Settings → Appearance and pick how see-through.
 - **Controller polling rate** (Windows): Settings → Controller measures how many updates a second each controller really sends (USB or Bluetooth, PlayStation, Switch Pro, Xbox and others), and links to [HIDUSBF](https://github.com/LordOfMice/hidusbf) for raising it. HIDUSBF isn't included; you download and run it yourself.
 - **Keyboard & mouse mapping**: with [AntiMicroX](https://github.com/AntiMicroX/antimicrox) installed (free, GPL-3.0, not included), give any game a mapping profile from its right-click menu. Netbeast loads it when the game starts and unloads it when the game closes.
+- **Voice commands** (Windows, optional): say "Netbeast, open Fortnite" or "Netbeast, close the game", and control the Spotify player. A 7-second countdown with Cancel shows before a game opens. Pick your microphone and how strict it is in Settings. Speech is recognised on your PC by Windows; nothing is recorded or sent.
+- **Global quick launch** (Windows): press Ctrl+Alt+Space anywhere (or Ctrl+Shift+Space if that's taken) to search and start a game.
+- **Display profiles** (Windows): give a game its own resolution and refresh rate; Netbeast switches when it starts and switches back when it closes.
+- **Spotify player**: a mini player in the left menu and a bigger one on the right.
+- **Free games & deals**: Epic's current free games and price drops on your Steam wishlist.
+- **Your library, your way**: collections, star ratings, completion status, notes, a wishlist, playtime stats, screenshots and per-game launch options.
 - **Cloud save** (Settings → General): keeps settings, collections, ratings, notes and playtime the same on all your PCs through a folder you already sync (OneDrive, Dropbox, Google Drive…). No Netbeast server or account. Sign-ins, webhooks, game folders and launch options are never copied.
 - **Weekly Gaming Wrapped**: opens by itself every Sunday with your week and your all-time stats.
 - **Discord inside Netbeast**: the Discord button in the bottom bar opens Discord's own web app in a Netbeast window (servers, DMs, calls), without the Discord app. Closing the window keeps you connected; right-click the button to close it completely or sign out. You sign in on Discord's own page.
@@ -60,13 +66,13 @@ A dark-themed game hub that puts all your games in one place. Runs on Windows an
 - **Streamer mode** (Twitch, Kick, Rumble, TikTok, YouTube): when you start a game from Netbeast, your stream's category switches to that game automatically; when it closes, it switches to the category you pick (Just Chatting by default). Changing the title too is optional. Twitch and YouTube connect with one click and a code (twitch.tv/activate, google.com/device). Kick uses your own free app keys. Rumble has no API for apps, so Netbeast shows Rumble's own sign-in page in a window (Google, Apple and two-step sign-in work; only Rumble's sign-in cookies are kept, encrypted) and edits your stream the way rumble.com does and sets your live stream's category to Gaming and the matching game, or to your after-game category such as Just Chatting; it only touches a stream that's live or coming up. TikTok works through StreamElements SE.Live (needs to be installed): Netbeast sets the TikTok category in SE.Live's settings for your next Go Live, learning each game's TikTok category the first time you pick it in SE.Live. Netbeast tests the connections regularly (or on demand in Settings) and asks you to reconnect a platform that signed out. The STREAMER MODE button next to the search bar turns it on (red) and off (grey).
 - **Game priority** (Windows): optionally run games you start from Netbeast at Above normal or High priority.
 - **Controller support**: move around Netbeast with an Xbox-style controller (XInput on Windows, standard gamepads on Linux). Netbeast only listens when it's the window in front.
-- **Extras**: a 3D flythrough intro — the camera races through a neon tunnel of light to the Netbeast logo, which locks in with a shockwave, over a loading bar (it can be turned off). Launch animation, tray mode, start at login.
+- **Extras**: a 3D flythrough intro — the camera races through a neon tunnel of light to the Netbeast logo, which locks in with a shockwave, over a loading bar. Built-in arcade games, holiday themes with falling snow, launch animation, tray mode, start with Windows.
 
 Netbeast does not bypass launchers or copy protection. Games that need a launcher still start through it.
 
 ## Windows
 
-Download `Netbeast.exe` from [Releases](../../releases) and run it. Needs Windows 10 or 11 (.NET Framework 4.8 is built in).
+Download `Netbeast-Setup.exe` (installer) or `Netbeast.exe` (runs on its own) from [Releases](../../releases). Needs Windows 10 or 11 (.NET Framework 4.8 is built in).
 
 To build it yourself, run `build.bat`.
 
@@ -120,7 +126,7 @@ Netbeast includes PawnIO by namazso (GPL-2.0) and two PawnIO modules (LGPL-2.1),
 
 ## Notes
 
-- Settings and added games are stored in `%AppData%\Netbeast` on Windows and `~/.config/Netbeast` on Linux.
+- Settings and added games are stored in `%AppData%\Netbeast Gaming Launcher` on Windows and `~/.config/Netbeast Gaming Launcher` on Linux.
 - If something goes wrong, details are written to `Netbeast-error.txt` on your desktop.
 - Weather data comes from [Open-Meteo](https://open-meteo.com/) (no account needed).
 
