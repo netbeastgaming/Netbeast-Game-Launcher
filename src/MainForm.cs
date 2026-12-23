@@ -218,11 +218,11 @@ class MainForm : Form {
 
     // Tools \u25BE
     var toolsMenu = new ContextMenuStrip { Renderer = new DarkMenu() };
-    var miDrives = mk("\uD83D\uDCBE  Drives & duplicates"); miDrives.Click += delegate { OpenStorage(); };
-    var miSaves = mk("\uD83D\uDCBE  Saves & shader cache"); miSaves.Click += delegate { ToolsWindow.Open(this, games.Where(g => !Settings.Hidden.Contains(g.Store)).ToList()); };
-    var miCheats = mk("\uD83D\uDCA1  Tips & cheats"); miCheats.Click += delegate { CheatsWindow.Open(this, games, null); };
+    var miDrives = mk("\uD83D\uDDC4\uFE0F  Drives && duplicates"); miDrives.Click += delegate { OpenStorage(); };
+    var miSaves = mk("\uD83D\uDCBE  Saves && shader cache"); miSaves.Click += delegate { ToolsWindow.Open(this, games.Where(g => !Settings.Hidden.Contains(g.Store)).ToList()); };
+    var miCheats = mk("\uD83D\uDCA1  Tips && cheats"); miCheats.Click += delegate { CheatsWindow.Open(this, games, null); };
     var miHidden = mk("\uD83D\uDE48  Hidden games"); miHidden.Click += delegate { HiddenWindow.Open(this, games, () => ShowGames()); };
-    var miBackup = mk("\uD83D\uDCBE  Back up / restore\u2026"); miBackup.Click += delegate { BackupWindow.Open(this); };
+    var miBackup = mk("\uD83D\uDCE6  Back up / restore\u2026"); miBackup.Click += delegate { BackupWindow.Open(this); };
     var toolsItems = new List<ToolStripItem> { miDrives, miSaves, miCheats, miHidden, miBackup };
     if (!Program.Linux) {
       if (Program.IsAdmin()) { var adm = mk("\u2714  Running as administrator"); adm.Enabled = false; toolsItems.Add(adm); }
@@ -326,7 +326,7 @@ class MainForm : Form {
     minimalButton = ViewButton("\u25AD", "");
     minimalButton.Click += delegate { Settings.Minimal = !Settings.Minimal; Settings.Save(); ApplyMinimal(); };
     views.Controls.Add(minimalButton);
-    // tips & cheats now live in the sidebar menu (under "Saves & shader cache"), not as a top-bar icon
+    // tips & cheats now live in the sidebar menu (under "Saves && shader cache"), not as a top-bar icon
     viewsPanel = views;
     // the Spotify player (Windows): opens a panel on the right
     if (!Program.Linux) {
@@ -776,7 +776,7 @@ class MainForm : Form {
     tray.ContextMenuStrip.Items.Add(new ToolStripSeparator());
     tray.ContextMenuStrip.Items.Add("\u2699  Settings", null, delegate { ShowFromTray(); OpenSettings(); });
     tray.ContextMenuStrip.Items.Add("\uD83D\uDCC5  Upcoming games", null, delegate { ShowFromTray(); UpcomingWindow.Open(this); });
-    tray.ContextMenuStrip.Items.Add("\uD83D\uDCBE  Saves & shader cache", null, delegate { ShowFromTray(); RunCommand("/tools"); });
+    tray.ContextMenuStrip.Items.Add("\uD83D\uDCBE  Saves && shader cache", null, delegate { ShowFromTray(); RunCommand("/tools"); });
     tray.ContextMenuStrip.Items.Add("\u21BB  Rescan library", null, delegate { Rescan(true); });
     tray.ContextMenuStrip.Items.Add(new ToolStripSeparator());
     tray.ContextMenuStrip.Items.Add("Exit", null, delegate { exiting = true; Close(); });
@@ -919,7 +919,7 @@ class MainForm : Form {
       tips.SetToolTip(kv.Value, StoreLabel(kv.Key) + "  \u2014  " + n + (n == 1 ? " game" : " games"));
     }
 
-    var shown = Sorted(games.Where(g => !Settings.Hidden.Contains(g.Store) && !Settings.HiddenGames.Contains(g.Key) && (filter == "All" || g.Store == filter || (filter == "Favorites" && Settings.Favorites.Contains(g.Key)) || (filter == "Wishlist" && Settings.Wishlist.Contains(g.Key)) || (filter.StartsWith("col:") && InCollection(filter.Substring(4), g))) && (driveFilter == null || g.Drive == driveFilter) &&
+    var shown = Sorted(games.Where(g => !Settings.Hidden.Contains(g.Store) && !Settings.HiddenGames.Contains(g.Key) && (filter == "All" || g.Store == filter || (filter == "Favorites" && Settings.Favorites.Contains(g.Key)) || (filter.StartsWith("col:") && InCollection(filter.Substring(4), g))) && (driveFilter == null || g.Drive == driveFilter) &&
       g.Name.IndexOf(search.Text.Trim(), StringComparison.OrdinalIgnoreCase) >= 0)).ToList();
     grid.SuspendLayout();
     while (grid.Controls.Count > 0) grid.Controls[0].Dispose();
@@ -1096,19 +1096,7 @@ class MainForm : Form {
         if (MessageBox.Show(this, "Uninstall " + g.Name + "?\n\nThis runs the game's own uninstaller (or opens where you can remove it). Netbeast won't delete anything itself.", "Uninstall " + g.Name, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes) Uninstall(g);
       })); });
 
-    if (g.Store != "Emulators")
-      m.Items.Add("\uD83D\uDCBE  Back up saves now", null, delegate {
-        status.Text = "Backing up " + g.Name + "'s saves\u2026";
-        new Thread(() => {
-          string msg;
-          try {
-            var problem = SaveManifest.Update();
-            int n = 0; var zip = problem == null ? Saves.Backup(g, out n) : null;
-            msg = problem ?? (zip == null ? "No save files found for " + g.Name + " on this PC" : "Backed up " + n + " save files for " + g.Name);
-          } catch (Exception x) { msg = "Couldn't back up " + g.Name + ": " + x.Message; }
-          ui.Post(delegate { status.Text = msg; }, null);
-        }) { IsBackground = true }.Start();
-      });
+    // (per-game save backup lives in Tools ▸ Saves && shader cache, alongside auto-backup — one clear home)
     // keyboard/mouse mapping through AntiMicroX
     var map = new ToolStripMenuItem("\uD83C\uDFAE  Controller mapping (AntiMicroX)");
     map.DropDownItems.Add("\u2026");                       // filled in when opened, so nothing is checked for every game up front
@@ -1138,11 +1126,11 @@ class MainForm : Form {
     m.Items.Add("\u2139  Game info (IGDB)", null, delegate {
       BeginInvoke((Action)(() => { if (GameInfoWindow.Open(this, g)) { SettingsWindow.NextPage = "Games"; OpenSettings(); } }));
     });
-    m.Items.Add("\uD83D\uDCA1  Tips & cheats", null, delegate { BeginInvoke((Action)(() => CheatsWindow.Open(this, games, g))); });
+    m.Items.Add("\uD83D\uDCA1  Tips && cheats", null, delegate { BeginInvoke((Action)(() => CheatsWindow.Open(this, games, g))); });
     if (g.Store == "Steam")
       m.Items.Add("\uD83C\uDFC6  Achievements", null, delegate { BeginInvoke((Action)(() => AchievementsWindow.Open(this, g))); });
     if (g.Copies != null)
-      m.Items.Add("\uD83D\uDCBE  " + g.Copies.Count + " copies installed \u2014 see Drives & duplicates", null, delegate { BeginInvoke((Action)OpenStorage); });
+      m.Items.Add("\uD83D\uDCBE  " + g.Copies.Count + " copies installed \u2014 see Drives && duplicates", null, delegate { BeginInvoke((Action)OpenStorage); });
     if (g.Folder != null)
       m.Items.Add("\uD83D\uDCC1  Open install folder", null, delegate { Program.Try(() => Program.Open(g.Folder)); });
     if (g.Store == "Added")

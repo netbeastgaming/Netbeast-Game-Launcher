@@ -58,6 +58,7 @@ class PollingTester : Form {
   readonly Meter[] xbox = new Meter[4];
   readonly ListView list;
   readonly System.Windows.Forms.Timer second = new System.Windows.Forms.Timer { Interval = 1000 };
+  readonly System.Diagnostics.Stopwatch clock = new System.Diagnostics.Stopwatch();   // the WinForms timer drifts, so measure the real elapsed time
   volatile bool running = true;
 
   PollingTester() {
@@ -113,7 +114,7 @@ class PollingTester : Form {
         }
       } catch { }   // no XInput on this PC
     }) { IsBackground = true, Priority = ThreadPriority.AboveNormal }.Start();
-    second.Start();
+    clock.Restart(); second.Start();
   }
 
   void Stop() {
@@ -164,10 +165,13 @@ class PollingTester : Form {
   }
 
   void Tally() {
+    double secs = clock.Elapsed.TotalSeconds; clock.Restart();
+    if (secs < 0.2) return;                              // too soon to be meaningful
     var all = new List<Meter>(raw.Values);
     lock (xbox) foreach (var x in xbox) if (x != null) all.Add(x);
     foreach (var m in all) {
-      lock (xbox) { m.Rate = m.Count; m.Count = 0; }
+      int c; lock (xbox) { c = m.Count; m.Count = 0; }
+      m.Rate = (int)Math.Round(c / secs);               // updates per real second, not per (drifting) timer tick
       m.Peak = Math.Max(m.Peak, m.Rate);
     }
     list.BeginUpdate();

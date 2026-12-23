@@ -337,15 +337,17 @@ class SpotifyView : Panel {
       if (starting) return;          // once only: setting up the same player twice fails
       starting = true;
       try {
-        try { await view.EnsureCoreWebView2Async(await SpotifyHost.Env()); }
-        catch (System.Runtime.InteropServices.COMException x) {
-          if (x.HResult != unchecked((int)0x8007139F)) throw;
-          // "not in the correct state": Windows was still busy with the intro's player; wait a moment and try once more
-          SpotifyHost.ForgetEnv();
-          await System.Threading.Tasks.Task.Delay(1500);
-          host.Controls.Remove(view); Program.Try(view.Dispose);
-          view = NewView(); host.Controls.Add(view); view.CreateControl();
-          await view.EnsureCoreWebView2Async(await SpotifyHost.Env());
+        // "not in the correct state" (0x8007139F): the intro player still holds the shared Spotify data folder.
+        // Retry for several seconds, recreating the view each time, until the intro releases it.
+        for (int attempt = 0; ; attempt++) {
+          try { await view.EnsureCoreWebView2Async(await SpotifyHost.Env()); break; }
+          catch (System.Runtime.InteropServices.COMException x) {
+            if (x.HResult != unchecked((int)0x8007139F) || attempt >= 6) throw;
+            SpotifyHost.ForgetEnv();
+            await System.Threading.Tasks.Task.Delay(1200);
+            host.Controls.Remove(view); Program.Try(view.Dispose);
+            view = NewView(); host.Controls.Add(view); view.CreateControl();
+          }
         }
         view.CoreWebView2.Settings.AreDevToolsEnabled = false;
         view.CoreWebView2.Settings.IsZoomControlEnabled = false;
