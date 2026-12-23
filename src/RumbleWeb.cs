@@ -412,6 +412,26 @@ class SpotifyView : Panel {
   }
   void Unmute() { mutedForOther = false; Program.Try(() => { if (view.CoreWebView2 != null) view.CoreWebView2.IsMuted = false; }); }
 
+  // Voice/media control of the embedded Spotify player: "next", "prev", "pause", "play".
+  public static void Media(string action) {
+    var list = all.ToArray(); if (list.Length == 0) return;
+    var playing = list.FirstOrDefault(v => v.view.CoreWebView2 != null && v.view.CoreWebView2.IsDocumentPlayingAudio);
+    var target = playing ?? list[list.Length - 1];
+    target.DoMedia(action);
+  }
+  void DoMedia(string action) {
+    var core = view.CoreWebView2; if (core == null) return;
+    if (action == "next" || action == "prev") {
+      var sel = action == "next" ? "control-button-skip-forward" : "control-button-skip-back";
+      Program.Try(() => { var _ = core.ExecuteScriptAsync("(function(){var b=document.querySelector('[data-testid=\"" + sel + "\"]');if(b)b.click();})()"); });
+      return;
+    }
+    bool isPlaying = core.IsDocumentPlayingAudio;
+    if (action == "pause" && !isPlaying) return;      // already paused
+    if (action == "play" && isPlaying) return;        // already playing
+    Program.Try(() => { var _ = core.ExecuteScriptAsync("(function(){var b=document.querySelector('[data-testid=\"play-pause-button\"]');if(b)b.click();})()"); });
+  }
+
   public new void Load() {
     if (view.CoreWebView2 == null) return;
     var uri = Current(); var p = uri.Split(':');

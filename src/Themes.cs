@@ -29,7 +29,7 @@ static class Themes {
   public static readonly Color[] Accents = {
     C(112, 92, 255), C(56, 132, 255), C(0, 190, 230), C(30, 190, 120), C(255, 196, 40), C(255, 120, 40), C(230, 50, 80), C(255, 60, 170) };
 
-  public static ThemePreset Find(string name) { return All.FirstOrDefault(t => t.Name == name) ?? All[0]; }
+  public static ThemePreset Find(string name) { return All.Concat(Seasonal).FirstOrDefault(t => t.Name == name) ?? All[0]; }
 
   // ---------- holiday dress-up ----------
   // Each holiday has a date range (recurring every year) and its own colours and greeting. While a holiday is on and
@@ -47,17 +47,20 @@ static class Themes {
 
   public static readonly Holiday[] Holidays = {
     new Holiday("New Year", "Happy New Year", "\uD83C\uDF86", 12, 31, 1, 2,
-      new ThemePreset("", C(10, 11, 16), C(20, 21, 28), C(32, 33, 44), C(48, 49, 64), C(255, 200, 70), C(210, 215, 235))),
+      new ThemePreset("New Year's", C(10, 11, 16), C(20, 21, 28), C(32, 33, 44), C(48, 49, 64), C(255, 200, 70), C(210, 215, 235))),
     new Holiday("Valentine's Day", "Happy Valentine's Day", "\uD83D\uDC97", 2, 13, 2, 14,
-      new ThemePreset("", C(18, 10, 15), C(31, 18, 26), C(46, 28, 40), C(66, 40, 56), C(255, 70, 150), C(255, 165, 205))),
+      new ThemePreset("Valentine's", C(18, 10, 15), C(31, 18, 26), C(46, 28, 40), C(66, 40, 56), C(255, 70, 150), C(255, 165, 205))),
     new Holiday("St. Patrick's Day", "Happy St. Patrick's Day", "\u2618", 3, 16, 3, 17,
-      new ThemePreset("", C(10, 16, 12), C(18, 30, 22), C(28, 46, 34), C(42, 64, 50), C(40, 185, 90), C(225, 195, 70))),
+      new ThemePreset("St. Patrick's", C(10, 16, 12), C(18, 30, 22), C(28, 46, 34), C(42, 64, 50), C(40, 185, 90), C(225, 195, 70))),
     new Holiday("Independence Day", "Happy 4th of July", "\uD83C\uDF87", 7, 3, 7, 4,
-      new ThemePreset("", C(12, 14, 22), C(20, 24, 38), C(30, 36, 56), C(46, 54, 80), C(220, 50, 70), C(70, 130, 255))),
+      new ThemePreset("4th of July", C(12, 14, 22), C(20, 24, 38), C(30, 36, 56), C(46, 54, 80), C(220, 50, 70), C(70, 130, 255))),
     new Holiday("Halloween", "Happy Halloween", "\uD83C\uDF83", 10, 24, 10, 31,
-      new ThemePreset("", C(16, 12, 20), C(28, 20, 34), C(42, 30, 50), C(62, 46, 72), C(255, 120, 30), C(175, 95, 235))),
+      new ThemePreset("Halloween", C(16, 12, 20), C(28, 20, 34), C(42, 30, 50), C(62, 46, 72), C(255, 120, 30), C(175, 95, 235))),
     new Holiday("the holidays", "Happy Holidays", "\uD83C\uDF84", 12, 20, 12, 27,
-      new ThemePreset("", C(12, 18, 14), C(20, 30, 24), C(30, 44, 36), C(46, 64, 52), C(222, 52, 62), C(70, 200, 120))) };
+      new ThemePreset("Holiday (Christmas)", C(12, 18, 14), C(20, 30, 24), C(30, 44, 36), C(46, 64, 52), C(222, 52, 62), C(70, 200, 120))) };
+
+  // the holiday looks, also pickable by name in the Theme manager (the auto dress-up above still applies during each date range)
+  public static readonly ThemePreset[] Seasonal = Holidays.Select(h => h.Theme).ToArray();
 
   public static Holiday ActiveHoliday() {
     if (!Settings.HolidayThemes) return null;
@@ -109,6 +112,14 @@ class ThemeWindow : Form {
     flow.Controls.Add(new Label { Text = "Theme manager", AutoSize = false, Size = new Size(670, 40), Font = Theme.Font(18, FontStyle.Bold) });
     flow.Controls.Add(new Label { Text = "Themes", AutoSize = false, Size = new Size(670, 26), Font = Theme.Font(11, FontStyle.Bold) });
     foreach (var t in Themes.All) {
+      var card = new ThemeCard(t) { Margin = new Padding(0, 0, 10, 10) };
+      card.Click += delegate { chosen = card.Preset; Refresh2(); };
+      cards.Add(card); flow.Controls.Add(card);
+    }
+
+    flow.Controls.Add(new Label { Text = "Seasonal", AutoSize = false, Size = new Size(670, 26), Font = Theme.Font(11, FontStyle.Bold), TextAlign = ContentAlignment.BottomLeft });
+    flow.Controls.Add(new Label { Text = "Festive looks you can pick any time. They also dress Netbeast up automatically around each holiday (turn that off in Settings \u2192 Appearance).", AutoSize = false, Size = new Size(670, 36), ForeColor = Theme.Dim, Font = Theme.Font(8.5f) });
+    foreach (var t in Themes.Seasonal) {
       var card = new ThemeCard(t) { Margin = new Padding(0, 0, 10, 10) };
       card.Click += delegate { chosen = card.Preset; Refresh2(); };
       cards.Add(card); flow.Controls.Add(card);

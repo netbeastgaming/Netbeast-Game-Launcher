@@ -386,7 +386,7 @@ class SettingsWindow : Form {
       var voice = Section("\uD83C\uDFA4  Voice commands", 186);
       var voiceOn = Check("Open and close games with my voice", Settings.VoiceCommands, 44);
       var wake = Check("Only when I say \u201CNetbeast\u201D first", Settings.VoiceWake, 74);
-      var voiceNote = Note("Say \u201CNetbeast, open Fortnite\u201D or \u201CNetbeast, close the game\u201D. Uses Windows\u2019 own speech recognition, on this PC: nothing you say is recorded or sent anywhere. A closed game gets 10 seconds to save and quit before it\u2019s stopped.", 38, 104, 430);
+      var voiceNote = Note("Say \u201CNetbeast, open Fortnite\u201D or \u201CNetbeast, close the game\u201D. You can also control the Spotify player: \u201Cskip song\u201D, \u201Cprevious song\u201D, \u201Cpause music\u201D or \u201Cplay music\u201D. Uses Windows\u2019 own speech recognition, on this PC: nothing you say is recorded or sent anywhere. A closed game gets 10 seconds to save and quit before it\u2019s stopped.", 38, 104, 430);
       voiceNote.Height = 70;
       wake.Enabled = Settings.VoiceCommands;
       voiceOn.CheckedChanged += delegate { Settings.VoiceCommands = voiceOn.Checked; wake.Enabled = voiceOn.Checked; Settings.Save(); };
@@ -880,19 +880,30 @@ class SettingsWindow : Form {
   }
 
   Control DiscordSection() {
-    var box = Section("\uD83C\uDFAE  Discord Rich Presence", 210);
-    var on = Check("Show the game I'm playing on my Discord profile", Settings.DiscordRpc, 42);
+    var box = Section("\uD83C\uDFAE  Discord", 348);
+    var on = Check("Rich Presence \u2014 show the game I'm playing on my Discord profile", Settings.DiscordRpc, 42);
     on.CheckedChanged += delegate { Settings.DiscordRpc = on.Checked; Settings.Save(); if (!on.Checked) Program.Try(Discord.Clear); };
     box.Controls.Add(on);
-    box.Controls.Add(Note("While a game is open, Netbeast sets your Discord status to \u201CPlaying <game>\u201D. Needs the Discord desktop app running and a Discord Application ID (free, from the Discord Developer Portal).", 38, 68, 452));
-    var idLabel = new Label { Text = "Discord Application (client) ID:", AutoSize = true, Location = new Point(16, 134), ForeColor = Theme.Dim, Font = Theme.Font(8.5f) };
-    var id = new TextBox { Location = new Point(16, 156), Width = 230, BackColor = Theme.PanelHi, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
+    var reqNote = Note("Rich Presence (the \u201CPlaying <game>\u201D line on your profile) requires the official Discord DESKTOP app to be installed and running on this PC \u2014 the browser version won't work. It also needs a Discord Application ID (free, below).", 38, 68, 452);
+    reqNote.ForeColor = Theme.Gold; box.Controls.Add(reqNote);
+    var idLabel = new Label { Text = "Discord Application (client) ID:", AutoSize = true, Location = new Point(38, 120), ForeColor = Theme.Dim, Font = Theme.Font(8.5f) };
+    var id = new TextBox { Location = new Point(38, 142), Width = 230, BackColor = Theme.PanelHi, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
     if (Settings.DiscordAppId != "") id.Text = Settings.DiscordAppId; else Theme.Placeholder(id, "e.g. 1234567890123456789");
     id.Leave += delegate { Settings.DiscordAppId = id.Text.Trim(); Settings.Save(); };
     var portal = Theme.FlatButton("Open Developer Portal", 180, 30);
-    portal.TextAlign = ContentAlignment.MiddleCenter; portal.Padding = Padding.Empty; portal.BackColor = Theme.PanelHi; portal.Location = new Point(258, 155);
+    portal.TextAlign = ContentAlignment.MiddleCenter; portal.Padding = Padding.Empty; portal.BackColor = Theme.PanelHi; portal.Location = new Point(280, 141);
     portal.Click += delegate { Program.Try(() => Program.Open("https://discord.com/developers/applications")); };
     box.Controls.AddRange(new Control[] { idLabel, id, portal });
+
+    var announce = Check("\u201CNow playing\u201D to a channel \u2014 works WITHOUT the Discord app", Settings.DiscordAnnounce, 196);
+    announce.CheckedChanged += delegate { Settings.DiscordAnnounce = announce.Checked; Settings.Save(); };
+    box.Controls.Add(announce);
+    box.Controls.Add(Note("Posts \u201C\uD83C\uDFAE Now playing: <game>\u201D to a Discord channel when you start a game (and when you finish), using a channel webhook \u2014 no Discord install needed.", 38, 222, 452));
+    var hookLabel = new Label { Text = "Channel webhook URL:", AutoSize = true, Location = new Point(38, 274), ForeColor = Theme.Dim, Font = Theme.Font(8.5f) };
+    var hook = new TextBox { Location = new Point(38, 296), Width = 420, BackColor = Theme.PanelHi, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
+    if (Settings.DiscordAnnounceWebhook != "") hook.Text = Settings.DiscordAnnounceWebhook; else Theme.Placeholder(hook, "https://discord.com/api/webhooks/\u2026");
+    hook.Leave += delegate { Settings.DiscordAnnounceWebhook = hook.Text.Trim(); Settings.Save(); };
+    box.Controls.AddRange(new Control[] { hookLabel, hook });
     return box;
   }
 

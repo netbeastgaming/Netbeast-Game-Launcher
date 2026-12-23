@@ -67,6 +67,14 @@ class GameTile : Control {
       var chip = new RectangleF(10, Height - 29, size.Width + 10, 18);
       using (var p = Theme.Round(chip, 9)) using (var b = new SolidBrush(Theme.StoreColor(Game.Store))) g.FillPath(b, p);
       g.DrawString(chipText, Theme.Font(7.5f, FontStyle.Bold), Brushes.White, chip.X + 5, chip.Y + 2);
+      // your completion status, as a small pill beside the store chip
+      string stLbl; Color stCol;
+      if (StatusChip(out stLbl, out stCol)) {
+        var ss = g.MeasureString(stLbl, Theme.Font(7.5f, FontStyle.Bold));
+        var sp = new RectangleF(chip.Right + 6, Height - 29, ss.Width + 10, 18);
+        using (var p = Theme.Round(sp, 9)) using (var b = new SolidBrush(Color.FromArgb(235, stCol))) g.FillPath(b, p);
+        g.DrawString(stLbl, Theme.Font(7.5f, FontStyle.Bold), Brushes.White, sp.X + 5, sp.Y + 2);
+      }
 
       // owned on GOG but not installed: dim the tile and badge it
       if (Game.NotInstalled) {
@@ -118,6 +126,23 @@ class GameTile : Control {
       using (var star = new Font("Segoe UI Symbol", 11, FontStyle.Bold))
         g.DrawString("\u2605", star, b, new RectangleF(badge.X, badge.Y + 1, badge.Width, badge.Height), mid);
     }
+    int rate; if (Settings.Ratings.TryGetValue(Game.Key, out rate) && rate > 0) {
+      using (var b = new SolidBrush(Theme.Gold))
+      using (var right = new StringFormat { Alignment = StringAlignment.Far })
+        g.DrawString(new string('\u2605', rate), Theme.Font(9, FontStyle.Bold), b, new RectangleF(0, Game.NoLauncher ? 40 : 12, Width - 12, 18), right);
+    }
+  }
+
+  bool StatusChip(out string label, out Color col) {
+    label = null; col = Color.Empty; string s;
+    if (!Settings.Completion.TryGetValue(Game.Key, out s)) return false;
+    switch (s) {
+      case "playing": label = "Playing"; col = Color.FromArgb(90, 170, 230); return true;
+      case "beaten": label = "Beaten"; col = Color.FromArgb(120, 200, 120); return true;
+      case "completed": label = "Completed"; col = Theme.Gold; return true;
+      case "abandoned": label = "Abandoned"; col = Color.FromArgb(200, 110, 110); return true;
+    }
+    return false;
   }
 
   // ---------- list mode: one row per game ----------

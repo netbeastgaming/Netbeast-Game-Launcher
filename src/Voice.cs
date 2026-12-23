@@ -15,11 +15,18 @@ static class Voice {
   public static readonly string[] CloseWords = { "close", "quit", "exit" };
   public static readonly string[] AnyGame = { "the game", "game", "my game", "this game" };
   public static readonly string[] Wake = { "Netbeast", "Net beast", "Hey Netbeast", "Hey Net beast" };
+  // music control for the Spotify player
+  public static readonly string[] NextWords = { "skip", "skip song", "skip track", "next", "next song", "next track" };
+  public static readonly string[] PrevWords = { "previous", "previous song", "previous track", "last song", "go back" };
+  public static readonly string[] PauseWords = { "pause", "pause music", "pause song", "stop music" };
+  public static readonly string[] ResumeWords = { "resume", "resume music", "resume song", "play music" };
+  static string[] AllMedia { get { return NextWords.Concat(PrevWords).Concat(PauseWords).Concat(ResumeWords).ToArray(); } }
 
   public static bool Listening { get; private set; }
   public static string Problem = "";                // why voice commands couldn't start ("" = fine)
   public static Action<Game> OnOpen;                 // called on the window's thread
   public static Action<Game> OnClose;                // null game = whichever game is running
+  public static Action<string> OnMedia;              // music control: "next" / "prev" / "pause" / "play"
   public static Action<string> OnHeard;              // a short note for the status bar
 
   static object engine;
@@ -109,6 +116,11 @@ static class Voice {
     var t = " " + (text ?? "").Trim() + " ";
     foreach (var w in Wake) if (t.StartsWith(" " + w + " ", StringComparison.OrdinalIgnoreCase)) { t = t.Substring(w.Length + 1); break; }
     t = t.Trim();
+    // music control phrases (whole utterance), e.g. "skip song", "pause music"
+    if (NextWords.Contains(t, StringComparer.OrdinalIgnoreCase)) return "media:next";
+    if (PrevWords.Contains(t, StringComparer.OrdinalIgnoreCase)) return "media:prev";
+    if (PauseWords.Contains(t, StringComparer.OrdinalIgnoreCase)) return "media:pause";
+    if (ResumeWords.Contains(t, StringComparer.OrdinalIgnoreCase)) return "media:play";
     foreach (var verb in OpenWords.Concat(CloseWords)) {
       if (!t.StartsWith(verb + " ", StringComparison.OrdinalIgnoreCase)) continue;
       var rest = t.Substring(verb.Length + 1).Trim();
@@ -145,8 +157,12 @@ static class Voice {
       var gameNames = names.Keys.ToArray();
       var opening = builder(choices(OpenWords)); if (gameNames.Length > 0) append.Invoke(opening, new[] { choices(gameNames) });
       var closing = builder(choices(CloseWords)); append.Invoke(closing, new[] { choices(AnyGame.Concat(gameNames).ToArray()) });
-      var arr = Array.CreateInstance(tBuilder, gameNames.Length > 0 ? 2 : 1);
-      if (gameNames.Length > 0) { arr.SetValue(opening, 0); arr.SetValue(closing, 1); } else arr.SetValue(closing, 0);
+      var media = builder(choices(AllMedia));     // "skip song", "pause music", etc. (no game name)
+      var parts = new List<object>();
+      if (gameNames.Length > 0) parts.Add(opening);
+      parts.Add(closing); parts.Add(media);
+      var arr = Array.CreateInstance(tBuilder, parts.Count);
+      for (int i = 0; i < parts.Count; i++) arr.SetValue(parts[i], i);
       var command = Activator.CreateInstance(tChoices, new object[] { arr });
       Action<object> load = b => {
         tBuilder.GetProperty("Culture").SetValue(b, culture(pick), null);
@@ -255,6 +271,7 @@ static class Voice {
         if (OnHeard != null) OnHeard("\uD83C\uDFA4 Heard \u201C" + text + "\u201D");
         if (what == "open" && OnOpen != null) OnOpen(g);
         if (what == "close" && OnClose != null) OnClose(g);
+        if (what != null && what.StartsWith("media:") && OnMedia != null) OnMedia(what.Substring(6));
       };
       if (ui != null) ui.Post(delegate { Program.Try(run); }, null); else run();
     } catch { }

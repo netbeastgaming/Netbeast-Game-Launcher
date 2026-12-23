@@ -34,6 +34,7 @@ class MainForm : Form {
   readonly Dictionary<string, Button> tabs = new Dictionary<string, Button>();
   readonly Dictionary<string, int> counts = new Dictionary<string, int>();
   readonly GameGrid grid = new GameGrid();
+  Panel recentWrap; FlowLayoutPanel recentFlow;
   readonly TextBox search = new TextBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, Font = Theme.Font(12) };
   readonly Label status = new Label { Dock = DockStyle.Bottom, Height = 30, ForeColor = Theme.Dim, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(22, 0, 0, 0) };
   // the summary bar under the games: the persistent "N games · …" line; the status line (bottom bar) is only for one-off task messages
@@ -101,7 +102,12 @@ class MainForm : Form {
     var side = BuildSidebar();
     var top = BuildTopBar();
     var content = contentPanel = new Panel { Dock = DockStyle.Fill };
-    content.Controls.Add(grid); content.Controls.Add(empty); content.Controls.Add(summaryBar); content.Controls.Add(nowPlaying);   // summaryBar under the games; the status line is in the bottom monitor bar
+    // "Jump back in" strip: a short row of your most recently played games, above the full library
+    recentWrap = new Panel { Dock = DockStyle.Top, Height = 0, Visible = false, BackColor = Theme.Bg };
+    var recentLbl = new Label { Text = "\u25B6  Jump back in", Dock = DockStyle.Top, Height = 26, ForeColor = Theme.Dim, Font = Theme.Font(10, FontStyle.Bold), Padding = new Padding(14, 4, 0, 0), UseMnemonic = false };
+    recentFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, AutoScroll = true, Padding = new Padding(8, 0, 0, 0), BackColor = Theme.Bg };
+    recentWrap.Controls.Add(recentFlow); recentWrap.Controls.Add(recentLbl);
+    content.Controls.Add(grid); content.Controls.Add(recentWrap); content.Controls.Add(empty); content.Controls.Add(summaryBar); content.Controls.Add(nowPlaying);   // summaryBar under the games; the status line is in the bottom monitor bar
     // docked controls are laid out from the last added to the first
     Controls.Add(content); Controls.Add(top); Controls.Add(side); Controls.Add(ticker); Controls.Add(monitor);
     ticker.Visible = Settings.ShowNews;
@@ -200,11 +206,25 @@ class MainForm : Form {
     builtin.Click += delegate { GamesWindow.Open(this); };
     var wishBtn = Theme.FlatButton("\uD83C\uDF81  Wishlist", 186, 30); wishBtn.Margin = new Padding(0, 0, 0, 2); wishBtn.UseMnemonic = false;
     wishBtn.Click += delegate { WishlistWindow.Open(this, games); };
+    var collBtn = Theme.FlatButton("\uD83D\uDCC2  Collections", 186, 30); collBtn.Margin = new Padding(0, 0, 0, 2); collBtn.UseMnemonic = false;
+    var collMenu = new ContextMenuStrip { Renderer = new DarkMenu() };
+    collBtn.Click += delegate {
+      collMenu.Items.Clear();
+      collMenu.Items.Add("All games", null, delegate { filter = "All"; ShowGames(); });
+      foreach (var nm in Settings.Collections.Keys.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList()) { var name = nm; collMenu.Items.Add("\uD83D\uDCC1  " + name + "  (" + Settings.Collections[name].Count + ")", null, delegate { filter = "col:" + name; ShowGames(); }); }
+      if (Settings.Collections.Count == 0) { var none = collMenu.Items.Add("No collections yet \u2014 right-click a game \u2192 Collections"); none.Enabled = false; }
+      foreach (ToolStripItem it in collMenu.Items) { it.ForeColor = Color.White; it.BackColor = Theme.Panel; }
+      collMenu.Show(collBtn, new Point(0, collBtn.Height));
+    };
     var surprise = Theme.FlatButton("\uD83C\uDFB2  Surprise me", 186, 30); surprise.Margin = new Padding(0, 0, 0, 2); surprise.UseMnemonic = false;
     surprise.Click += delegate { SurpriseMe(); };
+    var stats = Theme.FlatButton("\uD83D\uDCCA  Playtime stats", 186, 30); stats.Margin = new Padding(0, 0, 0, 2); stats.UseMnemonic = false;
+    stats.Click += delegate { StatsWindow.Open(this, games); };
+    var shots = Theme.FlatButton("\uD83D\uDDBC  Screenshots", 186, 30); shots.Margin = new Padding(0, 0, 0, 2); shots.UseMnemonic = false;
+    shots.Click += delegate { ScreenshotsWindow.Open(this); };
     // legend for the star badge on game tiles (shown here now that the status line clears when idle)
     var starNote = new Label { Text = "\u2605  = likely runs without its launcher", Width = 190, Height = 30, Margin = new Padding(4, 2, 0, 2), ForeColor = Theme.Dim, Font = Theme.Font(8.25f), TextAlign = ContentAlignment.MiddleLeft };
-    flow.Controls.Add(add); flow.Controls.Add(rescan); flow.Controls.Add(upcoming); flow.Controls.Add(drives); flow.Controls.Add(tools); flow.Controls.Add(cheats); flow.Controls.Add(builtin); flow.Controls.Add(wishBtn); flow.Controls.Add(surprise); flow.Controls.Add(starNote);    // Settings is on the bar at the bottom, beside CPU TEMP; the FPS line is docked below the menu
+    flow.Controls.Add(add); flow.Controls.Add(rescan); flow.Controls.Add(upcoming); flow.Controls.Add(drives); flow.Controls.Add(tools); flow.Controls.Add(cheats); flow.Controls.Add(builtin); flow.Controls.Add(wishBtn); flow.Controls.Add(collBtn); flow.Controls.Add(surprise); flow.Controls.Add(stats); flow.Controls.Add(shots); flow.Controls.Add(starNote);    // Settings is on the bar at the bottom, beside CPU TEMP; the FPS line is docked below the menu
     weather.Dock = DockStyle.Bottom;
     tips.SetToolTip(weather, "Click to open settings");
     string monitorTip = Program.Linux ? "" : "For your CPU\u2019s own temperature, turn on CPU temperature in Settings. While a game is open, its FPS shows here too.";
@@ -245,13 +265,31 @@ class MainForm : Form {
     var views = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 196, Padding = new Padding(12, 0, 0, 0), WrapContents = false };
     var sortButton = ViewButton("\u21C5", "Sort games");
     var sortMenu = new ContextMenuStrip { Renderer = new DarkMenu() };
-    foreach (var opt in SortOptions) {
-      var key = opt[0];
-      var item = new ToolStripMenuItem(opt[1]) { Tag = key };
-      item.Click += delegate { Settings.Sort = key; Settings.Save(); ShowGames(); };
-      sortMenu.Items.Add(item);
-    }
-    sortMenu.Opening += delegate { foreach (ToolStripMenuItem i in sortMenu.Items) i.Checked = (string)i.Tag == Settings.Sort; };
+    sortMenu.Opening += delegate {
+      sortMenu.Items.Clear();
+      foreach (var opt in SortOptions) {
+        var key = opt[0];
+        var item = new ToolStripMenuItem(opt[1]) { Tag = key, Checked = key == Settings.Sort, ForeColor = Color.White };
+        item.Click += delegate { Settings.Sort = key; Settings.Save(); ShowGames(); };
+        sortMenu.Items.Add(item);
+      }
+      sortMenu.Items.Add(new ToolStripSeparator());
+      // saved views: a named filter + sort + search you can jump back to
+      foreach (var p in Settings.FilterPresets.ToList()) {
+        var parts = p.Split('\t'); if (parts.Length < 3) continue;
+        var pr = p;
+        var pi = new ToolStripMenuItem("\uD83D\uDD16  " + parts[0]) { ForeColor = Color.White };
+        pi.Click += delegate { ApplyPreset(pr); };
+        var del = new ToolStripMenuItem("Delete") { ForeColor = Color.White };
+        del.Click += delegate { Settings.FilterPresets.Remove(pr); Settings.Save(); };
+        StyleDrop(pi); pi.DropDownItems.Add(del);
+        sortMenu.Items.Add(pi);
+      }
+      var save = new ToolStripMenuItem("Save current view\u2026") { ForeColor = Color.White };
+      save.Click += delegate { SavePreset(); };
+      sortMenu.Items.Add(save);
+      foreach (ToolStripItem it in sortMenu.Items) it.BackColor = Theme.Panel;
+    };
     sortButton.Click += delegate { sortMenu.Show(sortButton, new Point(0, sortButton.Height)); };
     // streamer mode badge: shown while streamer mode is on; click it for the Streaming settings
     streamBadge = ViewButton("\u25CF  STREAMER MODE", "Streamer mode is on: your stream title follows your games. Click for settings.");
@@ -351,6 +389,7 @@ class MainForm : Form {
       Play(g);
     };
     Voice.OnClose = g => CloseGame(g);
+    Voice.OnMedia = a => { if (!Program.Linux) Program.Try(() => SpotifyView.Media(a)); };
     Voice.OnHeard = t => status.Text = t;
     if (Settings.VoiceCommands && !Settings.Minimal) {
       voiceWakeWas = Settings.VoiceWake;
@@ -492,12 +531,13 @@ class MainForm : Form {
 
   static readonly string[][] SortOptions = {
     new[] { "name", "Name (A\u2013Z)" }, new[] { "recent", "Recently played" }, new[] { "played", "Most played in Netbeast" },
-    new[] { "store", "Store" }, new[] { "size", "Install size" } };
+    new[] { "rating", "Your rating" }, new[] { "store", "Store" }, new[] { "size", "Install size" } };
 
   static IEnumerable<Game> Sorted(IEnumerable<Game> list) {
     switch (Settings.Sort) {
       case "recent": return list.OrderByDescending(g => g.LastPlayed ?? DateTime.MinValue).ThenBy(g => g.Name, StringComparer.OrdinalIgnoreCase);
       case "played": return list.OrderByDescending(g => g.MinutesPlayed).ThenBy(g => g.Name, StringComparer.OrdinalIgnoreCase);
+      case "rating": return list.OrderByDescending(g => { int r; return Settings.Ratings.TryGetValue(g.Key, out r) ? r : 0; }).ThenBy(g => g.Name, StringComparer.OrdinalIgnoreCase);
       case "store": return list.OrderBy(g => g.Store, StringComparer.OrdinalIgnoreCase).ThenBy(g => g.Name, StringComparer.OrdinalIgnoreCase);
       case "size": return list.OrderByDescending(g => g.Size).ThenBy(g => g.Name, StringComparer.OrdinalIgnoreCase);
       default: return list.OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase);
@@ -591,6 +631,20 @@ class MainForm : Form {
     if (!sampleMode) Defender.OfferOnce(this);        // first run: offer a Windows Defender exclusion
     if (Settings.FullScreen && !fullScreen) ToggleFullScreen();
     StartHelperIfOn();
+    if (Settings.FirstRun && !sampleMode && !startHidden) BeginInvoke((Action)ShowFirstRunSetup);
+  }
+
+  // The one-time welcome checklist shown on the very first launch. Every step is optional; there's a Skip button.
+  void ShowFirstRunSetup() {
+    Settings.FirstRun = false;   // only ever once
+    var steps = new List<SetupStep> {
+      new SetupStep { Icon = "\uD83D\uDD0D", Title = "Scan your game library", Desc = "Find games from Steam, Epic, GOG, Xbox and more.", Button = "Scan now", Do = () => Rescan(true) },
+      new SetupStep { Icon = "\uD83C\uDF21", Title = "CPU temperature & game FPS", Desc = "Turn on the optional helper to see temps and in-game FPS.", Button = "Set up", Do = () => { SettingsWindow.NextPage = "Performance"; OpenSettings(); } },
+      new SetupStep { Icon = "\uD83D\uDD79", Title = "Connect GOG (optional)", Desc = "Show your full GOG library \u2014 no Galaxy needed.", Button = "Open", Do = () => { SettingsWindow.NextPage = "Games"; OpenSettings(); } },
+      new SetupStep { Icon = "\uD83D\uDCE1", Title = "Streaming (optional)", Desc = "Hook up Twitch/YouTube/Kick for streamer mode.", Button = "Open", Do = () => { SettingsWindow.NextPage = "Streaming"; OpenSettings(); } },
+      new SetupStep { Icon = "\uD83C\uDFA8", Title = "Pick a theme", Desc = "Make Netbeast yours with a color theme.", Button = "Choose", Do = () => { SettingsWindow.NextPage = "Appearance"; OpenSettings(); } },
+    };
+    Program.Try(() => SetupWindow.Open(this, steps));
   }
 
   // ---------- updates: a green "Update to x.y" button appears in the top bar when GitHub has a newer version ----------
@@ -839,7 +893,8 @@ class MainForm : Form {
     counts.Clear();
     counts["All"] = games.Count(g => !Settings.Hidden.Contains(g.Store));
     foreach (var s in stores.Skip(1)) counts[s] = s == "Favorites" ? games.Count(g => !Settings.Hidden.Contains(g.Store) && Settings.Favorites.Contains(g.Key)) : games.Count(g => g.Store == s);
-    if (filter != "All" && (Settings.Hidden.Contains(filter) || counts[filter] == 0) && !scanning) filter = "All";
+    if (filter != "All" && counts.ContainsKey(filter) && (Settings.Hidden.Contains(filter) || counts[filter] == 0) && !scanning) filter = "All";
+    if (filter.StartsWith("col:") && !Settings.Collections.ContainsKey(filter.Substring(4))) filter = "All";   // collection was deleted
     foreach (var kv in tabs) {
       kv.Value.Visible = kv.Key == "All" || (!Settings.Hidden.Contains(kv.Key) && counts[kv.Key] > 0);
       kv.Value.BackColor = kv.Key == filter ? Theme.Accent : Theme.Panel; kv.Value.Invalidate();
@@ -847,7 +902,7 @@ class MainForm : Form {
       tips.SetToolTip(kv.Value, StoreLabel(kv.Key) + "  \u2014  " + n + (n == 1 ? " game" : " games"));
     }
 
-    var shown = Sorted(games.Where(g => !Settings.Hidden.Contains(g.Store) && (filter == "All" || g.Store == filter || (filter == "Favorites" && Settings.Favorites.Contains(g.Key))) && (driveFilter == null || g.Drive == driveFilter) &&
+    var shown = Sorted(games.Where(g => !Settings.Hidden.Contains(g.Store) && (filter == "All" || g.Store == filter || (filter == "Favorites" && Settings.Favorites.Contains(g.Key)) || (filter == "Wishlist" && Settings.Wishlist.Contains(g.Key)) || (filter.StartsWith("col:") && InCollection(filter.Substring(4), g))) && (driveFilter == null || g.Drive == driveFilter) &&
       g.Name.IndexOf(search.Text.Trim(), StringComparison.OrdinalIgnoreCase) >= 0)).ToList();
     grid.SuspendLayout();
     while (grid.Controls.Count > 0) grid.Controls[0].Dispose();
@@ -866,6 +921,7 @@ class MainForm : Form {
       grid.Controls.Add(tile);
     }
     grid.ResumeLayout();
+    FillRecent();
     if (padUsed) Select(shown.Count == 0 ? -1 : Math.Max(0, Math.Min(selected, shown.Count - 1)));
 
     empty.Visible = shown.Count == 0;
@@ -899,6 +955,70 @@ class MainForm : Form {
     Play(pick);
   }
 
+  bool InCollection(string name, Game g) { HashSet<string> set; return Settings.Collections.TryGetValue(name, out set) && set.Contains(g.Key); }
+
+  // Populate the "Jump back in" strip with the most recently played games (only on the unfiltered grid view).
+  void FillRecent() {
+    if (recentWrap == null) return;
+    while (recentFlow.Controls.Count > 0) recentFlow.Controls[0].Dispose();
+    bool show = filter == "All" && search.Text.Trim() == "" && !GameTile.ListMode && !Settings.Minimal;
+    var recents = show ? games.Where(g => g.LastPlayed != null && !Settings.Hidden.Contains(g.Store)).OrderByDescending(g => g.LastPlayed).Take(6).ToList() : new List<Game>();
+    if (recents.Count < 2) { recentWrap.Visible = false; recentWrap.Height = 0; return; }
+    foreach (var g in recents) {
+      var t = new GameTile(g) { Size = new Size(104, 150), Margin = new Padding(6, 2, 6, 2) };
+      t.Play += Play;
+      recentFlow.Controls.Add(t);
+    }
+    recentWrap.Height = 188; recentWrap.Visible = true;
+  }
+
+  // Saved views: remember the current filter + sort + search under a name.
+  void SavePreset() {
+    var name = PromptName("Save view", "Name this view:"); if (string.IsNullOrEmpty(name)) return;
+    name = name.Replace("\t", " ").Trim(); if (name == "") return;
+    Settings.FilterPresets.RemoveAll(p => { var a = p.Split('\t'); return a.Length > 0 && a[0] == name; });
+    Settings.FilterPresets.Add(name + "\t" + filter + "\t" + Settings.Sort + "\t" + (search == null ? "" : search.Text.Trim()));
+    Settings.Save();
+  }
+  void ApplyPreset(string p) {
+    var a = p.Split('\t'); if (a.Length < 3) return;
+    filter = a[1]; Settings.Sort = a[2];
+    if (search != null) search.Text = a.Length > 3 ? a[3] : "";
+    Settings.Save(); ShowGames();
+  }
+
+  // Apply the dark theme to a submenu dropdown.
+  void StyleDrop(ToolStripMenuItem parent) {
+    var dd = parent.DropDown as ToolStripDropDownMenu; if (dd != null) dd.Renderer = new DarkMenu();
+    parent.DropDown.BackColor = Theme.Panel;
+    foreach (ToolStripItem i in parent.DropDownItems) { i.ForeColor = Color.White; i.BackColor = Theme.Panel; }
+  }
+
+  // A small themed name prompt (for new collections, etc.). Returns the trimmed text, or null if cancelled.
+  string PromptName(string title, string prompt) {
+    using (var d = new Form { Text = title, ClientSize = new Size(360, 132), StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, BackColor = Theme.Bg, ForeColor = Color.White, Font = Theme.Font(10), ShowInTaskbar = false }) {
+      Native.BlackTitleBar(d);
+      var lbl = new Label { Text = prompt, Location = new Point(16, 16), AutoSize = true };
+      var box = new TextBox { Location = new Point(16, 44), Width = 328, BackColor = Theme.PanelHi, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
+      var ok = Theme.FlatButton("OK", 90, 32); ok.BackColor = Theme.Accent; ok.TextAlign = ContentAlignment.MiddleCenter; ok.Padding = Padding.Empty; ok.Location = new Point(254, 88); ok.DialogResult = DialogResult.OK;
+      var cancel = Theme.FlatButton("Cancel", 90, 32); cancel.BackColor = Theme.PanelHi; cancel.TextAlign = ContentAlignment.MiddleCenter; cancel.Padding = Padding.Empty; cancel.Location = new Point(156, 88); cancel.DialogResult = DialogResult.Cancel;
+      d.Controls.AddRange(new Control[] { lbl, box, ok, cancel }); d.AcceptButton = ok; d.CancelButton = cancel;
+      return d.ShowDialog(this) == DialogResult.OK ? box.Text.Trim() : null;
+    }
+  }
+
+  // Uninstall a game using its own uninstaller / the store, or Windows "Apps & features" as a fallback. Netbeast never deletes files itself.
+  void Uninstall(Game g) {
+    Program.Try(() => {
+      if (g.Store == "Steam" && !string.IsNullOrEmpty(g.AppId)) { Program.Open("steam://uninstall/" + g.AppId); status.Text = "Opening Steam to uninstall " + g.Name; return; }
+      if (g.Folder != null && Directory.Exists(g.Folder)) {
+        var un = Directory.GetFiles(g.Folder, "unins*.exe").Concat(Directory.GetFiles(g.Folder, "uninstall*.exe")).FirstOrDefault();
+        if (un != null) { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(un) { UseShellExecute = true }); status.Text = "Running the uninstaller for " + g.Name; return; }
+      }
+      Program.Open("ms-settings:appsfeatures"); status.Text = "Opened Windows \u2018Apps & features\u2019 \u2014 remove " + g.Name + " there";
+    });
+  }
+
   ContextMenuStrip TileMenu(Game g) {
     var m = new ContextMenuStrip { Renderer = new DarkMenu() };
     m.Items.Add("\u25B6  Play", null, delegate { BeginInvoke((Action)(() => Play(g))); });
@@ -914,6 +1034,46 @@ class MainForm : Form {
       BeginInvoke((Action)(() => { if (wish) Settings.Wishlist.Remove(g.Key); else Settings.Wishlist.Add(g.Key); Settings.Save(); status.Text = (wish ? "Removed " : "Added ") + g.Name + (wish ? " from" : " to") + " your wishlist"; }));
     });
     m.Items.Add((GameNotes.Has(g) ? "\uD83D\uDCDD  Notes (saved)\u2026" : "\uD83D\uDCDD  Notes\u2026"), null, delegate { BeginInvoke((Action)(() => NotesWindow.Open(this, g))); });
+
+    // completion status
+    var statusMenu = new ToolStripMenuItem("\u2714  Status");
+    string curStatus = Settings.Completion.ContainsKey(g.Key) ? Settings.Completion[g.Key] : "";
+    string[][] states = new[] { new[] { "", "Not played" }, new[] { "playing", "Playing" }, new[] { "beaten", "Beaten" }, new[] { "completed", "Completed" }, new[] { "abandoned", "Abandoned" } };
+    foreach (var st in states) { var val = st[0]; var it = new ToolStripMenuItem(st[1]) { Checked = curStatus == val }; it.Click += delegate { if (val == "") Settings.Completion.Remove(g.Key); else Settings.Completion[g.Key] = val; Settings.Save(); BeginInvoke((Action)ShowGames); }; statusMenu.DropDownItems.Add(it); }
+    StyleDrop(statusMenu); m.Items.Add(statusMenu);
+
+    // your star rating
+    var rateMenu = new ToolStripMenuItem("\u2605  Rating");
+    int curRate = Settings.Ratings.ContainsKey(g.Key) ? Settings.Ratings[g.Key] : 0;
+    for (int r = 0; r <= 5; r++) { var val = r; var it = new ToolStripMenuItem(r == 0 ? "No rating" : new string('\u2605', r)) { Checked = curRate == r }; it.Click += delegate { if (val == 0) Settings.Ratings.Remove(g.Key); else Settings.Ratings[g.Key] = val; Settings.Save(); BeginInvoke((Action)ShowGames); }; rateMenu.DropDownItems.Add(it); }
+    StyleDrop(rateMenu); m.Items.Add(rateMenu);
+
+    // collections
+    var colMenu = new ToolStripMenuItem("\uD83D\uDCC1  Collections");
+    colMenu.DropDownItems.Add("\u2026");
+    colMenu.DropDownOpening += delegate {
+      colMenu.DropDownItems.Clear();
+      foreach (var name in Settings.Collections.Keys.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList()) {
+        var nm = name; var it = new ToolStripMenuItem(nm) { Checked = Settings.Collections[nm].Contains(g.Key) };
+        it.Click += delegate { var set = Settings.Collections[nm]; if (set.Contains(g.Key)) set.Remove(g.Key); else set.Add(g.Key); Settings.Save(); BeginInvoke((Action)ShowGames); };
+        colMenu.DropDownItems.Add(it);
+      }
+      if (Settings.Collections.Count > 0) colMenu.DropDownItems.Add(new ToolStripSeparator());
+      colMenu.DropDownItems.Add("New collection\u2026", null, delegate { BeginInvoke((Action)(() => {
+        var name = PromptName("New collection", "Name this collection:");
+        if (string.IsNullOrEmpty(name)) return;
+        if (!Settings.Collections.ContainsKey(name)) Settings.Collections[name] = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        Settings.Collections[name].Add(g.Key); Settings.Save(); status.Text = "Added " + g.Name + " to \u201C" + name + "\u201D"; ShowGames();
+      })); });
+      StyleDrop(colMenu);
+    };
+    StyleDrop(colMenu); m.Items.Add(colMenu);
+
+    if (!Program.Linux && (g.Store == "Steam" || g.Folder != null || g.Store == "Added"))
+      m.Items.Add("\uD83D\uDDD1  Uninstall\u2026", null, delegate { BeginInvoke((Action)(() => {
+        if (MessageBox.Show(this, "Uninstall " + g.Name + "?\n\nThis runs the game's own uninstaller (or opens where you can remove it). Netbeast won't delete anything itself.", "Uninstall " + g.Name, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes) Uninstall(g);
+      })); });
+
     if (g.Store != "Emulators")
       m.Items.Add("\uD83D\uDCBE  Back up saves now", null, delegate {
         status.Text = "Backing up " + g.Name + "'s saves\u2026";
