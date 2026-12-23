@@ -203,7 +203,7 @@ class MainForm : Form {
     var rescan = Theme.FlatButton("\u21BB  Rescan library", 186, 30); rescan.Margin = new Padding(0, 0, 0, 2); rescan.Click += delegate { Rescan(); };
     var upcoming = Theme.FlatButton("\uD83D\uDCC5  Upcoming games", 186, 30); upcoming.Margin = new Padding(0, 0, 0, 2);
     upcoming.Click += delegate { UpcomingWindow.Open(this); };
-    var deals = Theme.FlatButton("\uD83C\uDF81  Free games & deals", 186, 30); deals.Margin = new Padding(0, 0, 0, 2);
+    var deals = Theme.FlatButton("\uD83C\uDF81  Free games && deals", 186, 30); deals.Margin = new Padding(0, 0, 0, 2);
     deals.Click += delegate { DealsWindow.Open(this, games.Where(g => Settings.Wishlist.Contains(g.Key)).ToList()); };
 
     // Inline, click-to-expand sections: Library and Tools open in place and stay open until collapsed (no pop-up menus).
