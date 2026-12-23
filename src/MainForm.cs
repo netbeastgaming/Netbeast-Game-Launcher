@@ -70,6 +70,18 @@ class MainForm : Form {
     monitor.SettingsClicked += () => { Sfx.Select(); OpenSettings(); };
     monitor.FriendsClicked += () => { Sfx.Select(); ShowFriends(friends == null || !friends.Visible); };
     monitor.CloseLaunchersClicked += CloseLaunchers;
+    monitor.DiscordClicked += () => { Sfx.Select(); DiscordChat.Open(); };
+    monitor.DiscordMenu += at => {
+      var m = new ContextMenuStrip { Renderer = new DarkMenu() };
+      m.Items.Add("Open Discord", null, delegate { DiscordChat.Open(); });
+      if (DiscordChat.Running) m.Items.Add("Close Discord completely (leaves calls)", null, delegate { DiscordChat.Quit(); });
+      if (DiscordChat.UsedBefore) m.Items.Add("Sign out of Discord in Netbeast", null, delegate {
+        if (MessageBox.Show(this, "Sign out of Discord in Netbeast? You'll need to sign in again next time.", "Discord", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK) DiscordChat.SignOut(this);
+      });
+      m.Closed += delegate { BeginInvoke((Action)(() => m.Dispose())); };
+      m.Show(monitor, at);
+    };
+    DiscordChat.Changed += () => { if (IsDisposed) return; monitor.DiscordOn = DiscordChat.Running; monitor.DiscordUnread = DiscordChat.Unread; monitor.Invalidate(); };
     monitor.SettingsHover += name => { if (name != null) Sfx.Hover(); };
     grid.ControlAdded += (o, e) => { var tile = e.Control; tile.MouseEnter += delegate { Sfx.Hover(); }; };
     monitor.CpuTempClicked += () => { status.Text = "Starting the CPU temperature helper\u2026"; StartHelperNow(); };

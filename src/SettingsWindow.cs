@@ -1132,7 +1132,7 @@ class StreamLink : Control {
 
   protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
   protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
-  protected override void OnClick(EventArgs e) { base.OnClick(e); Program.Try(() => Program.Open(url)); }
+  protected override void OnClick(EventArgs e) { base.OnClick(e); if (chat) DiscordChat.OpenLink(url); else Program.Try(() => Program.Open(url)); }
 
 
   // The channel icons (both drawn here, not anyone's logo): a 40x40 tile at (8, 6)
@@ -1188,7 +1188,7 @@ class ChannelIcon : Control {
   }
   protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
   protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
-  protected override void OnClick(EventArgs e) { base.OnClick(e); Program.Try(() => Program.Open(url)); }
+  protected override void OnClick(EventArgs e) { base.OnClick(e); if (chat) DiscordChat.OpenLink(url); else Program.Try(() => Program.Open(url)); }
   protected override void OnPaint(PaintEventArgs e) {
     try {
       var g = e.Graphics; g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
