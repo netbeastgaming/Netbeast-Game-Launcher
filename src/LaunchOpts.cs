@@ -48,7 +48,7 @@ static class LaunchOpts {
 
 class LaunchOptsWindow : Form {
   LaunchOptsWindow(Game g) {
-    Text = "Launch options \u2014 " + g.Name; ClientSize = new Size(540, 300); StartPosition = FormStartPosition.CenterParent;
+    Text = "Launch options \u2014 " + g.Name; ClientSize = new Size(540, 378); StartPosition = FormStartPosition.CenterParent;
     FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false;
     BackColor = Theme.Bg; ForeColor = Color.White; Font = Theme.Font(10); ShowInTaskbar = false;
     Program.Try(() => Icon = Icon.ExtractAssociatedIcon(Updater.ExePath));
@@ -76,12 +76,29 @@ class LaunchOptsWindow : Form {
     var dirLbl = new Label { Text = "Start in (optional)", Location = new Point(18, 212), AutoSize = true, Font = Theme.Font(9, FontStyle.Bold) };
     dirBox = new TextBox { Location = new Point(20, 234), Width = 500, BackColor = Theme.Panel, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle, Text = o.Dir };
 
-    var save = Theme.FlatButton("Save", 100, 32); save.Location = new Point(420, 262); save.BackColor = Theme.Accent; save.TextAlign = ContentAlignment.MiddleCenter; save.Padding = Padding.Empty;
-    save.Click += delegate { LaunchOpts.Set(g, new LaunchOpt { Exe = exeBox.Text.Trim(), Args = argBox.Text.Trim(), Dir = dirBox.Text.Trim() }); DialogResult = DialogResult.OK; Close(); };
-    var cancel = Theme.FlatButton("Cancel", 90, 32); cancel.Location = new Point(320, 262); cancel.BackColor = Theme.PanelHi; cancel.TextAlign = ContentAlignment.MiddleCenter; cancel.Padding = Padding.Empty;
+    // Per-game display profile: switch resolution/refresh on launch, restore on exit (Windows only).
+    var dpLbl = new Label { Text = "Display profile (optional)", Location = new Point(18, 272), AutoSize = true, Font = Theme.Font(9, FontStyle.Bold) };
+    var dpBox = new ComboBox { Location = new Point(20, 294), Width = 500, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Theme.Panel, ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Font = Theme.Font(10) };
+    var dpModes = Display.Modes();
+    dpBox.Items.Add("Don\u2019t change my display");
+    foreach (var m in dpModes) dpBox.Items.Add(m.Label);
+    var curProfile = Settings.DisplayProfile(g);
+    int sel = 0;
+    for (int mi = 0; mi < dpModes.Count; mi++) if (dpModes[mi].ToString() == curProfile) sel = mi + 1;
+    dpBox.SelectedIndex = Math.Min(sel, dpBox.Items.Count - 1);
+    var dpHint = new Label { Text = Program.Linux ? "Available on Windows." : (dpModes.Count == 0 ? "No extra display modes detected." : "Switches your monitor when the game starts, then restores it. Turn on \u201CDisplay profiles\u201D in Settings \u2192 Plugins."), Location = new Point(20, 322), AutoSize = true, ForeColor = Theme.Dim, Font = Theme.Font(8) };
+
+    var save = Theme.FlatButton("Save", 100, 32); save.Location = new Point(420, 340); save.BackColor = Theme.Accent; save.TextAlign = ContentAlignment.MiddleCenter; save.Padding = Padding.Empty;
+    save.Click += delegate {
+      LaunchOpts.Set(g, new LaunchOpt { Exe = exeBox.Text.Trim(), Args = argBox.Text.Trim(), Dir = dirBox.Text.Trim() });
+      int di = dpBox.SelectedIndex;
+      Settings.SetDisplayProfile(g, (di >= 1 && di - 1 < dpModes.Count) ? dpModes[di - 1].ToString() : "");
+      DialogResult = DialogResult.OK; Close();
+    };
+    var cancel = Theme.FlatButton("Cancel", 90, 32); cancel.Location = new Point(320, 340); cancel.BackColor = Theme.PanelHi; cancel.TextAlign = ContentAlignment.MiddleCenter; cancel.Padding = Padding.Empty;
     cancel.Click += delegate { Close(); };
 
-    Controls.AddRange(new Control[] { argLbl, argBox, argHint, exeLbl, exeBox, browse, exeHint, dirLbl, dirBox, save, cancel });
+    Controls.AddRange(new Control[] { argLbl, argBox, argHint, exeLbl, exeBox, browse, exeHint, dirLbl, dirBox, dpLbl, dpBox, dpHint, save, cancel });
     AcceptButton = save; CancelButton = cancel;
   }
   TextBox dirBox;

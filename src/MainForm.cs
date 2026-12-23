@@ -778,13 +778,13 @@ class MainForm : Form {
   }
 
   void OpenSettings() {
-    var hoverWas = Settings.HoverCard; var voiceWas = Settings.VoiceCommands; var miniWas = Settings.MiniPlayer; var minimalWas = Settings.Minimal;
+    var hoverWas = Settings.HoverCard; var voiceWas = Settings.VoiceCommands; var miniWas = Settings.MiniPlayer; var minimalWas = Settings.Minimal; var voiceDevWas = Settings.VoiceDevice;
     HoverCard.HideNow();
     SettingsWindow.Open(this, () => weather.CityChanged(), () => { ShowGames(); Rescan(true); }, ApplyNews, () => Program.Try(() => Displays.Place(this)));
     if (hoverWas != Settings.HoverCard && !IsDisposed) ShowGames();
     if (miniWas != Settings.MiniPlayer && !IsDisposed) ShowMini();
     if (minimalWas != Settings.Minimal && !IsDisposed) ApplyMinimal();
-    if (!IsDisposed && (voiceWas != Settings.VoiceCommands || (Settings.VoiceCommands && voiceWakeWas != Settings.VoiceWake))) ApplyVoice(true);
+    if (!IsDisposed && (voiceWas != Settings.VoiceCommands || (Settings.VoiceCommands && (voiceWakeWas != Settings.VoiceWake || voiceDevWas != Settings.VoiceDevice)))) ApplyVoice(true);
   }
 
   void ApplyNews() {
@@ -876,6 +876,7 @@ class MainForm : Form {
 
   protected override void OnHandleCreated(EventArgs e) {
     base.OnHandleCreated(e);
+    if (!Program.Linux && !sampleMode && !hotkeyOn) Program.Try(() => { wmTaskbarCreated = RegisterWindowMessage("TaskbarCreated"); hotkeyOn = RegisterHotKey(Handle, HOTKEY_QUICK, MOD_CONTROL | MOD_ALT, VK_SPACE); });   // tray re-add message + global quick-launch (Ctrl+Alt+Space)
     if (statsTimer.Enabled) return; // only once
     statsTimer.Start();
     ReadStats();
@@ -905,11 +906,19 @@ class MainForm : Form {
   }
 
   [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int RegisterWindowMessage(string msg);
-  static readonly int WM_TASKBARCREATED = RegisterWindowMessage("TaskbarCreated");
+  [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hWnd, int id, uint mod, uint vk);
+  [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+  int wmTaskbarCreated;      // set on Windows in OnHandleCreated (calling user32 at type-init would crash the Linux build)
+  const int WM_HOTKEY = 0x0312, HOTKEY_QUICK = 0xB1D;
+  const uint MOD_ALT = 1, MOD_CONTROL = 2, VK_SPACE = 0x20;
+  bool hotkeyOn;
+
   protected override void WndProc(ref Message m) {
     base.WndProc(ref m);
     // Windows re-creates the notification area (Explorer restart, etc.) and drops our tray icon - put it back.
-    if (m.Msg == WM_TASKBARCREATED && !Program.Linux) Program.Try(() => { tray.Visible = false; tray.Visible = true; });
+    if (wmTaskbarCreated != 0 && m.Msg == wmTaskbarCreated) Program.Try(() => { tray.Visible = false; tray.Visible = true; });
+    // global quick-launch hotkey (Ctrl+Alt+Space): pop the search box from anywhere
+    if (m.Msg == WM_HOTKEY && m.WParam.ToInt32() == HOTKEY_QUICK) Program.Try(() => QuickLaunch.Toggle(games, g => Play(g)));
   }
 
   protected override void OnFormClosing(FormClosingEventArgs e) {
@@ -928,6 +937,7 @@ class MainForm : Form {
 
   protected override void OnFormClosed(FormClosedEventArgs e) {
     hoverWait.Stop(); HoverCard.HideNow();
+    if (hotkeyOn) Program.Try(() => UnregisterHotKey(Handle, HOTKEY_QUICK));
     Overlay.Close();
     Sensor.WantFps(false);
     IntroAudio.StopNow();
@@ -1486,8 +1496,46 @@ class MainForm : Form {
 class GameGrid : FlowLayoutPanel {
   public GameGrid() {
     Dock = DockStyle.Fill; AutoScroll = true; Padding = new Padding(13, 4, 13, 10); DoubleBuffered = true;
-    Resize += delegate { FitRows(); };
+    Resize += delegate { FitRows(); if (flakes != null) { int w = Math.Max(1, ClientSize.Width); for (int i = 0; i < flakes.Length; i++) if (flakes[i].X > w) flakes[i].X = (float)snowRnd.NextDouble() * w; } };   // keep snow within a resized grid
     ControlAdded += (o, e) => { var t = e.Control as GameTile; if (t != null && t.Row) t.Width = RowWidth; };
+    snowTimer = new System.Windows.Forms.Timer { Interval = 60 };     // gentle snow behind the covers during the December holidays
+    snowTimer.Tick += delegate { if (SnowOn()) { Step(); Invalidate(); } };
+    snowTimer.Start();
+    Disposed += delegate { snowTimer.Dispose(); };
+  }
+
+  // ---------- holiday snow (Dec 20-27, only while holiday themes are on) ----------
+  struct Flake { public float X, Y, R, Speed, Drift, Phase; }
+  Flake[] flakes;
+  readonly System.Windows.Forms.Timer snowTimer;
+  static readonly Random snowRnd = new Random();
+  static bool SnowOn() {
+    if (Environment.GetEnvironmentVariable("NB_SNOW") == "1") return true;   // test hook
+    var h = Themes.ActiveHoliday(); return h != null && h.Emoji == "\uD83C\uDF84";   // the December holidays (tree emoji)
+  }
+  Flake NewFlake(bool anywhere) {
+    int w = Math.Max(1, ClientSize.Width), ht = Math.Max(1, ClientSize.Height);
+    return new Flake { X = (float)snowRnd.NextDouble() * w, Y = anywhere ? (float)snowRnd.NextDouble() * ht : -6,
+      R = 1.2f + (float)snowRnd.NextDouble() * 2.3f, Speed = 0.5f + (float)snowRnd.NextDouble() * 1.6f,
+      Drift = ((float)snowRnd.NextDouble() - 0.5f) * 0.5f, Phase = (float)snowRnd.NextDouble() * 6.28f };
+  }
+  void Step() {
+    if (ClientSize.Width < 60 || ClientSize.Height < 60) return;   // wait until the grid is laid out, so flakes spread across the real width
+    if (flakes == null) { flakes = new Flake[150]; for (int i = 0; i < flakes.Length; i++) flakes[i] = NewFlake(true); }
+    int ht = ClientSize.Height;
+    for (int i = 0; i < flakes.Length; i++) {
+      flakes[i].Y += flakes[i].Speed; flakes[i].Phase += 0.05f;
+      flakes[i].X += flakes[i].Drift + (float)Math.Sin(flakes[i].Phase) * 0.4f;
+      if (flakes[i].Y > ht + 6) flakes[i] = NewFlake(false);
+    }
+  }
+  protected override void OnPaintBackground(PaintEventArgs e) {
+    base.OnPaintBackground(e);
+    if (!SnowOn() || flakes == null) return;
+    var g = e.Graphics;
+    g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+    using (var b = new SolidBrush(Color.FromArgb(180, 255, 255, 255)))
+      foreach (var f in flakes) g.FillEllipse(b, f.X - f.R, f.Y - f.R, f.R * 2, f.R * 2);
   }
   // list rows stretch across the whole width (leaving room for the scroll bar)
   int RowWidth { get { return Math.Max(300, ClientSize.Width - Padding.Horizontal - 18 - (VerticalScroll.Visible ? 0 : SystemInformation.VerticalScrollBarWidth)); } }
