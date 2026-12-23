@@ -9,12 +9,9 @@ using System.Windows.Forms;
 
 class Intro : Form {
   readonly Stopwatch clock = Stopwatch.StartNew();
-  System.Media.SoundPlayer music;
-  SongPlayer song;
   readonly Timer timer = new Timer { Interval = 16 };
   public const float Length = 7f;
-  bool finished, waiting;
-  DateTime waitSince;
+  bool finished;
   double movie, lastTick;        // how far into the movie (seconds), and when the timer last ticked
 
   public Intro() {
@@ -24,100 +21,13 @@ class Intro : Form {
     BackColor = Color.Black;
     timer.Tick += delegate {
       double now = clock.Elapsed.TotalSeconds, dt = Math.Max(0, Math.Min(0.1, now - lastTick)); lastTick = now;
-      if (waiting) {
-        var sp = song as SpotifySong;
-        if (sp == null || sp.Audible || sp.failed || (DateTime.Now - waitSince).TotalSeconds > 10) waiting = false;
-      }
-      // A Spotify song takes a few seconds to be heard. The movie starts at once anyway, in slow motion until the music
-      // comes in, so the music still plays over most of it (and after 10 seconds without it, the movie goes on at full speed)
-      double rate = !waiting ? 1 : movie < 1.5 ? 0.6 : movie < 3.0 ? 0.35 : 0.15;
-      movie += dt * rate;
+      movie += dt;
       if (movie > Length) { finished = true; Close(); } else Invalidate();
     };
     // the intro always plays to the end: Alt+F4 doesn't cut it short (Windows shutting down still closes it)
     FormClosing += (o, e) => { if (!finished && e.CloseReason == CloseReason.UserClosing) e.Cancel = true; };
-    OpenMusic();
-    MusicMenu();
-    Shown += delegate { StartMusic(); timer.Start(); };
-    FormClosed += delegate {
-      timer.Dispose();
-      if (finished && !muted) { IntroAudio.Hold(music, song); return; }      // keep playing until the main window opens
-      CloseMusic();
-    };
-  }
-
-  // The song: a Spotify song (Windows), one chosen in Settings, or a file called intro.mp3 / intro.wav / intro.wma next to Netbeast.exe
-  void OpenMusic() {
-    if (!Settings.IntroMusic) return;
-    string songFile = Settings.IntroSong != "" && System.IO.File.Exists(Settings.IntroSong) ? Settings.IntroSong : null;
-    if (songFile == null) Program.Try(() => {
-      var dir = System.IO.Path.GetDirectoryName(Updater.ExePath);
-      foreach (var name in new[] { "intro.mp3", "intro.wav", "intro.wma" })
-        if (songFile == null && System.IO.File.Exists(System.IO.Path.Combine(dir, name))) songFile = System.IO.Path.Combine(dir, name);
-    });
-    if (Settings.IntroSpotify != "" && !Program.Linux) Program.Try(() => song = SpotifyIntro.Open(Settings.IntroSpotify));
-    if (song != null || songFile == null) return;
-    if (!Program.Linux) Program.Try(() => song = SongPlayer.Open(songFile));
-    else if (songFile.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)) Program.Try(() => { music = new System.Media.SoundPlayer(songFile); music.Load(); });
-  }
-
-  // Plays the song and starts the movie from the beginning, in step with it (a Spotify song: once it can be heard)
-  void StartMusic() {
-    Program.Try(() => { if (song != null) song.Play(); else if (music != null) music.Play(); });
-    clock.Restart(); lastTick = 0; movie = 0;
-    waiting = song is SpotifySong;
-    waitSince = DateTime.Now;
-  }
-
-  void CloseMusic() {
-    var m = music; music = null; var s = song; song = null;
-    Program.Try(() => { if (m != null) { m.Stop(); m.Dispose(); } });
-    Program.Try(() => { if (s != null) s.Close(); });
-  }
-
-  // ---- the mute button in the corner: quiet for this intro (the music settings are in Settings) ----
-  Button muteButton;
-  ToolTip muteTip;
-  bool muted;
-  void MusicMenu() {
-    muteButton = new Button { Size = new Size(36, 32), Location = new Point(ClientSize.Width - 48, 12), FlatStyle = FlatStyle.Flat,
-                              BackColor = Color.FromArgb(28, 28, 34), ForeColor = Color.FromArgb(220, 225, 240), Font = new Font("Segoe UI Symbol", 12f),
-                              TextAlign = ContentAlignment.MiddleCenter, Padding = Padding.Empty,
-                              Cursor = Cursors.Hand, TabStop = false };
-    muteButton.FlatAppearance.BorderColor = Color.FromArgb(70, 70, 84);
-    muteButton.FlatAppearance.MouseOverBackColor = Color.FromArgb(48, 48, 58);
-    muteButton.Click += delegate { SetMuted(!muted); };
-    ShowMute();
-    Controls.Add(muteButton);
-    // a Spotify song: Spotify's icon beside it (see StoreIcons.Spotify for where it comes from)
-    var icon = song is SpotifySong ? StoreIcons.Spotify() : null;
-    if (icon != null) {
-      var badge = new Button { Size = new Size(36, 32), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(28, 28, 34), Cursor = Cursors.Hand, TabStop = false,
-                               ForeColor = Color.FromArgb(30, 215, 96), Font = new Font("Segoe UI", 9f, FontStyle.Bold), Padding = Padding.Empty };
-      badge.Location = new Point(muteButton.Left - badge.Width - 6, 12);
-      badge.FlatAppearance.BorderColor = Color.FromArgb(70, 70, 84);
-      badge.FlatAppearance.MouseOverBackColor = Color.FromArgb(48, 48, 58);
-      badge.Image = icon; badge.ImageAlign = ContentAlignment.MiddleCenter;
-      if (muteTip == null) muteTip = new ToolTip();
-      muteTip.SetToolTip(badge, "Playing from Spotify. Click to open the song in Spotify.");
-      var uri = Settings.IntroSpotify;
-      badge.Click += delegate { Program.Try(() => Program.Open(SpotifyLinks.Url(SpotifyLinks.TrackUri(uri) ?? uri))); };
-      Controls.Add(badge);
-    }
-  }
-  void ShowMute() {
-    muteButton.Text = muted ? "\uD83D\uDD07" : "\uD83D\uDD0A";          // speaker crossed out / speaker
-    if (muteTip == null) muteTip = new ToolTip();
-    muteTip.SetToolTip(muteButton, muted ? "Unmute the music" : "Mute the music");
-    muteButton.Visible = song != null || music != null;          // nothing to mute without a song
-  }
-  void SetMuted(bool on) {
-    muted = on;
-    Program.Try(() => {
-      if (song != null) song.Volume(on ? 0 : 1000);
-      else if (music != null) { if (on) music.Stop(); else music.Play(); }
-    });
-    ShowMute();
+    Shown += delegate { clock.Restart(); lastTick = 0; movie = 0; timer.Start(); };
+    FormClosed += delegate { timer.Dispose(); };
   }
 
   protected override void OnPaint(PaintEventArgs e) {
@@ -234,7 +144,7 @@ class Intro : Form {
     if (t >= Hit) a *= Clamp((Hit + 0.5f - t) / 0.5f);
     if (a <= 0) return;
     float grow = 0.3f + 0.7f * EaseIn(Clamp(t / Hit));
-    float r = 44 + 130 * grow * (1 + 0.15f * Beat(t));
+    float r = 44 + 130 * grow;
     using (var path = new GraphicsPath()) {
       path.AddEllipse(VX - r, VY - r, r * 2, r * 2);
       using (var glow = new PathGradientBrush(path) { CenterColor = A((int)(200 * a), Blend(Cyan, HotWhite, 0.4f)), SurroundColors = new[] { Color.FromArgb(0, 0, 0, 0) } }) g.FillPath(glow, path);
@@ -303,24 +213,6 @@ class Intro : Form {
     }
   }
 
-  static float Beat(float t) {
-    if (!BuiltInMusic) return 0;
-    double p = 0;
-    foreach (var hb in IntroMusic.Heart) {
-      double d = t - hb, d2 = t - hb - IntroMusic.HeartGap(hb);
-      if (d >= 0 && d < 0.5) p += Math.Exp(-d * 9);
-      if (d2 >= 0 && d2 < 0.5) p += 0.7 * Math.Exp(-d2 * 9);
-    }
-    foreach (var pt in PlateTimes) { double d = t - pt; if (d >= 0 && d < 0.4) p += 0.8 * Math.Exp(-d * 12); }
-    if (t >= IntroMusic.GrooveStart) {
-      double bar = (t - IntroMusic.GrooveStart) % (8 * IntroMusic.E8);
-      foreach (var k in new[] { 0.0, 3.0 }) { double d = bar - k * IntroMusic.E8; if (d >= 0 && d < 0.4) p += 0.75 * Math.Exp(-d * 10); }   // kick
-      double ds = bar - 4 * IntroMusic.E8; if (ds >= 0 && ds < 0.4) p += 0.55 * Math.Exp(-ds * 10);                                       // snare
-    }
-    return (float)Math.Min(1.6, p);
-  }
-  internal static bool BuiltInMusic = false;    // the picture leaps with the beats of Netbeast's own track only (another song can't be followed)
-
   // ---- the NETBEAST logo spawns in ----
   const float LogoSize = 236;
   static Region logoShape;          // where the logo isn't see-through, at its size on screen (for the shine)
@@ -381,7 +273,7 @@ class Intro : Form {
     // neon glow behind the logo, breathing with the beat
     using (var path = new GraphicsPath()) {
       path.AddEllipse(RectangleF.Inflate(box, box.Width * 0.22f, box.Height * 0.16f));
-      using (var glow = new PathGradientBrush(path) { CenterColor = A((int)(150 * alpha * (0.5f + 0.5f * settle) + 40 * Beat(t)), Blend(Cyan, Purple, 0.5f)), SurroundColors = new[] { Color.FromArgb(0, 0, 0, 0) } })
+      using (var glow = new PathGradientBrush(path) { CenterColor = A((int)(150 * alpha * (0.5f + 0.5f * settle)), Blend(Cyan, Purple, 0.5f)), SurroundColors = new[] { Color.FromArgb(0, 0, 0, 0) } })
         g.FillPath(glow, path);
     }
 
@@ -592,79 +484,4 @@ class LaunchAnimation : Form {
     var fillBar = new RectangleF(60, 476, Math.Max(8, 300 * Math.Min(1, t / (Length - 0.3f))), 8);
     using (var p = Theme.Round(fillBar, 4)) using (var b = new LinearGradientBrush(track, Theme.Accent, Theme.Cyan, 0f)) g.FillPath(b, p);
   }
-}
-
-// Plays a music file the person chose (MP3, WAV or WMA) with Windows' own media player service
-class SongPlayer {
-  [System.Runtime.InteropServices.DllImport("winmm.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
-  static extern int mciSendString(string command, System.Text.StringBuilder result, int length, IntPtr callback);
-  const string Alias = "netbeastintro";
-
-  public static SongPlayer Open(string file) {
-    mciSendString("close " + Alias, null, 0, IntPtr.Zero);
-    if (mciSendString("open \"" + file + "\" type mpegvideo alias " + Alias, null, 0, IntPtr.Zero) != 0) return null;
-    return new SongPlayer();
-  }
-  // (a Spotify song plays through Spotify's own player instead: see SpotifySong)
-  public virtual void Play() { mciSendString("play " + Alias + " from 0", null, 0, IntPtr.Zero); }
-  public virtual bool IsPlaying {
-    get {
-      var sb = new System.Text.StringBuilder(64);
-      return mciSendString("status " + Alias + " mode", sb, sb.Capacity, IntPtr.Zero) == 0 && sb.ToString().Trim().Equals("playing", StringComparison.OrdinalIgnoreCase);
-    }
-  }
-  public virtual void Volume(int level) { mciSendString("setaudio " + Alias + " volume to " + Math.Max(0, Math.Min(1000, level)), null, 0, IntPtr.Zero); }
-  public virtual void Close() { mciSendString("stop " + Alias, null, 0, IntPtr.Zero); mciSendString("close " + Alias, null, 0, IntPtr.Zero); }
-}
-
-// Keeps the intro music going after the movie ends, in the main window, until the song ends or you press the music button.
-// Windows' media service only answers the thread that opened the song, so everything here runs on the window thread (UI timers).
-static class IntroAudio {
-  public const double MaxSeconds = 40;        // the built-in track's length
-  static System.Media.SoundPlayer player;
-  static SongPlayer song;
-  static System.Windows.Forms.Timer watch, fade;
-  static DateTime started;
-  static int volume;
-  public static bool Playing { get; private set; }
-
-  public static void Hold(System.Media.SoundPlayer p, SongPlayer s) {
-    if (p == null && s == null) return;
-    player = p; song = s; Playing = true; started = DateTime.Now;
-    watch = new System.Windows.Forms.Timer { Interval = 500 };
-    watch.Tick += delegate {
-      if (!Playing) return;
-      // a song through the media service: notice when it has played to the end; the built-in fallback can't be asked, but its length is known
-      bool over = song != null ? (DateTime.Now - started).TotalSeconds > 2 && !song.IsPlaying : (DateTime.Now - started).TotalSeconds > MaxSeconds;
-      if (over) Stop(false);
-    };
-    watch.Start();
-  }
-
-  // Fades out over about a second (when called from the window)
-  public static void Finish() { Stop(true); }
-
-  static void Stop(bool smooth) {
-    if (!Playing) return;
-    Playing = false;
-    if (watch != null) { watch.Stop(); watch.Dispose(); watch = null; }
-    var p = player; player = null;
-    Program.Try(() => { if (p != null) { p.Stop(); p.Dispose(); } });
-    var s = song; song = null;
-    if (s == null) return;
-    if (!smooth) { Program.Try(s.Close); return; }
-    volume = 1000;
-    fade = new System.Windows.Forms.Timer { Interval = 40 };
-    fade.Tick += delegate {
-      volume -= 50;
-      Program.Try(() => s.Volume(volume));
-      if (volume > 0) return;
-      fade.Stop(); fade.Dispose();
-      Program.Try(s.Close);
-    };
-    fade.Start();
-  }
-
-  // Netbeast is closing: stop at once
-  public static void StopNow() { if (fade != null) Program.Try(fade.Stop); Stop(false); Program.Try(() => new SongPlayer().Close()); }
 }

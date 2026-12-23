@@ -127,8 +127,8 @@ class RumbleWebSignIn : Form, IWebWindow {
 
 }
 
-// ---------- intro music from Spotify ----------
-// Spotify songs can't be saved or copied, so the song plays through Spotify's own embedded player in a hidden window.
+// ---------- Spotify ----------
+// The Spotify player in the main window uses Spotify's own embedded player.
 // Without a Spotify sign-in (or without Premium) Spotify plays its 30-second preview; signed in with Premium, the full song.
 static class SpotifyLinks {
   // A Spotify link to a song, playlist or album (open.spotify.com/..., with or without a language part or ?si=), or a spotify: link
@@ -145,46 +145,7 @@ static class SpotifyLinks {
   }
 }
 
-static class SpotifyIntro {
-  [MethodImpl(MethodImplOptions.NoInlining)]
-  public static SongPlayer Open(string uri) { return SpotifyLinks.TrackUri(uri) == null ? null : new SpotifySong(SpotifyLinks.TrackUri(uri)); }
-}
-
-// Spotify's player in a window nobody sees. Behaves like the intro's normal song player, so Stop music and the fade work the same.
-class SpotifySong : SongPlayer {
-  Form host;
-  readonly DateTime opened = DateTime.Now;
-  internal volatile bool started, ended, failed, Audible;
-  // Spotify's player lives on its own thread with its own message loop: when the intro's window closes, Windows Forms closes
-  // every window of that thread's message loop, and the player would go with it before the main window even opened
-  public SpotifySong(string uri) {
-    var ready = new System.Threading.ManualResetEvent(false);
-    var t = new System.Threading.Thread(() => {
-      try { host = SpotifyHost.Make(this, uri); } catch (Exception x) { SpotifyHost.Log("couldn't open the player window: " + x.Message); failed = true; }
-      ready.Set();
-      if (host != null) Application.Run();          // until Close
-    }) { IsBackground = true, Name = "Spotify intro" };
-    t.SetApartmentState(System.Threading.ApartmentState.STA);
-    t.Start();
-    ready.WaitOne(5000);
-  }
-  public override void Play() { }                                  // Spotify's player starts by itself as soon as it's ready
-  public override bool IsPlaying {
-    get {
-      if (failed || ended) return false;
-      if (!started) return (DateTime.Now - opened).TotalSeconds < 20;      // still loading: give it time
-      return true;
-    }
-  }
-  public override void Volume(int level) { bool quiet = level < 350; OnPlayer(() => SpotifyHost.Mute(host, quiet)); }   // Spotify's player has no volume control: go quiet near the end of the fade
-  public override void Close() {
-    ended = true;
-    OnPlayer(() => { SpotifyHost.Log("stopped"); if (!host.IsDisposed) host.Close(); Application.ExitThread(); });
-  }
-  void OnPlayer(Action a) { var h = host; if (h != null && !h.IsDisposed && h.IsHandleCreated) Program.Try(() => h.BeginInvoke(a)); }
-}
-
-class SpotifyHost : Form, IWebWindow {
+static class SpotifyHost {
   // One setup per thread, shared by every Spotify window on it: players opening at the same moment wait for the same one
   // (two being made at once, for the same folder, fails with "the group or resource is not in the correct state")
   [ThreadStatic] static System.Threading.Tasks.Task<CoreWebView2Environment> env;
@@ -197,91 +158,16 @@ class SpotifyHost : Form, IWebWindow {
   }
   internal static void ForgetEnv() { env = null; }
 
-  readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill };
-  readonly SpotifySong song;
-  string firstSong = ""; long lastPos; int updates;
-  protected override bool ShowWithoutActivation { get { return true; } }
-  protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ExStyle |= 0x80 | 0x08000000; return p; } }   // no taskbar button, never takes focus
-
-  SpotifyHost(SpotifySong s, string uri) {
-    song = s;
-    FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual;
-    Location = new Point(-6000, -6000); Size = new Size(320, 400);
-    Controls.Add(view);
-    Load += async delegate {
-      try {
-        Log("starting (" + uri + ")");
-        var e0 = await Env();
-        Log("WebView2 " + e0.BrowserVersionString + " ready");
-        await view.EnsureCoreWebView2Async(e0);
-        var dir = System.IO.Path.Combine(Program.DataDir, "spotify-player");
-        System.IO.Directory.CreateDirectory(dir);
-        System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "intro.html"), Page(uri));
-        view.CoreWebView2.SetVirtualHostNameToFolderMapping("netbeast-intro.local", dir, CoreWebView2HostResourceAccessKind.Allow);
-        view.CoreWebView2.NavigationCompleted += (o, e) => Log("page " + (e.IsSuccess ? "loaded" : "failed: " + e.WebErrorStatus));
-        view.CoreWebView2.IsDocumentPlayingAudioChanged += (o, e) => { bool on = view.CoreWebView2.IsDocumentPlayingAudio; if (on) song.Audible = true; Log(on ? "sound is playing" : "sound stopped"); };
-        view.CoreWebView2.WebMessageReceived += (o, e) => {
-          var m = e.TryGetWebMessageAsString() ?? "";
-          if (m.StartsWith("log ")) { Log(m.Substring(4)); return; }
-          if (m.StartsWith("error")) { Log(m); song.failed = true; return; }
-          if (m.Contains("\"isBuffering\":false") && m.Contains("\"isPaused\":false")) song.Audible = true;
-          if (updates < 12 || updates % 10 == 0) Log("player: " + (m.Length > 160 ? m.Substring(0, 160) : m));   // the first updates, then every 10th
-          updates++;
-          if (song.ended) return;
-          // only the first song plays: stop when it reaches its end, when a different song starts, or when it jumps back to the start
-          bool started = song.started;
-          bool done = FirstSongOver(m, ref started, ref firstSong, ref lastPos);
-          song.started = started;
-          if (done) { Log("first song over"); song.ended = true; Program.Try(() => { view.CoreWebView2.IsMuted = true; var _ = view.CoreWebView2.ExecuteScriptAsync("window.nbc && window.nbc.pause()"); }); }
-        };
-        view.CoreWebView2.Navigate("https://netbeast-intro.local/intro.html");
-      } catch (Exception x) { Log("couldn't start: " + x.GetType().Name + ": " + x.Message); song.failed = true; }
-    };
-  }
-
-  // What happened, step by step: %AppData%\Netbeast\spotify-intro.log (replaced each time Netbeast starts)
+  // What went wrong, if the player couldn't open: %AppData%\Netbeast Gaming Launcher\spotify.log (replaced each time Netbeast starts)
   static bool logStarted;
   static readonly object logLock = new object();
   internal static void Log(string what) {
     lock (logLock) Program.Try(() => {
-      var f = System.IO.Path.Combine(Program.DataDir, "spotify-intro.log");
+      var f = System.IO.Path.Combine(Program.DataDir, "spotify.log");
       var line = DateTime.Now.ToString("HH:mm:ss.fff") + "  " + what + Environment.NewLine;
       if (!logStarted) { logStarted = true; System.IO.File.WriteAllText(f, line); } else System.IO.File.AppendAllText(f, line);
     });
   }
-
-  // Reads one update from Spotify's player; true once the first song is over (end reached, a different song, or back to the start)
-  internal static bool FirstSongOver(string m, ref bool started, ref string firstSong, ref long lastPos) {
-    var playing = Json.Text(m, "playingURI");
-    long pos, dur; bool hasPos = long.TryParse(Json.Number(m, "position"), out pos); long.TryParse(Json.Number(m, "duration"), out dur);
-    if (!started && m.Contains("\"isPaused\":false")) { started = true; firstSong = playing; }
-    if (!started) return false;
-    bool done = (dur > 0 && hasPos && pos >= dur - 1200)
-             || (firstSong != "" && playing != "" && playing != firstSong)
-             || (hasPos && lastPos > 5000 && pos < lastPos - 5000);
-    if (hasPos) lastPos = pos;
-    return done;
-  }
-
-  static string Page(string uri) {
-    // Spotify's player is asked to play when it's ready, and asked again a few times if no sound has started
-    return "<!doctype html><html><body style=\"margin:0;background:#000\"><div id=\"e\"></div><script>" +
-      "function nblog(m){try{window.chrome.webview.postMessage('log '+m);}catch(x){}}" +
-      "nblog('page script running');" +
-      "window.onSpotifyIframeApiReady=function(api){nblog('Spotify player code loaded');api.createController(document.getElementById('e'),{uri:'" + uri + "',width:300,height:380},function(c){" +
-      "window.nbc=c;nblog('Spotify player created');var playing=false;try{c.play();}catch(x){}" +
-      "c.addListener('ready',function(){nblog('Spotify player ready: asking it to play');c.play();});" +
-      "c.addListener('playback_update',function(e){if(e.data&&!e.data.isPaused)playing=true;window.chrome.webview.postMessage(JSON.stringify(e.data));});" +
-      "var tries=0;var again=setInterval(function(){if(playing||tries>=5){clearInterval(again);return;}tries++;nblog('not playing yet: asking again ('+tries+')');try{c.resume();}catch(x){c.play();}},2500);" +
-      "});};" +
-      "window.onerror=function(m){window.chrome.webview.postMessage('error '+m);};" +
-      "setTimeout(function(){if(!window.nbc)nblog('Spotify player code did not load after 10 seconds');},10000);" +
-      "setInterval(function(){try{var f=document.querySelector('iframe');nblog('check: iframe '+(f?f.src.substring(0,80):'missing'));}catch(x){}},8000);" +
-      "</script><script src=\"https://open.spotify.com/embed/iframe-api/v1\" async onerror=\"nblog('could not download Spotify player code')\"></script></body></html>";
-  }
-
-  internal static Form Make(SpotifySong s, string uri) { var f = new SpotifyHost(s, uri); f.Show(); return f; }
-  internal static void Mute(Form f, bool quiet = true) { var h = f as SpotifyHost; if (h != null && !h.IsDisposed && h.view.CoreWebView2 != null) Program.Try(() => h.view.CoreWebView2.IsMuted = quiet); }
 }
 
 // Spotify's own embedded player in a Netbeast window (the big panel and the mini player share one song, playlist or album).

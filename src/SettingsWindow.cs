@@ -253,7 +253,7 @@ class SettingsWindow : Form {
     Page("Games", emus);
 
     // Startup
-    var startup = Section("\u23FB  Startup", 246);
+    var startup = Section("\u23FB  Startup", 146);
     var autoStart = Check(Program.Linux ? "Start when I log in" : "Start with Windows", Startup.IsOn(), 44);
     var startNote = Note("", 38, 70, 440);
     var useThis = new LinkLabel { Text = "Use this copy", AutoSize = true, Location = new Point(300, 47), LinkColor = Theme.Cyan, ActiveLinkColor = Color.White };
@@ -271,51 +271,6 @@ class SettingsWindow : Form {
     var skip = Check("Skip the intro animation", Settings.SkipIntro, 108);
     skip.CheckedChanged += delegate { Settings.SkipIntro = skip.Checked; Settings.Save(); };
     startup.Controls.Add(skip);
-    var music = Check("Play intro music", Settings.IntroMusic, 142);
-    music.CheckedChanged += delegate { Settings.IntroMusic = music.Checked; Settings.Save(); };
-    startup.Controls.Add(music);
-    // the intro's song: Netbeast's own, or a music file of the person's choosing
-    var song = Note("", 38, 176, 250); song.Height = 34;
-    var pickSong = Theme.FlatButton("Use my own song\u2026", 150, 32);
-    pickSong.TextAlign = ContentAlignment.MiddleCenter; pickSong.Padding = Padding.Empty; pickSong.BackColor = Theme.PanelHi; pickSong.Location = new Point(296, 172);
-    var resetSong = new LinkLabel { Text = "Use the default song", AutoSize = true, Location = new Point(300, 210), LinkColor = Theme.Cyan, ActiveLinkColor = Color.White };
-    var spotify = Theme.FlatButton("Use Spotify music\u2026", 150, 32);
-    spotify.TextAlign = ContentAlignment.MiddleCenter; spotify.Padding = Padding.Empty; spotify.BackColor = Color.FromArgb(30, 150, 75); spotify.Location = new Point(296, 210);
-    spotify.FlatAppearance.MouseOverBackColor = Color.FromArgb(40, 180, 90);
-    var spotifySignIn = new LinkLabel { Text = "Sign in to Spotify (for the full song)", AutoSize = true, Location = new Point(38, 248), LinkColor = Theme.Cyan, ActiveLinkColor = Color.White };
-    resetSong.Location = new Point(300, 250);
-    spotify.Visible = spotifySignIn.Visible = !Program.Linux;
-    Action showSong = () => {
-      bool own = Settings.IntroSong != "" && System.IO.File.Exists(Settings.IntroSong);
-      bool sp = Settings.IntroSpotify != "" && !Program.Linux;
-      song.Text = sp ? "Spotify " + SpotifyLinks.Kind(Settings.IntroSpotify) + ": " + (spotifyTitle ?? "loading the name\u2026") : own ? "Song: " + System.IO.Path.GetFileName(Settings.IntroSong)
-        : Program.Linux ? "Song: none (choose a WAV file)" : "Song: none";
-      resetSong.Visible = !Program.Linux && (own || Settings.IntroSpotify != Settings.DefaultIntroSpotify);
-      spotifySignIn.Visible = sp;
-      if (sp && spotifyTitle == null) {
-        var uri = Settings.IntroSpotify;
-        new System.Threading.Thread(() => { var t = SpotifyLinks.Title(uri); Program.Try(() => BeginInvoke((Action)(() => { if (Settings.IntroSpotify == uri) { spotifyTitle = t ?? SpotifyLinks.Url(uri); song.Text = "Spotify " + SpotifyLinks.Kind(uri) + ": " + spotifyTitle; } }))); }) { IsBackground = true }.Start();
-      }
-    };
-    spotify.Click += delegate {
-      var pasted = Prompt("Use Spotify music", "In Spotify, right-click a song, playlist or album \u2192 Share \u2192 Copy link, then paste it here. A playlist plays from its first song.\n\nWithout a Spotify Premium sign-in, Spotify plays 30-second previews.", "");
-      if (pasted == null) return;
-      var uri = SpotifyLinks.TrackUri(pasted);
-      if (uri == null) { MessageBox.Show(this, "That doesn't look like a Spotify link. It should start with https://open.spotify.com/track/, /playlist/ or /album/", "Use Spotify music"); return; }
-      Settings.IntroSpotify = uri; Settings.IntroMusic = true; music.Checked = true; Settings.Save(); spotifyTitle = null; showSong();
-    };
-    spotifySignIn.LinkClicked += delegate { Program.Try(() => SpotifySignIn.Run(this)); };
-    showSong();
-    pickSong.Click += delegate {
-      using (var d = new OpenFileDialog { Title = "Choose a song for the intro", Filter = Program.Linux ? "WAV files (*.wav)|*.wav" : "Music files (*.mp3;*.wav;*.wma)|*.mp3;*.wav;*.wma" }) {
-        if (d.ShowDialog(this) != DialogResult.OK) return;
-        Settings.IntroSong = d.FileName; Settings.IntroMusic = true; music.Checked = true; Settings.Save(); showSong();
-      }
-    };
-    resetSong.LinkClicked += delegate { Settings.IntroSong = ""; Settings.IntroSpotify = Settings.DefaultIntroSpotify; Settings.Save(); spotifyTitle = null; showSong(); };
-    pickSong.Click += delegate { if (Settings.IntroSong != "") { Settings.IntroSpotify = ""; Settings.Save(); showSong(); } };   // a file replaces a Spotify song
-    startup.Controls.Add(song); startup.Controls.Add(pickSong); startup.Controls.Add(spotify); startup.Controls.Add(spotifySignIn); startup.Controls.Add(resetSong);
-    startup.Height = Math.Max(startup.Height, 284);
     Page("General", startup);
 
     if (!Program.Linux) Page("General", DiscordSection());
@@ -1087,10 +1042,7 @@ class SettingsWindow : Form {
     city.Text = bar > 0 ? c.Substring(0, bar) : c;
   }
 
-  string spotifyTitle;
-
   // A small dark box asking for one line of text; null when cancelled
-  string Prompt(string title, string text, string value) { return PromptFor(this, title, text, value); }
   internal static string PromptFor(IWin32Window owner, string title, string text, string value) {
     using (var f = new Form { Text = title, ClientSize = new Size(460, 190), FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
                               MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, BackColor = Theme.Bg, ForeColor = Color.White, Font = Theme.Font(10) }) {
