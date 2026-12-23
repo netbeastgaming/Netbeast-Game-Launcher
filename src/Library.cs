@@ -28,6 +28,7 @@ class Game {
 
 static class Library {
   public const int CoverW = 176, CoverH = 256;
+  public static double TileScale = 1.0;      // grid tiles are drawn at this multiple (Big Picture / couch mode makes them bigger)
   public static string SteamRoot;
   public static string EpicNote = "";
   public static readonly string[] Launchers = Program.Linux ? new[] { "Steam", "Epic", "GOG", "Amazon", "Emulators" } : new[] { "Steam", "Epic", "Xbox", "Rockstar", "GOG", "Ubisoft", "EA", "Battle.net", "Amazon", "Emulators" };
