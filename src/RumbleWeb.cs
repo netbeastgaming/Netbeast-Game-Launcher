@@ -421,15 +421,20 @@ class SpotifyView : Panel {
   }
   void DoMedia(string action) {
     var core = view.CoreWebView2; if (core == null) return;
-    if (action == "next" || action == "prev") {
-      var sel = action == "next" ? "control-button-skip-forward" : "control-button-skip-back";
-      Program.Try(() => { var _ = core.ExecuteScriptAsync("(function(){var b=document.querySelector('[data-testid=\"" + sel + "\"]');if(b)b.click();})()"); });
-      return;
+    string js;
+    if (action == "next") {
+      // the embed's Next button (enabled only while a track is playing)
+      js = "(function(){var b=document.querySelector('[data-testid=\"skip-forward\"]');if(b&&!b.disabled)b.click();})()";
+    } else if (action == "prev") {
+      // Previous has no test-id; it's the button right before skip-forward in the same control group
+      js = "(function(){var n=document.querySelector('[data-testid=\"skip-forward\"]');if(!n||!n.parentElement)return;var bs=n.parentElement.querySelectorAll('button');for(var i=0;i<bs.length;i++){if(bs[i]===n){if(i>0&&!bs[i-1].disabled)bs[i-1].click();return;}}})()";
+    } else {
+      bool isPlaying = core.IsDocumentPlayingAudio;
+      if (action == "pause" && !isPlaying) return;      // already paused
+      if (action == "play" && isPlaying) return;        // already playing
+      js = "(function(){var b=document.querySelector('[data-testid=\"play-pause-button\"]');if(b)b.click();})()";
     }
-    bool isPlaying = core.IsDocumentPlayingAudio;
-    if (action == "pause" && !isPlaying) return;      // already paused
-    if (action == "play" && isPlaying) return;        // already playing
-    Program.Try(() => { var _ = core.ExecuteScriptAsync("(function(){var b=document.querySelector('[data-testid=\"play-pause-button\"]');if(b)b.click();})()"); });
+    Program.Try(() => { var _ = core.ExecuteScriptAsync(js); });
   }
 
   public new void Load() {
