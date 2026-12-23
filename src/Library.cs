@@ -590,7 +590,7 @@ static class Library {
     if (g.Store == "Steam") Program.Try(() => g.Cover = SteamCover(g.AppId));
     var source = g.Cover != null ? "Steam" : null;
     if (g.Store == "Epic") { Program.Try(() => g.Cover = EpicArt.Cover(g, false)); if (g.Cover != null) source = "Epic"; }
-    if (g.Cover == null) { Program.Try(() => g.Cover = Igdb.Cover(g.Name)); if (g.Cover != null) source = "IGDB"; }         // when IGDB is set up in Settings
+    if (g.Cover == null) { Program.Try(() => g.Cover = Igdb.Cover(Regex.Replace(g.Name ?? "", " Launcher$", ""))); if (g.Cover != null) source = "IGDB"; }         // when IGDB is set up in Settings
     if (g.Cover == null && g.Store != "Steam") { Program.Try(() => { var id = EpicArt.SteamId(g.Name); if (id != null) g.Cover = SteamCover(id); }); if (g.Cover != null) source = "Steam (same title)"; }
     if (g.Cover == null && g.Store == "Epic") { Program.Try(() => g.Cover = EpicArt.Cover(g, true)); if (g.Cover != null) source = "Epic (wide picture)"; }
     EpicArt.Log("cover: " + g.Store + " / " + g.Name + " <- " + (source ?? "none: its icon is shown"));

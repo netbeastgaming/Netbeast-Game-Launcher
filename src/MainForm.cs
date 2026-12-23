@@ -106,7 +106,8 @@ class MainForm : Form {
     // "Jump back in" strip: a short row of your most recently played games, above the full library
     recentWrap = new Panel { Dock = DockStyle.Top, Height = 0, Visible = false, BackColor = Theme.Bg };
     var recentLbl = new Label { Text = "\u25B6  Jump back in", Dock = DockStyle.Top, Height = 26, ForeColor = Theme.Dim, Font = Theme.Font(10, FontStyle.Bold), Padding = new Padding(14, 4, 0, 0), UseMnemonic = false };
-    recentFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, AutoScroll = true, Padding = new Padding(8, 0, 0, 0), BackColor = Theme.Bg };
+    recentFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Padding = new Padding(8, 0, 0, 0), BackColor = Theme.Bg };
+    recentFlow.Resize += delegate { FitRecent(); };
     recentWrap.Controls.Add(recentFlow); recentWrap.Controls.Add(recentLbl);
     content.Controls.Add(grid); content.Controls.Add(recentWrap); content.Controls.Add(empty); content.Controls.Add(summaryBar); content.Controls.Add(nowPlaying);   // summaryBar under the games; the status line is in the bottom monitor bar
     // docked controls are laid out from the last added to the first
@@ -711,7 +712,9 @@ class MainForm : Form {
     if (FadeIn && !Program.Linux && !startHidden) FadeUp();     // fade the window up from black as the intro fades out
     Sfx.Hook(this);               // menu sounds for the buttons (game tiles get theirs as they're added)
     if (Settings.PlayerOpen && !Settings.Minimal) ShowPlayer(true);
-    if (Settings.FriendsOpen && !Settings.Minimal) ShowFriends(true);
+    bool friendsStart = Settings.FriendsOpen;
+    if (Settings.FriendsAtStart && !friendsStart) Program.Try(() => friendsStart = SteamFriends.Ready);      // (not for someone who hasn't set up Steam friends)
+    if (friendsStart && !Settings.Minimal) ShowFriends(true);
     ShowMini();
     if (Settings.Minimal) ApplyMinimal();
     ApplyVoice(false);
@@ -1103,6 +1106,13 @@ class MainForm : Form {
       recentFlow.Controls.Add(t);
     }
     recentWrap.Height = 188; recentWrap.Visible = true;
+    FitRecent();
+  }
+
+  // Only whole tiles are shown: the older ones step aside when there's less room (the friends list is open, a small window)
+  void FitRecent() {
+    int fit = Math.Max(1, (recentFlow.ClientSize.Width - recentFlow.Padding.Left) / 116);      // a tile and its margins
+    for (int i = 0; i < recentFlow.Controls.Count; i++) { var c = recentFlow.Controls[i]; if (c.Visible != i < fit || !recentWrap.Visible) c.Visible = i < fit; }
   }
 
   // Saved views: remember the current filter + sort + search under a name.
