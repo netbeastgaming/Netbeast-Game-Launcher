@@ -938,7 +938,7 @@ class MainForm : Form {
     // Windows re-creates the notification area (Explorer restart, etc.) and drops our tray icon - put it back.
     if (wmTaskbarCreated != 0 && m.Msg == wmTaskbarCreated) Program.Try(() => { tray.Visible = false; tray.Visible = true; });
     // global quick-launch hotkey (Ctrl+Alt+Space): pop the search box from anywhere
-    if (m.Msg == WM_HOTKEY && m.WParam.ToInt32() == HOTKEY_QUICK) { QLog("hotkey pressed (" + hotkeyLabel + ")"); Program.Try(() => QuickLaunch.Toggle(games, g => Play(g))); }
+    if (m.Msg == WM_HOTKEY && m.WParam.ToInt32() == HOTKEY_QUICK) Program.Try(() => QuickLaunch.Toggle(games, g => Play(g)));
   }
 
   protected override void OnFormClosing(FormClosingEventArgs e) {
