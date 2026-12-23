@@ -712,8 +712,8 @@ class MainForm : Form {
     if (FadeIn && !Program.Linux && !startHidden) FadeUp();     // fade the window up from black as the intro fades out
     Sfx.Hook(this);               // menu sounds for the buttons (game tiles get theirs as they're added)
     if (Settings.PlayerOpen && !Settings.Minimal) ShowPlayer(true);
-    bool friendsStart = Settings.FriendsOpen;
-    if (Settings.FriendsAtStart && !friendsStart) Program.Try(() => friendsStart = SteamFriends.Ready);      // (not for someone who hasn't set up Steam friends)
+    bool friendsStart = Settings.FriendsOpen;             // the friends list always opens with Netbeast
+    if (!friendsStart) Program.Try(() => friendsStart = SteamFriends.Ready);      // (not for someone who hasn't set up Steam friends)
     if (friendsStart && !Settings.Minimal) ShowFriends(true);
     ShowMini();
     if (Settings.Minimal) ApplyMinimal();
