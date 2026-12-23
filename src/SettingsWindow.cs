@@ -403,13 +403,7 @@ class SettingsWindow : Form {
       Page("General", voice);
     }
 
-    // Game news
-    var news = Section("\uD83D\uDCF0  Game news", 104);
-    var showNews = Check("Show the game news ticker", Settings.ShowNews, 42);
-    showNews.CheckedChanged += delegate { Settings.ShowNews = showNews.Checked; Settings.Save(); if (newsChanged != null) newsChanged(); };
-    news.Controls.Add(showNews);
-    news.Controls.Add(Note("Headlines from " + News.Sources + ". Click one to read it in your browser.", 38, 66, 440));
-    Page("Appearance", news);
+    // (Game news on/off lives in Settings -> Plugins now, with the other feature toggles)
 
     // See-through windows
     var glass = Section("\u25D0  Transparency", 140);
