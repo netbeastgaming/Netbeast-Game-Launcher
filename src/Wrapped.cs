@@ -24,7 +24,6 @@ class WrappedWindow : Form {
     close.Click += delegate { Close(); }; CancelButton = close;
     bar.Controls.Add(close); Controls.Add(bar);
   }
-  public static void Open(IWin32Window owner, List<Game> games) { using (var w = new WrappedWindow(games, false)) w.ShowDialog(owner); }
 
   // Opens by itself once a week, always on this day
   public static DayOfWeek WeeklyDay = DayOfWeek.Sunday;

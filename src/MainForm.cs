@@ -233,10 +233,9 @@ class MainForm : Form {
     var cSurprise = child("\uD83C\uDFB2  Surprise me", 30, SurpriseMe);
     var cBuiltin = child("\uD83C\uDFAE  Built-in games", 30, () => GamesWindow.Open(this));
     var cStats = child("\uD83D\uDCCA  Playtime stats", 30, () => StatsWindow.Open(this, games));
-    var cWrapped = child("\uD83C\uDF81  Gaming Wrapped", 30, () => WrappedWindow.Open(this, games));
     var cShots = child("\uD83D\uDDBC  Screenshots", 30, () => ScreenshotsWindow.Open(this));
     var cSubs = child("\uD83C\uDFAB  Subscription", 30, () => { filter = "Subscription"; ShowGames(); });
-    libChildren.AddRange(new Control[] { cWish, cColl, cSubs, cSurprise, cBuiltin, cStats, cWrapped, cShots });
+    libChildren.AddRange(new Control[] { cWish, cColl, cSubs, cSurprise, cBuiltin, cStats, cShots });
 
     Action rebuildColls = null;
     rebuildColls = () => {
