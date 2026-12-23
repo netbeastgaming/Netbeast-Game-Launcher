@@ -47,11 +47,12 @@ class GameTile : Control {
       if (Game.Cover != null) g.DrawImage(Game.Cover, 0, 0, Width, Height);
       else {
         using (var back = new LinearGradientBrush(ClientRectangle, Theme.StoreColor(Game.Store), Theme.Panel, 90f)) g.FillRectangle(back, ClientRectangle);
-        if (Game.Logo != null) g.DrawImage(Game.Logo, (Width - 96) / 2, 58, 96, 96);
+        int pic = Math.Min(96, Width - 40), picY = Width < 150 ? 12 : 58;       // smaller in the "Jump back in" strip
+        if (Game.Logo != null) g.DrawImage(Game.Logo, (Width - pic) / 2, picY, pic, pic);
         else {
-          using (var ring = new SolidBrush(Color.FromArgb(50, 255, 255, 255))) g.FillEllipse(ring, (Width - 96) / 2, 58, 96, 96);
+          using (var ring = new SolidBrush(Color.FromArgb(50, 255, 255, 255))) g.FillEllipse(ring, (Width - pic) / 2, picY, pic, pic);
           using (var mid = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-            g.DrawString(Game.Name.Substring(0, 1).ToUpper(), Theme.Font(34, FontStyle.Bold), Brushes.White, new RectangleF((Width - 96) / 2, 58, 96, 96), mid);
+            g.DrawString(Game.Name.Substring(0, 1).ToUpper(), Theme.Font(pic < 96 ? 22 : 34, FontStyle.Bold), Brushes.White, new RectangleF((Width - pic) / 2, picY, pic, pic), mid);
         }
       }
       using (var shade = new LinearGradientBrush(new RectangleF(0, Height - 116, Width, 117), Color.FromArgb(0, 8, 9, 14), Color.FromArgb(240, 8, 9, 14), 90f))

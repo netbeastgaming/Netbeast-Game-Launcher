@@ -24,7 +24,7 @@ class IgdbGame {
 static class Igdb {
   public const string KeysPage = "https://dev.twitch.tv/console/apps";
   static readonly string keyFile = Path.Combine(Program.DataDir, "igdb-keys.dat");
-  static readonly string missFile = Path.Combine(Program.DataDir, "igdb-not-found.txt");
+  static readonly string missFile = Path.Combine(Program.DataDir, "igdb-not-found-2.txt");
   static string CoverDir { get { return Path.Combine(Program.DataDir, "covers"); } }
   static readonly object gate = new object();
   static string clientId, secret, token;
@@ -183,7 +183,7 @@ static class Igdb {
     s = Regex.Replace(s, @"\s*\((PC|Windows|Game Preview)\)\s*$", "", RegexOptions.IgnoreCase);
     return Regex.Replace(s, @"\s+", " ").Trim();
   }
-  static string Key(string name) { return Regex.Replace((name ?? "").ToLowerInvariant(), "[^a-z0-9]", ""); }
+  internal static string Key(string name) { return Regex.Replace((name ?? "").ToLowerInvariant(), "[^a-z0-9]", ""); }
 
   public static string CoverUrl(string imageId, string size = "t_cover_big") { return "https://images.igdb.com/igdb/image/upload/" + size + "/" + imageId + ".jpg"; }
 

@@ -96,6 +96,23 @@ static class EpicAccount {
     }
   }
 
+  // Catalog details (title, pictures) for games in the person's library; found(item id, details) is called for each one.
+  // Each entry: catalog namespace, item id
+  public static void Catalog(List<string[]> games, Action<string, object> found) {
+    lock (gate) {
+      Load();
+      if (refresh == null) return;
+      string access; try { access = Token("refresh_token", "refresh_token", refresh); } catch { return; }     // (an expired sign-in is reported when a game is started)
+      foreach (var g in games) Program.Try(() => {
+        using (var w = Client(access)) {
+          var all = Json.Parse(w.DownloadString("https://catalog-public-service-prod06.ol.epicgames.com/catalog/api/shared/namespace/" + Uri.EscapeDataString(g[0])
+            + "/bulk/items?id=" + Uri.EscapeDataString(g[1]) + "&includeDLCDetails=false&includeMainGameDetails=false&country=US&locale=en")) as Dictionary<string, object>;
+          object item; if (all != null && all.TryGetValue(g[1], out item)) found(g[1], item);
+        }
+      });
+    }
+  }
+
   // A one-time code that tells the game who's playing, and the ownership token file if the game needs one
   public static string LaunchCode(string ns, string item, bool needsOwnership, out string ownershipFile) {
     ownershipFile = null;
