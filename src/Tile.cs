@@ -18,7 +18,7 @@ class GameTile : Control {
   public GameTile(Game g) {
     Game = g;
     Row = ListMode;
-    Size = Row ? new Size(600, RowHeight) : new Size((int)(Library.CoverW * Library.TileScale), (int)(Library.CoverH * Library.TileScale));
+    Size = Row ? new Size(600, RowHeight) : new Size(Library.CoverW, Library.CoverH);
     Margin = Row ? new Padding(9, 4, 9, 4) : new Padding(9);
     Cursor = Cursors.Hand;
     DoubleBuffered = true;

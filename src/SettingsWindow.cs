@@ -112,12 +112,17 @@ class SettingsWindow : Form {
     Page("Appearance", weather);
 
     // Launchers
-    var launchers = Section("\u23F9  After you play", 112);
-    var autoClose = Check("Close launchers after playing", Settings.AutoClose && !Program.Linux, 44);
+    var launchers = Section("\u23F9  Game launchers", 190);
+    var minLaunch = Check("Minimize the launcher to the taskbar when a game starts", Settings.MinimizeLaunchers && !Program.Linux, 44);
+    minLaunch.Enabled = !Program.Linux;
+    minLaunch.CheckedChanged += delegate { Settings.MinimizeLaunchers = minLaunch.Checked; Settings.Save(); };
+    launchers.Controls.Add(minLaunch);
+    launchers.Controls.Add(Note(Program.Linux ? "Available on Windows only." : "When you start a game that opens its store launcher (Steam, Epic, Ubisoft, EA, Battle.net, Rockstar, GOG), Netbeast tucks the launcher window out of the way \u2014 it keeps running.", 38, 68, 440));
+    var autoClose = Check("Close launchers after playing", Settings.AutoClose && !Program.Linux, 120);
     autoClose.Enabled = !Program.Linux;
     autoClose.CheckedChanged += delegate { Settings.AutoClose = autoClose.Checked; Settings.Save(); };
     launchers.Controls.Add(autoClose);
-    launchers.Controls.Add(Note(Program.Linux ? "Available on Windows only." : "About a minute after you quit a game started from Netbeast, its launcher (Steam, Epic, Ubisoft, EA, Battle.net or Rockstar) is closed.", 38, 70, 440));
+    launchers.Controls.Add(Note(Program.Linux ? "" : "About a minute after you quit a game started from Netbeast, its launcher is closed.", 38, 146, 440));
     Page("Games", launchers);
 
     // Controller
