@@ -31,7 +31,7 @@ static class Library {
   public static double TileScale = 1.0;      // grid tiles are drawn at this multiple (Big Picture / couch mode makes them bigger)
   public static string SteamRoot;
   public static string EpicNote = "";
-  public static readonly string[] Launchers = Program.Linux ? new[] { "Steam", "Epic", "GOG", "Amazon", "Emulators" } : new[] { "Steam", "Epic", "Xbox", "Rockstar", "GOG", "Ubisoft", "EA", "Battle.net", "Amazon", "Emulators" };
+  public static readonly string[] Launchers = Program.Linux ? new[] { "Steam", "Epic", "GOG", "Amazon", "itch.io", "Emulators" } : new[] { "Steam", "Epic", "Xbox", "Rockstar", "GOG", "Ubisoft", "EA", "Battle.net", "Amazon", "itch.io", "Emulators" };
   static bool On(string store) { return !Settings.Hidden.Contains(store); }
 
   public static List<Game> Scan() {
@@ -41,6 +41,7 @@ static class Library {
       if (On("Epic")) Program.Try(() => HeroicEpic(games));
       if (On("GOG")) Program.Try(() => HeroicGog(games));
       if (On("Amazon")) Program.Try(() => HeroicAmazon(games));
+      if (On("itch.io")) Program.Try(() => Itch(games));
       EpicNote = "";
       if (On("Emulators")) Program.Try(() => Roms.Scan(games));
       Program.Try(() => Added(games));
@@ -60,6 +61,7 @@ static class Library {
     if (On("GOG")) Program.Try(() => GogOwned(games));          // the rest of the GOG library (signed in), shown as not-installed
     if (On("GOG")) Program.Try(() => StoreIcons.EnsureGogBrandIcon(games.Any(g => g.Store == "GOG")));   // GOG's real icon without Galaxy, when GOG is in use
     if (On("Amazon")) Program.Try(() => HeroicAmazon(games));
+    if (On("itch.io")) Program.Try(() => Itch(games));
     if (On("Emulators")) Program.Try(() => Roms.Scan(games));
     Program.Try(() => Added(games));
     return Finish(games);
@@ -417,6 +419,24 @@ static class Library {
           if (!Directory.Exists(dir)) return;
           games.Add(new Game { Name = Path.GetFileName(dir), Store = "Ubisoft", AppId = id, Folder = dir, Target = "uplay://launch/" + id + "/0" });
         }
+      });
+    }
+  }
+
+  // ---------- itch.io ----------
+  // The itch app installs each game in its own folder under <appdata>/itch/apps (Linux: ~/.config/itch/apps).
+  static void Itch(List<Game> games) {
+    var bases = new List<string>();
+    bases.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "itch", "apps"));   // Windows Roaming, and Linux ~/.config
+    if (Program.Linux) bases.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Personal), ".config", "itch", "apps"));
+    foreach (var apps in bases) {
+      if (!Directory.Exists(apps)) continue;
+      foreach (var dir in Directory.GetDirectories(apps)) Program.Try(() => {
+        var name = Path.GetFileName(dir);
+        if (name.StartsWith(".")) return;                                  // itch's own metadata folders
+        var game = new Game { Name = name.Replace('-', ' '), Store = "itch.io", AppId = name, Folder = dir };
+        game.Target = MainExe(game);                                       // itch games are standalone - run the exe directly
+        if (game.Target != null) games.Add(game);
       });
     }
   }
