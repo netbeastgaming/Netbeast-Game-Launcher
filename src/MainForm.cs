@@ -130,7 +130,10 @@ class MainForm : Form {
     int fpsBusy = 0;
     fpsTimer.Tick += delegate {
       if (badgeShown != Settings.StreamerMode) { bool wasOn = badgeShown; ShowStreamBadge(); if (wasOn && !Settings.StreamerMode) { if (status.Text == lastStreamerMsg) status.Text = ""; streamNote = ""; lastStreamerMsg = ""; if (friends != null) friends.SetStreamer(null); if (!scanning) ShowGames(); } }   // streamer mode switched on or off in Settings
-      if (Program.Linux || sampleMode || !Visible || WindowState == FormWindowState.Minimized) return;   // the FPS display isn't showing
+      if (Program.Linux || sampleMode) return;
+      // normally we stop polling when Netbeast isn't on screen (saves CPU) - but the in-game overlay needs
+      // FPS/temp WHILE you're in the game (Netbeast minimized or behind it), so keep polling when it's on.
+      if ((!Visible || WindowState == FormWindowState.Minimized) && !Settings.Overlay) return;
       // poll fast only while a game is on; idle polling is 1/s to save CPU (FPS appears within ~1s of a game starting)
       bool likelyGame = PlayTracker.Current != null || outsideGame;
       if (fpsTimer.Interval != (likelyGame ? 200 : 1000)) fpsTimer.Interval = likelyGame ? 200 : 1000;
