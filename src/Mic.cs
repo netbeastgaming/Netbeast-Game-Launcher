@@ -111,7 +111,7 @@ static class Mic {
           Marshal.Copy(hdr.lpData, chunk, 0, n);
           lock (gate) { queue.Enqueue(chunk); Monitor.PulseAll(gate); }
           cbCount++; cbBytes += n;
-          if (cbCount <= 3 || cbCount % 50 == 0) Log("capture: buffer #" + cbCount + " (" + n + " bytes, " + cbBytes + " total)");
+          if (cbCount == 1) Log("capture: receiving audio (" + n + " bytes/buffer)");   // confirms the device is feeding; no per-buffer spam
         }
         if (!closed) waveInAddBuffer(hw, p1, hdrSize);   // recycle this buffer
       });
