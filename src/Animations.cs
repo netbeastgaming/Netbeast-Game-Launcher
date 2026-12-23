@@ -481,7 +481,7 @@ class Intro : Form {
     var list = new List<Bitmap>();
     Program.Try(() => {
       var sp = StoreIcons.Spotify(); if (sp != null) list.Add(sp);
-      foreach (var s in new[] { "Steam", "Epic", "EA", "Ubisoft", "GOG", "Battle.net", "Rockstar", "Amazon" }) {
+      foreach (var s in new[] { "Steam", "Epic", "Xbox", "EA", "Ubisoft", "GOG", "Battle.net", "Rockstar", "Amazon" }) {
         var ic = StoreIcons.Real(s); if (ic != null) list.Add(ic);
       }
     });
