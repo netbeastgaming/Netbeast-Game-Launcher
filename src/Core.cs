@@ -347,6 +347,7 @@ static class Theme {
       case "Battle.net": return Color.FromArgb(0, 135, 215);
       case "Amazon": return Color.FromArgb(0, 168, 225);
       case "Xbox": return Color.FromArgb(16, 124, 16);
+      case "itch.io": return Color.FromArgb(250, 90, 95);
       case "Emulators": return Color.FromArgb(0, 150, 136);
       default: return Accent;
     }
