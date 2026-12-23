@@ -251,7 +251,16 @@ class UpcomingCard : Control {
   protected override void Dispose(bool disposing) { if (disposing && art != null) art.Dispose(); base.Dispose(disposing); }
   protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
   protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
-  protected override void OnClick(EventArgs e) { base.OnClick(e); Program.Try(() => Program.Open(Game.Url)); }
+  protected override void OnMouseClick(MouseEventArgs e) {
+    base.OnMouseClick(e);
+    if (e.Button == MouseButtons.Left) { if (pill.Contains(e.Location)) CanRunWindow.Open(FindForm(), Game.Name, Game.Id, false, null); else Program.Try(() => Program.Open(Game.Url)); }
+    if (e.Button != MouseButtons.Right) return;
+    var m = new ContextMenuStrip { Renderer = new DarkMenu() };
+    m.Items.Add("\uD83D\uDDA5  Can my PC run it?", null, delegate { BeginInvoke((Action)(() => CanRunWindow.Open(FindForm(), Game.Name, Game.Id, false, null))); });
+    m.Items.Add("Open on Steam", null, delegate { Program.Try(() => Program.Open(Game.Url)); });
+    m.Closed += delegate { BeginInvoke((Action)(() => m.Dispose())); }; m.Show(this, e.Location);
+  }
+  RectangleF pill;                // where the "should run" label is, for clicking it
 
   protected override void OnPaint(PaintEventArgs e) {
     try {
@@ -275,6 +284,13 @@ class UpcomingCard : Control {
           g.FillRectangle(b, pic);
           using (var mid = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
             g.DrawString(Game.Name.Substring(0, 1).ToUpper(), Theme.Font(26, FontStyle.Bold), Brushes.White, pic, mid);
+        }
+        // whether this PC can run it, once Steam has said what it needs
+        var fit = CanRun.Quick(Game.Id); pill = RectangleF.Empty;
+        if (fit != null) {
+          var size = g.MeasureString(fit.Title, Theme.Font(8, FontStyle.Bold)); pill = new RectangleF(8, pic.Bottom - 28, size.Width + 14, 20);
+          using (var p = Theme.Round(pill, 10)) using (var b = new SolidBrush(Color.FromArgb(235, FitResult.Tint(fit.Overall)))) g.FillPath(b, p);
+          using (var mid = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center }) g.DrawString(fit.Title, Theme.Font(8, FontStyle.Bold), Brushes.White, pill, mid);
         }
         g.ResetClip();
         if (hover) using (var pen = new Pen(Theme.Accent, 2)) g.DrawPath(pen, shape);
@@ -307,7 +323,7 @@ class UpcomingWindow : Form {
   readonly List<Button> tabs = new List<Button>();
   readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer { Interval = 60000 };
   string range = "All";
-  readonly Action changed;
+  readonly Action changed; readonly Action<string> arrived;
 
   UpcomingWindow() {
     Text = "Upcoming games"; Size = new Size(1160, 760); MinimumSize = new Size(620, 460);
@@ -348,6 +364,8 @@ class UpcomingWindow : Form {
 
     changed = () => Program.Try(() => { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)Fill); });
     Upcoming.Changed += changed;
+    arrived = id => Program.Try(() => BeginInvoke((Action)(() => { foreach (var c in grid.Controls.OfType<UpcomingCard>()) if (c.Game.Id == id) c.Invalidate(); }))); SteamNeeds.Arrived += arrived;
+    CanRun.Ready(() => { SteamNeeds.Want(Upcoming.List().Select(g => g.Id)); Program.Try(() => BeginInvoke((Action)(() => grid.Invalidate(true)))); });
     tick.Tick += delegate { ShowSub(); if (DateTime.Today != shownDay) Fill(); };   // countdowns roll over at midnight
     tick.Start();
     Fill();
@@ -358,7 +376,7 @@ class UpcomingWindow : Form {
   DateTime shownDay;
 
   protected override void OnFormClosed(FormClosedEventArgs e) {
-    Upcoming.Changed -= changed; tick.Dispose(); open = null;
+    Upcoming.Changed -= changed; SteamNeeds.Arrived -= arrived; SteamNeeds.StopWanting(); tick.Dispose(); open = null;
     base.OnFormClosed(e);
   }
 

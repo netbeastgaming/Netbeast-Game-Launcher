@@ -61,7 +61,11 @@ class GameTile : Control {
         using (var dim = new SolidBrush(Color.FromArgb(200, 205, 215)))
           g.DrawString("\u25F7 " + PlayHistory.Relative(Game.LastPlayed.Value), Theme.Font(8, FontStyle.Bold), dim, 10, Height - 72);
       using (var fmt = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
-        g.DrawString(Game.Name, Theme.Font(10, FontStyle.Bold), Brushes.White, new RectangleF(10, Height - 54, Width - 20, 20), fmt);
+{
+        bool news = GameNews.IsNew(Game);                              // updated lately and not looked at: a dot before the name
+        if (news) using (var b = new SolidBrush(Theme.Cyan)) g.FillEllipse(b, 12, Height - 48, 8, 8);
+        g.DrawString(Game.Name, Theme.Font(10, FontStyle.Bold), Brushes.White, new RectangleF(news ? 22 : 10, Height - 54, Width - (news ? 32 : 20), 20), fmt);
+      }
       // store chip
       var chipText = Game.Store == "Emulators" && !string.IsNullOrEmpty(Game.Platform) ? Game.Platform : Game.Store;
       var size = g.MeasureString(chipText, Theme.Font(7.5f, FontStyle.Bold));
@@ -192,7 +196,11 @@ class GameTile : Control {
     if (Game.Copies != null) right = Pill(g, Game.Copies.Count + " copies", Color.FromArgb(235, 230, 140, 30), right);
 
     using (var fmt = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
-      g.DrawString(Game.Name, Theme.Font(11.5f, FontStyle.Bold), Brushes.White, new RectangleF(x, 13, Math.Max(40, right - x - 8), 24), fmt);
+    {
+      bool news = GameNews.IsNew(Game);
+      if (news) using (var b = new SolidBrush(Theme.Cyan)) g.FillEllipse(b, x + 2, 20, 8, 8);
+      g.DrawString(Game.Name, Theme.Font(11.5f, FontStyle.Bold), Brushes.White, new RectangleF(x + (news ? 14 : 0), 13, Math.Max(40, right - x - (news ? 22 : 8)), 24), fmt);
+    }
     // second line: store chip, last played, drive
     var chipText = Game.Store == "Emulators" && !string.IsNullOrEmpty(Game.Platform) ? Game.Platform : Game.Store;
     var size = g.MeasureString(chipText, Theme.Font(7.5f, FontStyle.Bold));

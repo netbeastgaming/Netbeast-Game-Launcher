@@ -57,6 +57,9 @@ A dark-themed game hub that puts all your games in one place. Runs on Windows an
 - **Global quick launch** (Windows): press Ctrl+Alt+Space anywhere (or Ctrl+Shift+Space if that's taken) to search and start a game.
 - **Display profiles** (Windows): give a game its own resolution and refresh rate; Netbeast switches when it starts and switches back when it closes.
 - **Spotify player**: a mini player in the left menu and a bigger one on the right.
+- **What's new**: patch notes and announcements for your installed Steam games in one place, with a dot on games updated in the last week.
+- **Can my PC run it?**: compares any Steam game's requirements with your graphics card, processor, memory and free space. Shown on upcoming games and your wishlist too. A rough guide, not a promise.
+- **Free up space**: your biggest games you haven't played in a while, how much room they take, and a button that runs their own uninstaller.
 - **Free games & deals**: Epic's current free games and price drops on your Steam wishlist.
 - **Your library, your way**: collections, star ratings, completion status, notes, a wishlist, playtime stats, screenshots and per-game launch options.
 - **Cloud save** (Settings → General): keeps settings, collections, ratings, notes and playtime the same on all your PCs through a folder you already sync (OneDrive, Dropbox, Google Drive…). No Netbeast server or account. Sign-ins, webhooks, game folders and launch options are never copied.

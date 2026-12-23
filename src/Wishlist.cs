@@ -12,7 +12,9 @@ class WishlistWindow : Form {
   readonly List<Game> games;
   readonly List<object> rows = new List<object>();   // Game for library picks, string for manual entries
 
-  WishlistWindow(List<Game> all) {
+  readonly Action openSpace; readonly Action<string> arrived;
+  WishlistWindow(List<Game> all, Action space) {
+    openSpace = space;
     games = all ?? new List<Game>();
     Text = "Wishlist"; ClientSize = new Size(520, 520); StartPosition = FormStartPosition.CenterParent;
     MinimumSize = new Size(420, 400); BackColor = Theme.Bg; ForeColor = Color.White; Font = Theme.Font(10); ShowInTaskbar = false;
@@ -45,26 +47,56 @@ class WishlistWindow : Form {
     var close = Theme.FlatButton("Close", 100, 34); close.TextAlign = ContentAlignment.MiddleCenter; close.Padding = Padding.Empty; close.BackColor = Theme.PanelHi;
     close.Anchor = AnchorStyles.Right | AnchorStyles.Bottom; close.Location = new Point(520 - 20 - 100, 474);
     close.Click += delegate { Close(); }; CancelButton = close;
-    Controls.Add(remove); Controls.Add(close);
+    var run = Theme.FlatButton("\uD83D\uDDA5  Can my PC run it?", 190, 34); run.TextAlign = ContentAlignment.MiddleCenter; run.Padding = Padding.Empty; run.BackColor = Theme.PanelHi;
+    run.Anchor = AnchorStyles.Left | AnchorStyles.Bottom; run.Location = new Point(180, 474); run.Click += delegate { CheckSelected(); };
+    list.DoubleClick += delegate { CheckSelected(); };
+    Controls.Add(remove); Controls.Add(run); Controls.Add(close);
+    // each game's verdict beside its name, as Steam answers
+    arrived = id => Program.Try(() => BeginInvoke((Action)Verdicts)); SteamNeeds.Arrived += arrived;
+    FormClosed += delegate { SteamNeeds.Arrived -= arrived; SteamNeeds.StopWanting(); };
+    Shown += delegate { LookUp(); };
 
     entry.KeyDown += (o, e) => { if (e.KeyCode == Keys.Enter) { AddManual(); e.SuppressKeyPress = true; } };
     AcceptButton = addBtn;
     Refill();
   }
 
+  readonly Dictionary<string, string> ids = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);      // name -> Steam app id
+  static string NameOf(object row) { var g = row as Game; return g != null ? g.Name : row as string; }
+  void LookUp() {
+    var names = rows.Where(r => r != null).Take(60).ToList();
+    CanRun.Ready(() => {
+      foreach (var r in names) {
+        if (IsDisposed) return; var g = r as Game; string id = g != null && g.Store == "Steam" ? g.AppId : null;
+        if (id == null) Program.Try(() => id = EpicArt.SteamId(NameOf(r))); if (string.IsNullOrEmpty(id)) continue;
+        lock (ids) ids[NameOf(r)] = id; SteamNeeds.Want(new[] { id });
+      }
+      Program.Try(() => BeginInvoke((Action)Verdicts));
+    });
+  }
+  string Line(object row) {
+    var name = NameOf(row); string id; lock (ids) ids.TryGetValue(name, out id); var fit = CanRun.Quick(id);
+    return (row is Game ? "\u2605  " : "\u2022  ") + name + (fit != null ? "   \u2014   " + fit.Title.ToLowerInvariant() + " on this PC" : "");
+  }
+  void Verdicts() { if (IsDisposed) return; for (int i = 0; i < rows.Count && i < list.Items.Count; i++) if (rows[i] != null) { var t = Line(rows[i]); if ((string)list.Items[i] != t) list.Items[i] = t; } }
+  void CheckSelected() {
+    int i = list.SelectedIndex; var row = i >= 0 && i < rows.Count ? rows[i] : null; string id = null; if (row != null) lock (ids) ids.TryGetValue(NameOf(row), out id);
+    CanRunWindow.Open(this, row == null ? null : NameOf(row), id, false, openSpace);
+  }
+
   void Refill() {
     list.Items.Clear(); rows.Clear();
     var byKey = new Dictionary<string, Game>(StringComparer.OrdinalIgnoreCase);
     foreach (var g in games) if (g != null && !byKey.ContainsKey(g.Key)) byKey[g.Key] = g;
-    foreach (var key in Settings.Wishlist) { Game g; if (byKey.TryGetValue(key, out g)) { rows.Add(g); list.Items.Add("\u2605  " + g.Name); } }
-    foreach (var s in Settings.WishlistExtra) { rows.Add(s); list.Items.Add("\u2022  " + s); }
+    foreach (var key in Settings.Wishlist) { Game g; if (byKey.TryGetValue(key, out g)) { rows.Add(g); list.Items.Add(Line(g)); } }
+    foreach (var s in Settings.WishlistExtra) { rows.Add(s); list.Items.Add(Line(s)); }
     if (list.Items.Count == 0) { list.Items.Add("Your wishlist is empty."); rows.Add(null); }
   }
 
   void AddManual() {
     var t = entry.Text.Trim(); if (t == "") return;
     if (!Settings.WishlistExtra.Any(x => x.Equals(t, StringComparison.OrdinalIgnoreCase))) Settings.WishlistExtra.Add(t);
-    entry.Text = ""; Settings.Save(); Refill();
+    entry.Text = ""; Settings.Save(); Refill(); LookUp();
   }
   void RemoveSelected() {
     int i = list.SelectedIndex; if (i < 0 || i >= rows.Count) return; var row = rows[i]; if (row == null) return;
@@ -72,5 +104,5 @@ class WishlistWindow : Form {
     Settings.Save(); Refill();
   }
 
-  public static void Open(IWin32Window owner, List<Game> games) { using (var w = new WishlistWindow(games)) w.ShowDialog(owner); }
+  public static void Open(IWin32Window owner, List<Game> games, Action openSpace) { using (var w = new WishlistWindow(games, openSpace)) w.ShowDialog(owner); }
 }
