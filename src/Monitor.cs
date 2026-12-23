@@ -275,27 +275,32 @@ class MonitorBar : Control {
   public event Action CpuTempClicked;
   public event Action SettingsClicked;      // the Settings button beside CPU TEMP
   public event Action FriendsClicked;       // the Steam friends button beside it
+  public event Action DiscordClicked; public event Action<Point> DiscordMenu;      // Discord beside it: click, right-click
+  public string DiscordUnread = ""; public bool DiscordOn;
   public event Action CloseLaunchersClicked; // the "Close game launchers" button on the bottom row
-  RectangleF cpuTempArea, settingsArea, friendsArea, closeArea;
-  bool overSettings, overFriends, overClose;
+  RectangleF cpuTempArea, settingsArea, friendsArea, discordArea, closeArea;
+  bool overSettings, overFriends, overDiscord, overClose;
   public bool FriendsOn;                    // the friends list is showing (the button is lit)
   public bool Compact;                      // minimal mode: hide the Settings/Friends/Close buttons (they move up to the top bar)
   protected override void OnMouseMove(MouseEventArgs e) {
     base.OnMouseMove(e);
-    bool over = settingsArea.Contains(e.Location), overF = friendsArea.Contains(e.Location), overC = closeArea.Contains(e.Location);
+    bool over = settingsArea.Contains(e.Location), overF = friendsArea.Contains(e.Location), overC = closeArea.Contains(e.Location), overD = discordArea.Contains(e.Location);
     if (over != overSettings) { overSettings = over; Invalidate(Rectangle.Ceiling(settingsArea)); var h = SettingsHover; if (h != null) h(over ? "Settings" : null); }
     if (overF != overFriends) { overFriends = overF; Invalidate(Rectangle.Ceiling(friendsArea)); var h = SettingsHover; if (h != null) h(overF ? "Steam friends" : null); }
     if (overC != overClose) { overClose = overC; Invalidate(Rectangle.Ceiling(closeArea)); var h = SettingsHover; if (h != null) h(overC ? "Close game launchers" : null); }
-    over |= overF || overC;
+    if (overD != overDiscord) { overDiscord = overD; Invalidate(Rectangle.Ceiling(discordArea)); var h = SettingsHover; if (h != null) h(overD ? "Discord" : null); }
+    over |= overF || overC || overD;
     Cursor = over || (cpuTempArea.Contains(e.Location) && !Program.Linux && Settings.CpuTemp && !Sensor.Running) ? Cursors.Hand : Cursors.Default;
   }
   protected override void OnMouseLeave(EventArgs e) {
     base.OnMouseLeave(e);
-    if (overSettings || overFriends || overClose) { overSettings = overFriends = overClose = false; Invalidate(); var h = SettingsHover; if (h != null) h(null); }
+    if (overSettings || overFriends || overDiscord || overClose) { overSettings = overFriends = overDiscord = overClose = false; Invalidate(); var h = SettingsHover; if (h != null) h(null); }
   }
   public event Action<string> SettingsHover;      // the name of the button under the mouse, or null
   protected override void OnMouseClick(MouseEventArgs e) {
     base.OnMouseClick(e);
+    if (e.Button == MouseButtons.Right) { if (discordArea.Contains(e.Location)) { var dm = DiscordMenu; if (dm != null) dm(e.Location); } return; }
+    if (discordArea.Contains(e.Location)) { var dc = DiscordClicked; if (dc != null) dc(); return; }
     if (settingsArea.Contains(e.Location)) { var s = SettingsClicked; if (s != null) s(); return; }
     if (friendsArea.Contains(e.Location)) { var fc = FriendsClicked; if (fc != null) fc(); return; }
     if (closeArea.Contains(e.Location)) { var cl = CloseLaunchersClicked; if (cl != null) cl(); return; }
@@ -322,16 +327,29 @@ class MonitorBar : Control {
       Temperature(g, x + 146, "CPU TEMP", snap.CpuTemp, 70, 85, Program.Linux ? "--" : offerStart ? "click to start" : "N/A");
     }
     // Settings / Steam friends / Close-launchers buttons. In minimal mode these move up to the top bar, so hide them here.
-    if (Compact) { settingsArea = friendsArea = closeArea = RectangleF.Empty; }
+    if (Compact) { settingsArea = friendsArea = discordArea = closeArea = RectangleF.Empty; }
     else {
     var cpuShown = snap.CpuTemp < 0 ? (Program.Linux ? "--" : offerStart ? "click to start" : "N/A") : snap.CpuTemp + " \u00B0C";
     float afterTemp = x + 146 + 70 + g.MeasureString(cpuShown, Theme.Font(10.5f, FontStyle.Bold)).Width + 14;
-    int btnCount = Program.Linux ? 2 : 3;                  // Settings, Steam friends, and (Windows) Close game launchers
+    int btnCount = Program.Linux ? 3 : 4;                  // Settings, Steam friends, Discord, and (Windows) Close game launchers
     float groupW = btnCount * 32 + (btnCount - 1) * 6;
     float gx = roomy ? afterTemp : Width - 24 - groupW;
     settingsArea = new RectangleF(gx, 4, 32, 30);
     friendsArea = new RectangleF(settingsArea.Right + 6, 4, 32, 30);
-    closeArea = Program.Linux ? RectangleF.Empty : new RectangleF(friendsArea.Right + 6, 4, 32, 30);
+    discordArea = new RectangleF(friendsArea.Right + 6, 4, 32, 30);
+    closeArea = Program.Linux ? RectangleF.Empty : new RectangleF(discordArea.Right + 6, 4, 32, 30);
+    using (var p = Theme.Round(discordArea, 6)) using (var b = new SolidBrush(overDiscord || DiscordOn ? Theme.Accent : Theme.PanelHi)) g.FillPath(b, p);
+    // a speech bubble with three dots
+    var bub = new RectangleF(discordArea.X + 7, discordArea.Y + 7, 18, 12);
+    using (var p = Theme.Round(bub, 4)) g.FillPath(Brushes.White, p);
+    g.FillPolygon(Brushes.White, new[] { new PointF(bub.X + 4, bub.Bottom - 1), new PointF(bub.X + 4, bub.Bottom + 5), new PointF(bub.X + 10, bub.Bottom - 1) });
+    using (var b = new SolidBrush(overDiscord || DiscordOn ? Theme.Accent : Theme.PanelHi)) for (int i = 0; i < 3; i++) g.FillEllipse(b, bub.X + 3.5f + i * 4.2f, bub.Y + 4.7f, 2.6f, 2.6f);
+    if (DiscordUnread != "") {
+      float bw = DiscordUnread == "*" ? 9 : DiscordUnread.Length > 1 ? 18 : 14, bh = DiscordUnread == "*" ? 9 : 14;
+      var dot = new RectangleF(discordArea.Right - bw + 3, discordArea.Y - 2, bw, bh);
+      using (var p = Theme.Round(dot, bh / 2)) using (var b = new SolidBrush(Color.FromArgb(235, 60, 70))) g.FillPath(b, p);
+      if (DiscordUnread != "*") using (var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap }) g.DrawString(DiscordUnread, Theme.Font(7.5f, FontStyle.Bold), Brushes.White, new RectangleF(dot.X - 4, dot.Y, dot.Width + 8, dot.Height + 1), fmt);
+    }
     using (var p = Theme.Round(friendsArea, 6)) using (var b = new SolidBrush(overFriends || FriendsOn ? Theme.Accent : Theme.PanelHi)) g.FillPath(b, p);
     using (var icon = new Font("Segoe UI Symbol", 12f))
     using (var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
@@ -347,7 +365,7 @@ class MonitorBar : Control {
       using (var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
         g.DrawString("\u23FB", icon, Brushes.White, new RectangleF(closeArea.X, closeArea.Y, closeArea.Width, closeArea.Height), fmt);
     }
-    x = Math.Max(x, (Program.Linux ? friendsArea.Right : closeArea.Right) + 16 - 290);       // keeps spacing after the buttons
+    x = Math.Max(x, (Program.Linux ? discordArea.Right : closeArea.Right) + 16 - 290);       // keeps spacing after the buttons
     }
     // (the running game's FPS now shows in the sidebar, under the star legend, instead of here)
     if (streamer != null) DrawStreamer(g);
