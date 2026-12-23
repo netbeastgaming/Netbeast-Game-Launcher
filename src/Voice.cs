@@ -199,7 +199,12 @@ static class Voice {
     }
   }
   static bool requireWake = true;
-  const float MinWoke = 0.3f, MinPlain = 0.6f;     // how sure Windows has to be (the phrase list is short, so matches are rarely wrong)
+  // how sure Windows has to be. Launching/closing a game is disruptive, so it's held to a higher bar than music control,
+  // and the no-wake-word bar is high so open-mic speech or music doesn't trip a game launch.
+  const float MinWoke = 0.45f;        // music command, after the "Netbeast" wake word
+  const float MinWoke2 = 0.62f;       // launch/close a game, after the wake word
+  const float MinPlainMedia = 0.72f;  // music command, no wake word
+  const float MinPlain = 0.88f;       // launch/close a game, no wake word
 
   static void Note(string what) { var c = ui; if (c != null) c.Post(delegate { if (OnHeard != null) Program.Try(() => OnHeard(what)); }, null); }
 
@@ -261,7 +266,11 @@ static class Voice {
       var sure = (float)result.GetType().GetProperty("Confidence").GetValue(result, null);
       bool woke = Wake.Any(w => text.StartsWith(w + " ", StringComparison.OrdinalIgnoreCase));
       Game g; var what = Understand(text, names, out g);
-      string skip = requireWake && !woke ? "\u201CNetbeast\u201D wasn't said first" : sure < (woke ? MinWoke : MinPlain) ? "not sure enough" : what == null ? "not understood" : null;
+      // launching or closing a game is disruptive, so it needs much higher confidence than a music command,
+      // especially with no wake word (open-mic speech or music can otherwise trip "play/open/start <game>")
+      bool media = what != null && what.StartsWith("media:");
+      float need = media ? (woke ? MinWoke : MinPlainMedia) : (woke ? MinWoke2 : MinPlain);
+      string skip = requireWake && !woke ? "\u201CNetbeast\u201D wasn't said first" : sure < need ? "not sure enough" : what == null ? "not understood" : null;
       Log("heard \u201C" + text + "\u201D, sure " + Math.Round(sure * 100) + "%" + (skip != null ? " \u2014 ignored: " + skip : " \u2014 " + what + (g != null ? " " + g.Name : "")));
       if (skip != null) {
         if (skip == "not sure enough") Note("\uD83C\uDFA4 Heard \u201C" + text + "\u201D but wasn't sure: say it again a little slower");

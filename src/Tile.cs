@@ -101,10 +101,12 @@ class GameTile : Control {
       using (var pen = new Pen(hover || Selected ? Theme.Accent : Theme.Line, hover || Selected ? 3 : 1)) g.DrawPath(pen, shape);
     }
     if (PlayTracker.Current == Game) {
-      var chip = new RectangleF(10, 10, 84, 22);
+      bool det = PlayTracker.Detected;                       // match the Now Playing banner: STARTING until the game is seen running
+      string txt = det ? "PLAYING" : "STARTING";
+      var chip = new RectangleF(10, 10, det ? 84 : 94, 22);
       using (var p = Theme.Round(chip, 11)) using (var b = new SolidBrush(Color.FromArgb(235, 40, 170, 100))) g.FillPath(b, p);
       g.FillEllipse(Brushes.White, chip.X + 9, chip.Y + 8, 6, 6);
-      g.DrawString("PLAYING", Theme.Font(8, FontStyle.Bold), Brushes.White, chip.X + 20, chip.Y + 3);
+      g.DrawString(txt, Theme.Font(8, FontStyle.Bold), Brushes.White, chip.X + 20, chip.Y + 3);
     }
     if (Game.Copies != null) {
       var chip = new RectangleF(10, PlayTracker.Current == Game ? 38 : 10, 72, 22);
@@ -185,7 +187,7 @@ class GameTile : Control {
         g.DrawString("\u2605", star, b, new RectangleF(right - 26, 0, 26, Height), mid);
       right -= 34;
     }
-    if (PlayTracker.Current == Game) right = Pill(g, "PLAYING", Color.FromArgb(235, 40, 170, 100), right);
+    if (PlayTracker.Current == Game) right = Pill(g, PlayTracker.Detected ? "PLAYING" : "STARTING", Color.FromArgb(235, 40, 170, 100), right);
     if (Game.Copies != null) right = Pill(g, Game.Copies.Count + " copies", Color.FromArgb(235, 230, 140, 30), right);
 
     using (var fmt = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
