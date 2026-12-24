@@ -42,6 +42,24 @@ static class LauncherCloser {
     }
     if (g.Store == "Epic") Program.Try(() => Program.Open("com.epicgames.launcher://apps"));       // only its tray icon is showing
   }
+  // Steam has a question for you (a license to agree to, which way to start a game): its window comes to the front. open: Steam's own window if no question is showing
+  delegate bool EnumProc(IntPtr h, IntPtr p);
+  [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr p);
+  [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr h, out int pid);
+  [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
+  public static void RaiseSteam() { RaiseSteam(false); }
+  public static void RaiseSteam(bool open) {
+    if (Program.Linux) return; leaveAlone = DateTime.UtcNow.AddMinutes(1); var ids = new HashSet<int>();
+    foreach (var n in new[] { "steam", "steamwebhelper" }) foreach (var p in Process.GetProcessesByName(n)) { ids.Add(p.Id); p.Dispose(); }
+    var found = IntPtr.Zero;
+    EnumWindows((h, x) => {
+      int pid; GetWindowThreadProcessId(h, out pid); if (!ids.Contains(pid) || !IsWindowVisible(h)) return true;
+      var t = new System.Text.StringBuilder(200); GetWindowText(h, t, 200); var s = t.ToString().Trim();
+      if (s == "" || s == "Steam" || s.StartsWith("Friends List") || s == "Special Offers") return true; found = h; return false;
+    }, IntPtr.Zero);
+    if (found != IntPtr.Zero) { ShowWindow(found, IsIconic(found) ? 9 : 5); SetForegroundWindow(found); } else if (open) Program.Try(() => Program.Open("steam://open/main"));
+  }
+
   // ---------- opening a launcher out of sight, so it can update its games ----------
   static string[] Procs(string store) { return store == "Amazon" ? new[] { "Amazon Games UI", "Amazon Games" } : WindowProcs(store); }
   static bool Mine(Process p, string store) { if (store != "Rockstar") return true; try { return p.MainModule.FileName.IndexOf("Rockstar", StringComparison.OrdinalIgnoreCase) >= 0; } catch { return false; } }
@@ -102,6 +120,8 @@ static class LauncherCloser {
         for (int i = 0; !running(); i++) { if (PlayTracker.Wait != null && PlayTracker.Wait.Game == g && PlayTracker.Wait.Busy) i = 0; if (i > 180) return; Thread.Sleep(5000); }
         // then wait until it has been closed for a full minute
         for (int gone = 0; gone < 12; gone++) { Thread.Sleep(5000); if (running()) gone = -1; }
+        // Steam goes on updating other games after you stop playing: it's closed when that's done, not halfway
+        if (store == "Steam" && Settings.AutoClose) for (int quiet = 0, i = 0; quiet < 3 && i < 720; i++) { Thread.Sleep(20000 / (quiet > 0 ? 2 : 1)); if (running() || GameUpdate.SteamWorking()) quiet = 0; else quiet++; }
         bool others;
         lock (watching) others = watching.Count(x => x == store) > 1;
         if (Settings.AutoClose && !others) Close(store);

@@ -71,9 +71,17 @@ static class PlayHistory {
     }
   }
 
+  static string beforeKey; static DateTime? before;       // when the game that was started last had been played before that
+  // Started by accident and stopped: it wasn't played after all
+  public static void NotPlayed(Game g) {
+    lock (gate) {
+      if (beforeKey != g.Key) return; beforeKey = null; g.LastPlayed = before; Entry e; if (!entries.TryGetValue(g.Key, out e)) return;
+      if (before == null) entries.Remove(g.Key); else e.Last = before.Value; Save();
+    }
+  }
   public static void Started(Game g) {
     lock (gate) {
-      Load();
+      Load(); beforeKey = g.Key; before = g.LastPlayed;
       Entry e;
       if (!entries.TryGetValue(g.Key, out e)) entries[g.Key] = e = new Entry();
       e.Last = DateTime.Now; g.LastPlayed = e.Last;
