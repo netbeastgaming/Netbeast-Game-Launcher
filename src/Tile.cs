@@ -43,12 +43,12 @@ class GameTile : Control {
     } catch { }
   }
 
-  // New Year's fireworks crossing this cover: drawn over a copy of it, which is made again only when the cover itself changes
+  // Fireworks crossing this cover: drawn over a copy of it, which is made again only when the cover itself changes
   Fireworks sparks; Bitmap self; bool selfOk, onlySparks, lit;
   public void SparkFrame(Fireworks fw) {
     if (fw == null) { if (sparks == null) return; sparks = null; lit = false; if (self != null) self.Dispose(); self = null; Invalidate(); return; }
     bool now = fw.Touches(Bounds); if (!now && !lit) return;
-    lit = now; if (sparks == null) { sparks = fw; selfOk = false; }
+    lit = now; if (sparks != fw) { sparks = fw; selfOk = false; }
     onlySparks = true; Invalidate(); onlySparks = false;
   }
   protected override void OnInvalidated(InvalidateEventArgs e) { if (!onlySparks) selfOk = false; base.OnInvalidated(e); }

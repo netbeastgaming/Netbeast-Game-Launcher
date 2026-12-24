@@ -1,4 +1,4 @@
-// Netbeast - New Year's fireworks over the games: rockets climb up the library and burst across it. The grid draws them between the covers,
+// Netbeast - fireworks over the games, for New Year and the 4th of July: rockets climb up the library and burst across it. The grid draws them between the covers,
 // and each cover they cross draws its part on top of a copy of itself (so the cover isn't painted from scratch every frame).
 using System;
 using System.Collections.Generic;
@@ -13,10 +13,13 @@ class Fireworks : IDisposable {
   readonly Random rnd = new Random();
   double next = 0.2;
 
-  static readonly Color[] hues = { Color.FromArgb(255, 205, 90), Color.FromArgb(255, 95, 110), Color.FromArgb(90, 200, 255), Color.FromArgb(190, 120, 255), Color.FromArgb(110, 240, 160), Color.FromArgb(255, 150, 60), Color.FromArgb(255, 245, 225) };
+  static readonly Color[] newYear = { Color.FromArgb(255, 205, 90), Color.FromArgb(255, 95, 110), Color.FromArgb(90, 200, 255), Color.FromArgb(190, 120, 255), Color.FromArgb(110, 240, 160), Color.FromArgb(255, 150, 60), Color.FromArgb(255, 245, 225) };
+  static readonly Color[] july = { Color.FromArgb(255, 235, 200), Color.FromArgb(255, 60, 75), Color.FromArgb(80, 140, 255), Color.White, Color.FromArgb(255, 85, 85), Color.FromArgb(110, 175, 255), Color.FromArgb(255, 245, 225) };       // red, white and blue
+  readonly Color[] hues; public readonly bool July;
   const int Fades = 10;
-  readonly Pen[,] pens = new Pen[hues.Length, Fades];      // made once: every colour at every stage of fading
-  public Fireworks() {
+  readonly Pen[,] pens;      // made once: every colour at every stage of fading
+  public Fireworks(bool fourthOfJuly) {
+    July = fourthOfJuly; hues = July ? july : newYear; pens = new Pen[hues.Length, Fades];
     for (int h = 0; h < hues.Length; h++) for (int f = 0; f < Fades; f++)
       pens[h, f] = new Pen(Color.FromArgb(30 + 225 * f / (Fades - 1), hues[h]), 1.6f + 1.6f * f / (Fades - 1)) { StartCap = LineCap.Round, EndCap = LineCap.Round };
   }
