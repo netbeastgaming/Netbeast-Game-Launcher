@@ -15,17 +15,29 @@ class Install {
   public enum State { Waiting, Working, Paused, Failed, Done }
   public Game Game; public string Folder = ""; public bool Voices, Update, Launcher, Passive;       // Passive: found in Steam, only watched. Update: the game is here already (a newer version, or a repair). Launcher: only its own launcher can install it
   public volatile State Now = State.Waiting; public volatile string Note = ""; public volatile int Percent = -1; public long Got, Total, Speed; internal volatile bool Stop, Dropped;
-  public bool Steam { get { return Game.Store == "Steam"; } }
-  public bool CanDrop { get { return !Update && !Dropped && Now != State.Done; } }
-  public string Word { get { return Dropped ? "CANCELLING" : Now == State.Paused ? "PAUSED" : Now == State.Failed ? "NEEDS YOU" : Now == State.Waiting ? "WAITING" : Percent >= 0 ? (Update ? "UPDATING " : "INSTALLING ") + Percent + "%" : Update ? "UPDATING" : "INSTALLING"; } }
+  public bool Move; public string From = "";                                       // Move: the game goes from From to Folder (GameMove.cs)
+  public List<EpicAddon> Addons = new List<EpicAddon>(); public bool AddonsOnly;      // Epic add-ons that come along. AddonsOnly: the game itself is done
+  internal volatile bool Requeue;                                                  // stopped only to let another one go first
+  public string Mark { get { return Path.Combine(Program.DataDir, "installs", "moving-" + Regex.Replace(Game.Store + "-" + Game.AppId, "[^A-Za-z0-9_-]", "_")); } }
+  public bool Steam { get { return Game.Store == "Steam" && !Move; } }              // downloaded by Steam. The others take turns in Netbeast's own line
+  public bool CanDrop { get { return !Update && !Dropped && Now != State.Done && !(Move && File.Exists(Mark)); } }
+  public string Word { get { return Dropped ? "CANCELLING" : Now == State.Paused ? "PAUSED" : Now == State.Failed ? "NEEDS YOU" : Now == State.Waiting ? "WAITING" : (Move ? "MOVING" : Update ? "UPDATING" : "INSTALLING") + (Percent >= 0 ? " " + Percent + "%" : ""); } }
   public string Line {
     get {
       if (Dropped) return Note; if (Now == State.Paused) return "Paused" + (Total > 0 ? " at " + Percent + "%" : "") + "."; if (Now != State.Working) return Note;
-      var s = Note; if (Total > 0) s += "  \u00B7  " + Storage.Size(Got) + " of " + Storage.Size(Total);
+      var s = Note; if (Total > 0) s += "  \u00B7  " + (Got > 0 ? Storage.Size(Got) : "0 MB") + " of " + Storage.Size(Total);
       if (Speed > 100000) { s += "  \u00B7  " + Storage.Size(Speed) + "/s"; long left = (Total - Got) / Speed; if (Total > Got && left < 360000) s += "  \u00B7  about " + (left >= 3600 ? left / 3600 + " h " + left % 3600 / 60 + " min" : left >= 60 ? left / 60 + " min" : "a minute") + " left"; }
       return s;
     }
   }
+}
+
+class EpicAddon {
+  public string App = "", Ns = "", Item = "", Name = "";
+  public Game AsGame() { return new Game { Store = "Epic", AppId = App, EpicNs = Ns, EpicItem = Item, Name = Name }; }
+  static string C(string s) { return Regex.Replace(s ?? "", "[\\|;\t\r\n]", " ").Trim(); }
+  public static string Text(IEnumerable<EpicAddon> l) { return string.Join(";", l.Select(a => C(a.App) + "|" + C(a.Ns) + "|" + C(a.Item) + "|" + C(a.Name)).ToArray()); }
+  public static List<EpicAddon> Parse(string s) { return (s ?? "").Split(';').Select(x => x.Split('|')).Where(p => p.Length == 4 && p[0].Trim() != "").Select(p => new EpicAddon { App = p[0].Trim(), Ns = p[1], Item = p[2], Name = p[3].Trim() }).ToList(); }
 }
 
 static class Installs {
@@ -36,11 +48,11 @@ static class Installs {
 
   static List<Install> All() {                          // inside gate
     if (all != null) return all; all = new List<Install>();
-    Program.Try(() => { if (File.Exists(file)) foreach (var l in File.ReadAllLines(file)) { var p = l.Split('\t'); if (p.Length < 9) continue; all.Add(new Install { Game = new Game { Store = p[0], AppId = p[1], Name = p[2], EpicNs = p[3], EpicItem = p[4], NotInstalled = p[8] != "1", Target = p.Length > 9 ? p[9] : null }, Folder = p[5], Voices = p[6] == "1", Now = p[7] == "1" ? Install.State.Paused : Install.State.Waiting, Update = p[8] == "1", Note = "Waiting its turn" }); } });
+    Program.Try(() => { if (File.Exists(file)) foreach (var l in File.ReadAllLines(file)) { var p = l.Split('\t'); if (p.Length < 9) continue; all.Add(new Install { Game = new Game { Store = p[0], AppId = p[1], Name = p[2], EpicNs = p[3], EpicItem = p[4], NotInstalled = p[8] != "1" && !(p.Length > 10 && p[10] == "1"), Target = p.Length > 9 ? p[9] : null, Folder = p.Length > 11 && p[11] != "" ? p[11] : p[5] }, Move = p.Length > 10 && p[10] == "1", From = p.Length > 11 ? p[11] : "", AddonsOnly = p.Length > 12 && p[12] == "1", Addons = p.Length > 13 ? EpicAddon.Parse(p[13]) : new List<EpicAddon>(), Folder = p[5], Voices = p[6] == "1", Now = p[7] == "1" ? Install.State.Paused : Install.State.Waiting, Update = p[8] == "1", Note = "Waiting its turn" }); } });
     return all;
   }
   static void Save() {
-    string[] l; lock (gate) l = All().Where(j => j.Now != Install.State.Done && !j.Passive).Select(j => string.Join("\t", new[] { j.Game.Store, j.Game.AppId, j.Game.Name, j.Game.EpicNs, j.Game.EpicItem, j.Folder, j.Voices ? "1" : "0", j.Now == Install.State.Paused || j.Now == Install.State.Failed ? "1" : "0", j.Update ? "1" : "0", j.Game.Target }.Select(s => Regex.Replace(s ?? "", "[\t\r\n]", " ")).ToArray())).ToArray();
+    string[] l; lock (gate) l = All().Where(j => j.Now != Install.State.Done && !j.Passive).Select(j => string.Join("\t", new[] { j.Game.Store, j.Game.AppId, j.Game.Name, j.Game.EpicNs, j.Game.EpicItem, j.Folder, j.Voices ? "1" : "0", j.Now == Install.State.Paused || j.Now == Install.State.Failed ? "1" : "0", j.Update ? "1" : "0", j.Game.Target, j.Move ? "1" : "0", j.From, j.AddonsOnly ? "1" : "0", EpicAddon.Text(j.Addons) }.Select(s => Regex.Replace(s ?? "", "[\t\r\n]", " ")).ToArray())).ToArray();
     Program.Try(() => { if (l.Length == 0) File.Delete(file); else File.WriteAllLines(file, l); });
   }
   static void Tell(Install j) { var c = Changed; if (c != null) Program.Try(() => c(j)); }
@@ -48,13 +60,27 @@ static class Installs {
   public static Install For(Game g) { if (g == null) return null; lock (gate) return All().FirstOrDefault(j => j.Now != Install.State.Done && j.Game.Key == g.Key); }
   public static List<Install> List() { lock (gate) return All().Where(j => j.Now != Install.State.Done).ToList(); }
   // Half there: not to be shown as installed yet
-  public static bool Partial(string app) { lock (gate) return All().Any(j => !j.Update && j.Now != Install.State.Done && j.Game.Store == "Epic" && string.Equals(j.Game.AppId, app, StringComparison.OrdinalIgnoreCase)); }
+  public static bool Partial(string app) { lock (gate) return All().Any(j => !j.Update && !j.Move && j.Now != Install.State.Done && j.Game.Store == "Epic" && string.Equals(j.Game.AppId, app, StringComparison.OrdinalIgnoreCase)); }
   // When Netbeast opens: goes on with what wasn't finished
   public static void GoOn() { List<Install> l; lock (gate) l = All().ToList(); if (l.Count == 0) return; foreach (var j in l) if (j.Steam && j.Now == Install.State.Waiting && FindLib(j.Game.AppId) != null) Start(j); Pump(); }
 
   public static void Add(Install j) { lock (gate) { if (For(j.Game) != null) return; All().RemoveAll(x => x.Game.Key == j.Game.Key); All().Add(j); } j.Now = Install.State.Waiting; j.Note = "Waiting its turn"; Save(); Log("asked: " + j.Game.Store + " " + j.Game.Name + " to " + j.Folder); Tell(j); if (j.Steam) Start(j); else Pump(); }
   // An update that hasn't touched the game yet: it can still be played
-  public static bool Untouched(Install j) { return j != null && j.Update && !j.Steam && j.Now != Install.State.Working && !File.Exists(Path.Combine(Dir(j.Game), "done.txt")); }
+  public static bool Untouched(Install j) { if (j != null && j.Move) return j.Now != Install.State.Working && !GameMove.Begun(j); return j != null && j.Update && !j.Steam && j.Now != Install.State.Working && !File.Exists(Path.Combine(Dir(j.Game), "done.txt")); }
+  // One place up in the line. Ahead of the one that's busy: that one waits its turn again
+  public static void Up(Install j) { Swap(j, -1); }
+  public static void Down(Install j) { Swap(j, 1); }
+  public static int Place(Install j, out int of) { lock (gate) { var q = Line(); of = q.Count; return q.IndexOf(j); } }
+  static List<Install> Line() { return All().Where(x => !x.Steam && x.Now != Install.State.Done && !x.Dropped).ToList(); }
+  static void Swap(Install j, int by) {
+    Install first, second;
+    lock (gate) {
+      var q = Line(); int i = q.IndexOf(j), k = i + by; if (i < 0 || k < 0 || k >= q.Count) return; first = by < 0 ? j : q[k]; second = by < 0 ? q[k] : j;      // first: ahead from now on
+      int a = All().IndexOf(first), b = All().IndexOf(second); All()[a] = second; All()[b] = first;
+      if (second.Now == Install.State.Working && first.Now == Install.State.Waiting) { second.Requeue = true; second.Stop = true; }
+    }
+    Save(); Tell(first); Tell(second);
+  }
   public static void Pause(Install j) { if (j.Steam || (j.Now != Install.State.Working && j.Now != Install.State.Waiting)) return; j.Stop = true; if (j.Now == Install.State.Waiting) { j.Now = Install.State.Paused; Save(); } Tell(j); }
   public static void Resume(Install j) { if (j.Now != Install.State.Paused && j.Now != Install.State.Failed) return; j.Stop = false; j.Now = Install.State.Waiting; j.Note = "Waiting its turn"; Save(); Tell(j); if (j.Steam) Start(j); else Pump(); }
   // Gives up: what was downloaded is deleted. (Steam has to be closed for that, for a moment)
@@ -63,6 +89,7 @@ static class Installs {
     ThreadPool.QueueUserWorkItem(delegate {
       for (int i = 0; i < 300 && j.Now == Install.State.Working; i++) Thread.Sleep(100);
       if (j.Steam) try { Undo(j); } catch (Exception x) { j.Dropped = j.Stop = false; j.Note = x.Message; j.Now = Install.State.Failed; Save(); Tell(j); return; }
+      else if (j.Move) GameMove.Undo(j);
       else Program.Try(() => { var p = Kept(j.Game); var log = Path.Combine(Dir(j.Game), "done.txt"); if (p != null && File.Exists(log)) { var right = new HashSet<int>(Before(log)); Remove(j.Folder, p.Files.Where((f, i) => !right.Contains(i)).Select(f => f.Name)); } });
       Forget(j); lock (gate) All().Remove(j); Save(); Log("given up: " + j.Game.Name); j.Now = Install.State.Done; Tell(j); Pump();
     });
@@ -95,30 +122,52 @@ static class Installs {
     new Thread(() => {
       while (true) {
         List<Install> line; lock (gate) { line = All().Where(x => !x.Steam && x.Now == Install.State.Waiting).ToList(); if (line.Count == 0) { running = false; return; } }
-        var j = line.FirstOrDefault(x => !x.Update || !Playing(x.Game)); if (j == null) { foreach (var x in line) x.Note = "Waiting until you stop playing"; Thread.Sleep(15000); continue; }      // you're playing the one that's left
-        lock (gate) { if (j.Now != Install.State.Waiting) continue; j.Now = Install.State.Working; j.Stop = j.Dropped; } Epic(j);
+        var j = line.FirstOrDefault(x => !(x.Update || x.Move) || !Playing(x.Game)); if (j == null) { foreach (var x in line) x.Note = "Waiting until you stop playing"; Thread.Sleep(15000); continue; }      // you're playing the one that's left
+        lock (gate) { if (j.Now != Install.State.Waiting) continue; j.Now = Install.State.Working; j.Requeue = false; j.Stop = j.Dropped; } if (j.Move) Moving(j); else Epic(j);
       }
     }) { IsBackground = true }.Start();
   }
   static bool Playing(Game g) { try { return (PlayTracker.Current != null && PlayTracker.Current.Key == g.Key) || (PlayTracker.Pending != null && PlayTracker.Pending.Key == g.Key) || FpsWatch.Processes(g, null).Count > 0; } catch { return false; } }
+  static void Moving(Install j) {
+    var over = new ManualResetEvent(false); long before = 0; var last = new Queue<long>();
+    var watch = new Thread(() => { int n = 0; while (!over.WaitOne(1000)) Program.Try(() => { if (n++ % 30 == 0) SetThreadExecutionState(1); before = Interlocked.Read(ref j.Got); last.Enqueue(before); while (last.Count > 8) last.Dequeue(); j.Speed = last.Count > 1 ? Math.Max(0, (before - last.Peek()) / (last.Count - 1)) : 0; j.Percent = j.Total > 0 ? (int)Math.Min(99, before * 100 / j.Total) : -1; Tell(j); }); }) { IsBackground = true };
+    try {
+      j.Note = "Looking at the game"; j.Percent = -1; Tell(j); if (Playing(j.Game)) throw new Exception("Close the game first, then press Resume."); watch.Start();
+      if (!GameMove.Run(j, () => j.Stop, s => j.Note = s)) { j.Now = j.Requeue && !j.Dropped ? Install.State.Waiting : Install.State.Paused; if (j.Requeue) j.Note = "Waiting its turn"; return; }
+      Program.Try(() => File.Delete(j.Mark)); j.Percent = 100; j.Now = Install.State.Done; Log("moved: " + j.Game.Name + " to " + j.Folder);
+    }
+    catch (UnauthorizedAccessException) { j.Note = "Windows doesn't let Netbeast write to " + j.Folder + ". Pick another place."; j.Now = Install.State.Failed; }
+    catch (Exception x) { j.Note = x.Message; j.Now = Install.State.Failed; }
+    finally { over.Set(); j.Speed = 0; if (j.Now == Install.State.Failed) Log("stopped moving: " + j.Game.Name + ": " + j.Note); if (!j.Dropped) { Save(); Tell(j); } }
+  }
   static void Epic(Install j) {
-    EpicDownload d = null; var g = j.Game; var over = new ManualResetEvent(false);
+    EpicDownload d = null; string part = ""; var g = j.Game; var over = new ManualResetEvent(false);
     var watch = new Thread(() => {
       var last = new Queue<long>(); int n = 0;
       while (!over.WaitOne(1000)) Program.Try(() => {
         if (n++ % 30 == 0 && !Program.Linux) SetThreadExecutionState(1);                        // the PC doesn't go to sleep halfway
         var x = d; if (x == null) return; long now = Interlocked.Read(ref x.Wire); last.Enqueue(now); while (last.Count > 8) last.Dequeue(); j.Speed = x.Phase == "Downloading" && last.Count > 1 ? (now - last.Peek()) / (last.Count - 1) : 0;
-        j.Total = x.Total; j.Got = x.Phase == "Checking the files" ? x.Checked : Interlocked.Read(ref x.Got); j.Percent = j.Total > 0 ? (int)Math.Min(j.Phase100(x), j.Got * 100 / j.Total) : 0; j.Note = x.Offline ? "Waiting for the internet" : x.Phase; Tell(j);
+        j.Total = x.Total; j.Got = x.Phase == "Checking the files" ? x.Checked : Interlocked.Read(ref x.Got); j.Percent = j.Total > 0 ? (int)Math.Min(j.Phase100(x), j.Got * 100 / j.Total) : 0; j.Note = part + (x.Held ?? (x.Offline ? "Waiting for the internet" : x.Phase)); if (x.Held != null) j.Speed = 0; Tell(j);
       });
     }) { IsBackground = true };
     try {
       j.Note = "Asking Epic for the files"; j.Percent = -1; Tell(j); watch.Start();
       if (j.Update && Playing(g)) throw new Exception("Close the game first, then press Resume.");
-      var p = Prepare(g); var was = EpicManifest.For(j.Folder); Directory.CreateDirectory(j.Folder);
-      d = new EpicDownload(p, j.Folder, Path.Combine(Dir(g), "done.txt"), File.ReadAllLines(Path.Combine(Dir(g), "servers")).ToList(), j.Voices, () => j.Stop);
-      if (!d.Run()) { j.Now = Install.State.Paused; return; }
-      Finish(j, p, was); Forget(j); j.Percent = 100; j.Now = Install.State.Done; Log("done: " + g.Name + " " + p.Version);
-      if (!string.IsNullOrEmpty(p.PrereqPath)) Extras(j, p);
+      Func<Game, EpicPlan, bool> fetch = (what, plan) => {
+        Directory.CreateDirectory(j.Folder); d = new EpicDownload(plan, j.Folder, Path.Combine(Dir(what), "done.txt"), File.ReadAllLines(Path.Combine(Dir(what), "servers")).ToList(), j.Voices, () => j.Stop); if (d.Run()) return true;
+        j.Now = j.Requeue && !j.Dropped ? Install.State.Waiting : Install.State.Paused; if (j.Requeue) j.Note = "Waiting its turn"; return false;
+      };
+      if (!j.AddonsOnly) {
+        var p = Prepare(g); var was = EpicManifest.For(j.Folder); if (!fetch(g, p)) return;
+        Finish(j, p, was); Forget(j); Log("done: " + g.Name + " " + p.Version); if (!string.IsNullOrEmpty(p.PrereqPath)) Extras(j, p);
+        if (j.Addons.Count > 0) { j.AddonsOnly = j.Update = true; Save(); }                       // the game can't be given up anymore: from here on it's there
+      }
+      for (int n = 1, all = j.Addons.Count; j.Addons.Count > 0; n++) {
+        var a = j.Addons[0]; d = null; part = (all > 1 ? "Add-on " + n + " of " + all : "Add-on") + ": " + a.Name + "  \u00B7  "; j.Note = part + "Asking Epic for the files"; j.Percent = -1; j.Total = 0; Tell(j); var ag = a.AsGame(); EpicPlan p;
+        try { p = Prepare(ag); } catch (NotSupportedException x) { Log("add-on " + a.Name + " for " + g.Name + ": " + x.Message); Forget(new Install { Game = ag }); j.Addons.RemoveAt(0); Save(); continue; }        // nothing to download for this one: owning it is enough
+        if (!fetch(ag, p)) return; Keep(j.Folder, a, p); Forget(new Install { Game = ag }); Log("done: add-on " + a.Name + " for " + g.Name); j.Addons.RemoveAt(0); Save();
+      }
+      j.Percent = 100; j.Now = Install.State.Done;
     }
     catch (UnauthorizedAccessException) { j.Note = "Windows doesn't let Netbeast write to " + j.Folder + ". Pick another place."; j.Now = Install.State.Failed; }
     catch (Exception x) { j.Note = x.Message; j.Launcher = x is NotSupportedException; j.Now = Install.State.Failed; }
@@ -134,6 +183,14 @@ static class Installs {
     Func<string, string> q = s => "\"" + (s ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
     File.WriteAllText(Path.Combine(store, stem + ".mancpn"), "{\n\t\"FormatVersion\": 0,\n\t\"AppName\": " + q(j.Game.AppId) + ",\n\t\"CatalogItemId\": " + q(j.Game.EpicItem) + ",\n\t\"CatalogNamespace\": " + q(j.Game.EpicNs) + "\n}");
   }
+  // Add-ons keep their own list beside the game's (".addon"): that's how they're known, updated and uninstalled
+  static void Keep(string folder, EpicAddon a, EpicPlan p) {
+    var store = Path.Combine(folder, ".egstore"); Directory.CreateDirectory(store); var f = Path.Combine(store, Regex.Replace(a.App, "[^A-Za-z0-9_-]", "_") + ".addon");
+    if (File.Exists(f)) Program.Try(() => { var now = new HashSet<string>(p.Files.Select(x => x.Name), StringComparer.OrdinalIgnoreCase); var game = EpicManifest.For(folder); if (game != null) foreach (var x in EpicPlan.Read(File.ReadAllBytes(game.Path)).Files) now.Add(x.Name); Remove(folder, EpicPlan.Read(File.ReadAllBytes(f)).Files.Select(x => x.Name).Where(x => !now.Contains(x))); });
+    File.Copy(Path.Combine(Dir(a.AsGame()), "list"), f, true); File.WriteAllText(f + ".txt", EpicAddon.Text(new List<EpicAddon> { a }));
+  }
+  public static List<EpicAddon> AddonsIn(string folder) { var o = new List<EpicAddon>(); Program.Try(() => { var store = Path.Combine(folder ?? "", ".egstore"); if (Directory.Exists(store)) foreach (var f in Directory.GetFiles(store, "*.addon.txt")) o.AddRange(EpicAddon.Parse(File.ReadAllText(f))); }); return o; }
+  public static void GetAddons(Game g, List<EpicAddon> which) { Add(new Install { Game = g, Folder = g.Folder, Update = true, AddonsOnly = true, Addons = which }); }
   // Windows parts some games need (like Visual C++): their own setup, once, and not in the middle of another game
   static void Extras(Install j, EpicPlan p) {
     if (Program.Linux) return; var exe = Path.GetFullPath(Path.Combine(j.Folder, p.PrereqPath.Replace('/', '\\'))); var done = Path.Combine(Program.DataDir, "epic-extras.txt"); var id = p.PrereqIds.Count > 0 ? string.Join(",", p.PrereqIds.ToArray()) : p.PrereqPath;
@@ -146,22 +203,23 @@ static class Installs {
   // Can Netbeast itself look after this installed game? (Epic's launcher has no record of it)
   public static bool Ours(Game g) { return !Program.Linux && g.Store == "Epic" && !g.NotInstalled && string.IsNullOrEmpty(g.EpicFile) && !(g.Target ?? "").StartsWith("heroic://") && g.Folder != null && !string.IsNullOrEmpty(g.EpicNs) && !string.IsNullOrEmpty(g.EpicItem) && !g.AppId.Equals("Fortnite", StringComparison.OrdinalIgnoreCase); }
   // Brings it up to date, or repairs it: every file is compared with Epic's list, and only what's different is downloaded
-  public static void Renew(Game g) { Add(new Install { Game = g, Folder = g.Folder, Update = true }); }
+  public static void Renew(Game g) { Add(new Install { Game = g, Folder = g.Folder, Update = true, Addons = AddonsIn(g.Folder) }); }
   public static bool Uninstall(Game g) {
     var m = EpicManifest.For(g.Folder); if (m == null) return false; var names = EpicPlan.Read(File.ReadAllBytes(m.Path)).Files.Select(f => f.Name).ToList(); if (names.Count == 0) return false;
+    foreach (var a in Directory.GetFiles(Path.Combine(g.Folder, ".egstore"), "*.addon")) Program.Try(() => names.AddRange(EpicPlan.Read(File.ReadAllBytes(a)).Files.Select(f => f.Name)));
     var store = Path.Combine(g.Folder, ".egstore"); Remove(g.Folder, names.Concat(Directory.GetFiles(store, "*", SearchOption.AllDirectories).Select(f => f.Substring(g.Folder.TrimEnd('\\', '/').Length + 1)))); Log("removed: " + g.Name); return true;
   }
 
   // ---------- Steam ----------
   static void Start(Install j) { j.Now = Install.State.Working; new Thread(() => { try { Steam(j); } catch (Exception x) { j.Note = x.Message; j.Now = Install.State.Failed; } if (j.Now == Install.State.Failed) Log("stopped: " + j.Game.Name + ": " + j.Note); if (j.Dropped) { if (j.Now == Install.State.Working) j.Now = Install.State.Paused; return; } Save(); Tell(j); }) { IsBackground = true }.Start(); }
-  static string Read(string f) { try { using (var s = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) using (var r = new StreamReader(s)) return r.ReadToEnd(); } catch { return ""; } }
+  internal static string Read(string f) { try { using (var s = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) using (var r = new StreamReader(s)) return r.ReadToEnd(); } catch { return ""; } }
   // Steam's note about a game it has to fetch: it picks it up when it opens, just like after "Install" in its own window
   internal static string Note(string id, string name, string dir) {
     Func<string, string> q = s => "\"" + s.Replace("\\", "").Replace("\"", "'") + "\"";
     return "\"AppState\"\n{\n\t\"appid\"\t\t" + q(id) + "\n\t\"Universe\"\t\t\"1\"\n\t\"name\"\t\t" + q(name) + "\n\t\"StateFlags\"\t\t\"1026\"\n\t\"installdir\"\t\t" + q(dir) + "\n\t\"LastUpdated\"\t\t\"0\"\n\t\"SizeOnDisk\"\t\t\"0\"\n\t\"buildid\"\t\t\"0\"\n\t\"BytesToDownload\"\t\t\"0\"\n\t\"BytesDownloaded\"\t\t\"0\"\n\t\"AutoUpdateBehavior\"\t\t\"0\"\n}\n";
   }
-  static bool SteamPlaying() { try { using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam")) return k != null && Convert.ToInt32(k.GetValue("RunningAppID", 0)) != 0; } catch { return false; } }
-  static bool CloseSteam() {
+  internal static bool SteamPlaying() { try { using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam")) return k != null && Convert.ToInt32(k.GetValue("RunningAppID", 0)) != 0; } catch { return false; } }
+  internal static bool CloseSteam() {
     Process.Start(new ProcessStartInfo(StoreIcons.LauncherExe("Steam"), "-shutdown") { UseShellExecute = true }); for (int i = 0; i < 90 && LauncherCloser.IsOpen("Steam"); i++) Thread.Sleep(1000); if (LauncherCloser.IsOpen("Steam")) return false; Thread.Sleep(1500); return true;
   }
   public static bool SteamBusy(Install j) { return j.Steam && SteamPlaying(); }

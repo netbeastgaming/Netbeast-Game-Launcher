@@ -85,7 +85,7 @@ class EpicPlan {
 class EpicDownload {
   readonly EpicPlan plan; readonly string folder, log; readonly List<string> bases; readonly Func<bool> stop;
   readonly bool[] skip, good, done; readonly HashSet<string> made = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-  public long Total, Got, Wire; public string Phase = "";                                    // Got: written into place. Wire: what came over the internet, for the speed
+  public long Total, Got, Wire; public string Phase = ""; public volatile string Held;                                    // Got: written into place. Wire: what came over the internet, for the speed
   public bool Offline { get { return lost && DateTime.UtcNow.Ticks - Interlocked.Read(ref fine) > 8 * TimeSpan.TicksPerSecond; } }      // nothing came through for a while: one lost piece isn't "offline"
   volatile bool lost; long fine = DateTime.UtcNow.Ticks; Exception failed; int next;
 
@@ -125,7 +125,7 @@ class EpicDownload {
   bool Same(int i) {
     try {
       using (var sha = SHA1.Create()) using (var s = new FileStream(At(i), FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1 << 20, FileOptions.SequentialScan)) {
-        var b = new byte[1 << 20]; int n; while ((n = s.Read(b, 0, b.Length)) > 0) { if (stop()) return false; sha.TransformBlock(b, 0, n, b, 0); } sha.TransformFinalBlock(b, 0, 0); return sha.Hash.SequenceEqual(plan.Files[i].Sha);
+        var b = new byte[1 << 20]; int n; while ((n = s.Read(b, 0, b.Length)) > 0) { if (!Traffic.Rest(stop, h => Held = h)) return false; sha.TransformBlock(b, 0, n, b, 0); } sha.TransformFinalBlock(b, 0, 0); return sha.Hash.SequenceEqual(plan.Files[i].Sha);
       }
     } catch (IOException) { return false; } catch (UnauthorizedAccessException) { return false; }
   }
@@ -163,6 +163,7 @@ class EpicDownload {
   void Work(StreamWriter w) {
     try {
       while (failed == null && !stop()) {
+        if (!Traffic.Rest(stop, s => Held = s)) return;
         int i = Interlocked.Increment(ref next) - 1; if (i >= done.Length) return; var c = plan.Chunks[i]; if (done[i] || !c.Uses.Any(Needed)) continue;
         var data = Get(c); if (data == null) return;
         foreach (var u in c.Uses) if (Needed(u)) { if (u.From < 0 || u.From + (long)u.Count > data.Length) throw new Exception("A piece from Epic was too short."); Write(u.File, data, u.From, u.Count, u.At); Interlocked.Add(ref Got, u.Count); }
@@ -190,7 +191,7 @@ class EpicDownload {
   byte[] Bytes(string url) {
     var q = (HttpWebRequest)WebRequest.Create(url); q.UserAgent = EpicAccount.Agent; q.Timeout = 30000; q.ReadWriteTimeout = 30000;
     using (var a = q.GetResponse()) using (var s = a.GetResponseStream()) using (var m = new MemoryStream((int)Math.Max(0, Math.Min(a.ContentLength, 8000000)))) {
-      var b = new byte[65536]; int n; while ((n = s.Read(b, 0, b.Length)) > 0) { m.Write(b, 0, n); Interlocked.Add(ref Wire, n); if (stop()) break; }
+      var b = new byte[65536]; int n; while ((n = s.Read(b, 0, b.Length)) > 0) { m.Write(b, 0, n); Interlocked.Add(ref Wire, n); if (stop()) break; Traffic.Take(n); }
       if (a.ContentLength > 0 && m.Length < a.ContentLength) throw new InvalidDataException("cut short"); return m.ToArray();
     }
   }

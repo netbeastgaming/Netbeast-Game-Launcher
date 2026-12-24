@@ -160,6 +160,18 @@ static class EpicAccount {
   }
 
   // Does it need a proof of ownership, and may it start offline? From Epic's own details of the game, for one without an install record. False: couldn't ask
+  // The add-ons you own for a game that come with files of their own. (Others are only a permission: those work by themselves)
+  static readonly Dictionary<string, List<EpicAddon>> addons = new Dictionary<string, List<EpicAddon>>();
+  public static List<EpicAddon> Addons(Game g) {
+    List<EpicAddon> o; lock (addons) if (addons.TryGetValue(g.EpicItem ?? "", out o)) return o; if (string.IsNullOrEmpty(g.EpicNs) || string.IsNullOrEmpty(g.EpicItem)) return new List<EpicAddon>(); var owned = Library();
+    lock (gate) { Load(); if (refresh == null) return new List<EpicAddon>(); using (var w = Client(Token("refresh_token", "refresh_token", refresh))) { var all = Json.Parse(w.DownloadString("https://catalog-public-service-prod06.ol.epicgames.com/catalog/api/shared/namespace/" + Uri.EscapeDataString(g.EpicNs) + "/bulk/items?id=" + Uri.EscapeDataString(g.EpicItem) + "&includeDLCDetails=true&includeMainGameDetails=false&country=US&locale=en")) as Dictionary<string, object>; object item; o = Addons(all != null && all.TryGetValue(g.EpicItem, out item) ? item : null, owned); } }
+    lock (addons) addons[g.EpicItem] = o; return o;
+  }
+  internal static List<EpicAddon> Addons(object item, List<StoreOwned.Own> owned) {
+    var o = new List<EpicAddon>();
+    foreach (var d in Json.At(item, "dlcItemList") as List<object> ?? new List<object>()) { var id = Json.At(d, "id") as string ?? ""; var own = owned.FirstOrDefault(x => x.Item == id); if (own != null && !o.Any(x => x.App == own.Id)) o.Add(new EpicAddon { App = own.Id, Ns = own.Ns, Item = own.Item, Name = Json.At(d, "title") as string ?? own.Id }); }
+    return o.OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase).ToList();
+  }
   // "The EA App" and the like: sold by Epic, but installed by someone else's launcher. "": Epic's own
   public static string ManagedBy(Game g) { string by = ""; Catalog(new List<string[]> { new[] { g.EpicNs, g.EpicItem } }, (id, item) => by = Convert.ToString(Json.At(item, "customAttributes.ThirdPartyManagedApp.value"), CultureInfo.InvariantCulture) ?? ""); return by; }
   static readonly Dictionary<string, bool[]> rules = new Dictionary<string, bool[]>();
