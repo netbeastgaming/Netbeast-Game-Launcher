@@ -290,11 +290,12 @@ class SettingsWindow : Form {
     Page("General", minimal);
 
     // Sounds
-    var sounds = Section("\uD83D\uDD0A  Sounds", 100);
+    var sounds = Section("\uD83D\uDD0A  Sounds", 146);
     var sfx = Check("Play sound effects when choosing things in menus", Settings.MenuSounds, 44);
     sfx.CheckedChanged += delegate { Settings.MenuSounds = sfx.Checked; Settings.Save(); };
     sounds.Controls.Add(sfx);
     sounds.Controls.Add(Note("Short clicks and ticks for buttons, menus and the controller. Untick to mute them.", 38, 70, 430));
+    var introOn = Check("Play the intro's sound when Netbeast opens", Settings.IntroSound, 108); introOn.CheckedChanged += delegate { Settings.IntroSound = introOn.Checked; Settings.Save(); }; sounds.Controls.Add(introOn);
     Page("General", sounds);
 
     // Spotify player (Windows)

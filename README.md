@@ -49,7 +49,7 @@ Netbeast has no ads, no tracking and no account to make. [Privacy policy](PRIVAC
 
 ![Netbeast intro animation](media/netbeast-intro.gif)
 
-<sub>A 3D flythrough: the camera accelerates through a neon tunnel of light toward the Netbeast logo, which rushes forward and locks in with a shockwave, over a loading bar. Rendered from the in-app animation; a full-quality version is in [media/netbeast-intro.mp4](media/netbeast-intro.mp4).</sub>
+<sub>Windows from too many launchers pile up, get pulled into the middle, and the Netbeast logo lands there, struck by lightning from both sides. It has its own sound, which you can turn off in Settings → General. (The games shown are made up.)</sub>
 
 </details>
 
