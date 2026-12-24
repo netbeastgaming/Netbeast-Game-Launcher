@@ -95,7 +95,9 @@ static class GameUpdate {
     if (!File.Exists(file)) return null;
     string text;
     using (var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) using (var r = new StreamReader(s)) text = r.ReadToEnd();
-    return SteamState(g, text, !Program.Linux && RegistryUpdating(g.AppId));
+    var w = SteamState(g, text, !Program.Linux && RegistryUpdating(g.AppId));
+    if (w != null && w.What == LaunchWait.Kind.Updating && !Program.Linux && !LauncherCloser.IsOpen("Steam")) return new LaunchWait { Game = g, What = LaunchWait.Kind.Queued };      // begun, but Steam was closed: it goes on when Steam opens
+    return w;
   }
   internal static LaunchWait SteamState(Game g, string text, bool updatingNow) {
     var flags = (int)Number(text, "StateFlags");
