@@ -30,6 +30,20 @@ static class LauncherCloser {
     }
   }
 
+  // "Show Steam": brings the launcher's window up, to see what it's doing. Steam: its downloads page.
+  static DateTime leaveAlone;                       // asked for, so don't minimize it again
+  public static bool CanShow(Game g) { return !Program.Linux && GameUpdate.Launcher(g) != null && WindowProcs(g.Store).Length > 0; }
+  public static void ShowIt(Game g) {
+    leaveAlone = DateTime.UtcNow.AddMinutes(1);
+    if (g.Store == "Steam") { Program.Try(() => Program.Open("steam://open/downloads")); return; }
+    foreach (var n in WindowProcs(g.Store)) foreach (var p in Process.GetProcessesByName(n)) {
+      var h = IntPtr.Zero; Program.Try(() => { if (g.Store != "Rockstar" || p.MainModule.FileName.IndexOf("Rockstar", StringComparison.OrdinalIgnoreCase) >= 0) h = p.MainWindowHandle; });
+      if (h != IntPtr.Zero) { ShowWindow(h, 9); SetForegroundWindow(h); return; }
+    }
+    if (g.Store == "Epic") Program.Try(() => Program.Open("com.epicgames.launcher://apps"));       // only its tray icon is showing
+  }
+  [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+
   // Keep a game's launcher out of the way: minimize its window to the taskbar when the game starts.
   // The launcher can take a few seconds to show (and may re-show during sign-in/updates), so nudge it for a short while.
   public static void Minimize(Game g) {
@@ -39,7 +53,7 @@ static class LauncherCloser {
     bool rockstar = g.Store == "Rockstar";
     new Thread(() => Program.Try(() => {
       for (int i = 0; i < 10; i++) {                       // ~15 s of gentle nudging
-        Thread.Sleep(1500);
+        Thread.Sleep(1500); if (DateTime.UtcNow < leaveAlone) return;
         foreach (var n in names) foreach (var p in Process.GetProcessesByName(n)) Program.Try(() => {
           if (rockstar && (p.MainModule == null || p.MainModule.FileName.IndexOf("Rockstar", StringComparison.OrdinalIgnoreCase) < 0)) return;
           var h = p.MainWindowHandle;
@@ -63,7 +77,7 @@ static class LauncherCloser {
       lock (watching) watching.Add(store);
       try {
         // wait up to 15 minutes for the game to start (updates, sign-ins)
-        for (int i = 0; !running(); i++) { if (i > 180) return; Thread.Sleep(5000); }
+        for (int i = 0; !running(); i++) { if (PlayTracker.Current == g && PlayTracker.Wait != null && PlayTracker.Wait.Busy) i = 0; if (i > 180) return; Thread.Sleep(5000); }
         // then wait until it has been closed for a full minute
         for (int gone = 0; gone < 12; gone++) { Thread.Sleep(5000); if (running()) gone = -1; }
         bool others;

@@ -148,6 +148,7 @@ class MainForm : Form {
 
     BuildTray();
     PlayTracker.Changed += () => ui.Post(delegate { PlayChanged(); }, null);
+    PlayTracker.WaitChanged += () => ui.Post(delegate { WaitChanged(); }, null);
     statsTimer.Tick += delegate { ReadStats(); };
     hoverWait.Tick += delegate {
       hoverWait.Stop();
@@ -1559,6 +1560,19 @@ class MainForm : Form {
     if (g.Copies != null) tip += "\nInstalled " + g.Copies.Count + " times: " + string.Join(", ", g.Copies.Select(c => (c.Store == "Emulators" ? c.Platform : c.Store) + (c.Drive != null ? " (" + Storage.Short(c.Drive) + ")" : "")).ToArray());
     if (g.NoLauncher) tip += "\n\u2605 Likely runs without its launcher";
     return tip;
+  }
+
+  // launched, but its launcher is updating it (or it's slow to open): say so
+  void WaitChanged() {
+    if (IsDisposed) return;
+    var w = PlayTracker.Wait;
+    LaunchNotice.Sync(PlayTracker.Session, w, this);
+    if (w != null && w.What == LaunchWait.Kind.GaveUp) status.Text = w.Game.Name + " hasn't opened. " + w.Text;
+    var g = PlayTracker.Current; if (g == null) return;
+    nowPlaying.Invalidate();
+    var tip = Program.AppName + " \u2014 " + (w != null && w.Busy ? w.Word.ToLowerInvariant() + ": " : PlayTracker.Detected ? "playing " : "starting ") + g.Name;
+    tray.Text = tip.Length > 63 ? tip.Substring(0, 60) + "..." : tip;
+    foreach (var c in grid.Controls.Cast<Control>().Concat(recentFlow != null ? recentFlow.Controls.Cast<Control>() : new Control[0])) { var t = c as GameTile; if (t == null || t.Game == g) c.Invalidate(); }
   }
 
   void PlayChanged() {
