@@ -104,8 +104,15 @@ class GameTile : Control {
         }
       }
 
-      // owned but not installed: dim the tile and badge it
-      if (Game.NotInstalled) {
+      // owned but not installed: dim the tile and badge it. On its way: how far it is
+      var job = Installs.For(Game);
+      if (job != null) {
+        using (var wash = new SolidBrush(Color.FromArgb(110, 8, 9, 14))) g.FillRectangle(wash, ClientRectangle);
+        var word = job.Word; var tw = 20 + g.MeasureString(word, Theme.Font(8, FontStyle.Bold)).Width; if (tw > Width - 20) { word = job.Percent >= 0 ? job.Percent + "%" : "\u2026"; tw = 20 + g.MeasureString(word, Theme.Font(8, FontStyle.Bold)).Width; } var tag = new RectangleF(10, 10, tw, 22); bool stuck = job.Now == Install.State.Failed;
+        using (var p = Theme.Round(tag, 11)) using (var b = new SolidBrush(stuck ? Color.FromArgb(235, 200, 120, 20) : Color.FromArgb(235, Theme.Accent))) g.FillPath(b, p);
+        using (var mid = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center }) g.DrawString(word, Theme.Font(8, FontStyle.Bold), Brushes.White, tag, mid);
+        if (job.Percent >= 0) { using (var b = new SolidBrush(Color.FromArgb(120, 0, 0, 0))) g.FillRectangle(b, 0, Height - 7, Width, 7); using (var b = new SolidBrush(Theme.Accent)) g.FillRectangle(b, 0, Height - 7, Width * job.Percent / 100f, 7); }
+      } else if (Game.NotInstalled) {
         using (var wash = new SolidBrush(Color.FromArgb(140, 8, 9, 14))) g.FillRectangle(wash, ClientRectangle);
         var pill = new RectangleF(10, 10, 92, 22);
         using (var p = Theme.Round(pill, 11)) using (var b = new SolidBrush(Color.FromArgb(235, 70, 80, 98))) g.FillPath(b, p);
@@ -232,6 +239,7 @@ class GameTile : Control {
       right -= 34;
     }
     if (PlayTracker.Current == Game || PlayTracker.Pending == Game) right = Pill(g, PlayTracker.Detected && PlayTracker.Pending != Game ? "PLAYING" : PlayTracker.Wait != null && PlayTracker.Wait.Busy ? PlayTracker.Wait.Word : "STARTING", Color.FromArgb(235, 40, 170, 100), right);
+    var coming = Installs.For(Game); if (coming != null) right = Pill(g, coming.Word, Color.FromArgb(235, Theme.Accent), right);
     if (Game.Copies != null) right = Pill(g, Game.Copies.Count + " copies", Color.FromArgb(235, 230, 140, 30), right);
 
     using (var fmt = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })

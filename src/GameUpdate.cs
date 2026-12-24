@@ -78,12 +78,16 @@ static class GameUpdate {
 
   // Steam: appmanifest_<id>.acf beside the game says what's left to do; the registry says whether Steam is doing it right now
   const int Required = 0x2, Running = 0x100, Paused = 0x200, Started = 0x400, Working = 0x10000 | 0x20000 | 0x40000 | 0x80000 | 0x100000 | 0x200000 | 0x400000;
+  // The folders Steam keeps games in, on every drive
+  public static System.Collections.Generic.List<string> SteamLibs() {
+    var libs = new System.Collections.Generic.List<string>(); if (Library.SteamRoot == null) return libs; libs.Add(Library.SteamRoot.Replace('/', Path.DirectorySeparatorChar));
+    Program.Try(() => { var vdf = Path.Combine(Library.SteamRoot, "steamapps", "libraryfolders.vdf"); if (File.Exists(vdf)) foreach (Match m in Regex.Matches(File.ReadAllText(vdf), "\"path\"\\s+\"([^\"]+)\"")) { var p = m.Groups[1].Value.Replace("\\\\", "\\"); if (!libs.Contains(p, StringComparer.OrdinalIgnoreCase)) libs.Add(p); } });
+    return libs;
+  }
   // Is Steam downloading or updating any game right now? (its own record of each game says so)
   public static bool SteamWorking() {
     try {
-      if (Library.SteamRoot == null) return false; var libs = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase) { Library.SteamRoot };
-      var vdf = Path.Combine(Library.SteamRoot, "steamapps", "libraryfolders.vdf"); if (File.Exists(vdf)) foreach (Match m in Regex.Matches(File.ReadAllText(vdf), "\"path\"\\s+\"([^\"]+)\"")) libs.Add(m.Groups[1].Value.Replace("\\\\", "\\"));
-      foreach (var lib in libs) { var apps = Path.Combine(lib, "steamapps"); if (!Directory.Exists(apps)) continue;
+      foreach (var lib in SteamLibs()) { var apps = Path.Combine(lib, "steamapps"); if (!Directory.Exists(apps)) continue;
         foreach (var f in Directory.GetFiles(apps, "appmanifest_*.acf")) { string text = ""; Program.Try(() => { using (var s = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) using (var r = new StreamReader(s)) text = r.ReadToEnd(); }); if (((int)Number(text, "StateFlags") & (Running | Working)) != 0) return true; } }
     } catch { }
     return false;
@@ -113,7 +117,7 @@ static class GameUpdate {
     }
     return w;
   }
-  static long Number(string text, string key) { var m = Regex.Match(text, "\"" + key + "\"\\s+\"(\\d+)\"", RegexOptions.IgnoreCase); long v; return m.Success && long.TryParse(m.Groups[1].Value, out v) ? v : 0; }
+  internal static long Number(string text, string key) { var m = Regex.Match(text, "\"" + key + "\"\\s+\"(\\d+)\"", RegexOptions.IgnoreCase); long v; return m.Success && long.TryParse(m.Groups[1].Value, out v) ? v : 0; }
   static bool RegistryUpdating(string id) {
     using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam\Apps\" + id)) return k != null && Convert.ToInt32(k.GetValue("Updating", 0)) != 0;
   }

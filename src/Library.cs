@@ -141,6 +141,8 @@ static class Library {
         var id = VdfValue(t, "appid"); var name = VdfValue(t, "name");
         if (id == null || name == null || skip.Contains(id)) continue;
         if (name.StartsWith("Steamworks") || name.StartsWith("Steam Linux Runtime") || name.StartsWith("Proton")) continue;
+        // Steam is fetching it for the first time: not playable yet
+        if (((int)GameUpdate.Number(t, "StateFlags") & 4) == 0 && ParseLong(VdfValue(t, "SizeOnDisk")) == 0 && !Program.Linux) { var g = new Game { Name = name, Store = "Steam", AppId = id, NotInstalled = true, Target = "steam://install/" + id }; games.Add(g); Installs.Seen(g); continue; }
         games.Add(new Game {
           Name = name, Store = "Steam", AppId = id,
           Target = Program.Linux ? "steam://rungameid/" + id : Path.Combine(root, "steam.exe"),
@@ -225,8 +227,9 @@ static class Library {
       EpicArt.Log(e.Name + "  (" + e.App + "): title from " + from + ", " + (info == null ? "not in Epic's list" : info.Tall != "" ? "has a cover" : info.Wide != "" ? "has a wide picture only" : "has no pictures"));
       bool fortnite = e.App.Equals("Fortnite", StringComparison.OrdinalIgnoreCase);
       // its files are here but the launcher has no record of it: the manifest beside them says how it starts
+      if (Installs.Partial(e.App)) continue;                          // being downloaded by Netbeast: not ready yet
       if (fortnite && !Fortnite(e.Folder)) { EpicArt.Log("Fortnite: only leftovers in " + e.Folder + ", not installed"); continue; }
-      if (!fortnite && string.IsNullOrEmpty(e.Exe)) { var m = EpicManifest.For(e.Folder); if (m != null && !m.Complete(e.Folder)) { EpicArt.Log(e.Name + ": only leftovers in " + e.Folder + ", not installed"); continue; } if (m != null && m.Exe != "") { e.Exe = m.Exe; e.Command = m.Command; EpicArt.Log(e.Name + ": the launcher doesn't know it, starts with " + m.Exe); } }
+      if (!fortnite && string.IsNullOrEmpty(e.Exe)) { var m = EpicManifest.For(e.Folder); if (m != null && !m.Complete(e.Folder)) { EpicArt.Log(e.Name + ": only leftovers in " + e.Folder + ", not installed"); EpicLeft[e.App] = e.Folder; continue; } if (m != null && string.IsNullOrEmpty(e.Version)) e.Version = m.Version; if (m != null && m.Exe != "") { e.Exe = m.Exe; e.Command = m.Command; EpicArt.Log(e.Name + ": the launcher doesn't know it, starts with " + m.Exe); } }
       games.Add(new Game {
         Name = fortnite ? "Fortnite" : e.Name,
         Store = "Epic", AppId = e.App, Folder = e.Folder, Size = e.Size,
@@ -238,6 +241,7 @@ static class Library {
     EpicNote = "Epic: " + games.Count(g => g.Store == "Epic") + " found";
   }
 
+  public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> EpicLeft = new System.Collections.Concurrent.ConcurrentDictionary<string, string>();      // app -> where its leftovers are
   static bool Fortnite(string folder) {
     try { var d = Path.Combine(folder, "FortniteGame", "Binaries", "Win64"); return Directory.Exists(d) && Directory.EnumerateFiles(d, "Fortnite*.exe").Any(); } catch { return true; }
   }

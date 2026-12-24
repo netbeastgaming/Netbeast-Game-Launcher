@@ -34,6 +34,11 @@ static class LauncherCloser {
   static DateTime leaveAlone;                       // asked for, so don't minimize it again
   // It has something to ask (where to install a game): its window stays up
   public static void LetItShow(int minutes) { leaveAlone = DateTime.UtcNow.AddMinutes(minutes); }
+  // Down to the taskbar, once: if you bring it back, it stays
+  public static void PutAway(string store) {
+    leaveAlone = DateTime.MinValue; if (store == "Steam") { KeepSteamDown(); return; }
+    foreach (var n in WindowProcs(store)) foreach (var p in Process.GetProcessesByName(n)) { Program.Try(() => { var h = p.MainWindowHandle; if (h != IntPtr.Zero && IsWindowVisible(h) && !IsIconic(h)) ShowWindow(h, 7); }); p.Dispose(); }
+  }
   public static bool CanShow(Game g) { return !Program.Linux && GameUpdate.Launcher(g) != null && WindowProcs(g.Store).Length > 0; }
   public static void ShowIt(Game g) { ShowIt(g, g.Store); }
   public static void ShowIt(Game g, string store) {

@@ -25,7 +25,23 @@ static class SteamInfo {
     return result;
   }
 
-  static void ReadInto(string appinfoPath, HashSet<uint> wanted, Dictionary<string, Launch> result) {
+  // What Steam calls a game's folder, and about how big it is (0: it doesn't say)
+  public static bool Install(string appinfoPath, string id, out string folder, out long size) {
+    string f = null; long s = 0; uint v; folder = null; size = 0; if (!uint.TryParse(id, out v) || !File.Exists(appinfoPath)) return false;
+    try { Each(appinfoPath, new HashSet<uint> { v }, (app, info) => { f = info["config"] == null ? null : info["config"].Text("installdir"); s = Depots(info["depots"]); }); } catch { }
+    folder = f; size = s; return !string.IsNullOrEmpty(f) && f.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && f.Trim('.', ' ') != "";
+  }
+  static long Depots(Node depots) {
+    long all = 0; if (depots == null) return 0;
+    foreach (var d in depots.Children) {
+      int n; if (!int.TryParse(d.Key, out n) || d.Value["manifests"] == null || d.Value.Text("dlcappid") != null || d.Value.Text("depotfromapp") != null) continue;
+      var c = d.Value["config"]; if (c != null) { var os = c.Text("oslist"); var lang = c.Text("language"); if ((!string.IsNullOrEmpty(os) && !os.Contains("windows")) || (!string.IsNullOrEmpty(lang) && lang != "english") || c.Text("lowviolence") == "1" || c.Text("osarch") == (Environment.Is64BitOperatingSystem ? "32" : "64")) continue; }
+      var p = d.Value["manifests"]["public"]; long x; if (p != null && long.TryParse(p.Text("size") ?? "", out x)) all += x; else if (long.TryParse(d.Value.Text("maxsize") ?? "", out x)) all += x;
+    }
+    return all;
+  }
+  static void ReadInto(string appinfoPath, HashSet<uint> wanted, Dictionary<string, Launch> result) { Each(appinfoPath, wanted, (app, info) => { var l = Pick(info); if (l != null) result[app] = l; }); }
+  static void Each(string appinfoPath, HashSet<uint> wanted, Action<string, Node> found) {
     using (var f = new FileStream(appinfoPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
     using (var r = new BinaryReader(f)) {
       uint magic = r.ReadUInt32();
@@ -57,9 +73,7 @@ static class SteamInfo {
             r.ReadBytes(4 + 4 + 8 + 20 + 4);                       // state, last updated, access token, hash, change number
             if (version >= 0x28) r.ReadBytes(20);                   // hash of the binary data
             var root = ReadObject(r, strings, next);
-            var info = root["appinfo"] ?? root;
-            var l = Pick(info);
-            if (l != null) result[app.ToString()] = l;
+            found(app.ToString(), root["appinfo"] ?? root);
           } catch { }
         }
         f.Position = next;

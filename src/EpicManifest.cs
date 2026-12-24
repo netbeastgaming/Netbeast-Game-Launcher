@@ -8,13 +8,13 @@ using System.Linq;
 using System.Text;
 
 class EpicManifest {
-  public string Version = "", Exe = "", Command = ""; string file;
+  public string Version = "", Exe = "", Command = ""; string file; public string Path { get { return file; } }
 
   // Are the game's files really here, or was it removed and only leftovers stayed? A few small ones may be missing (you or a mod changed something)
   public bool Complete(string folder) {
-    if (Exe != "" && !File.Exists(Path.Combine(folder, Exe))) return false;
+    if (Exe != "" && !File.Exists(System.IO.Path.Combine(folder, Exe))) return false;
     try {
-      long all = 0, gone = 0; foreach (var f in Files(file)) { all += f.Value; if (!File.Exists(Path.Combine(folder, f.Key))) gone += f.Value; }
+      long all = 0, gone = 0; foreach (var f in Files(file)) { all += f.Value; if (!File.Exists(System.IO.Path.Combine(folder, f.Key))) gone += f.Value; }
       return all == 0 ? Exe != "" : gone <= all / 50;
     } catch { return true; }                                 // a manifest it can't read any further: the program is there, so it's given a try
   }
@@ -32,7 +32,7 @@ class EpicManifest {
       for (int i = 0; i < count; i++) names[i] = Text(r); for (int i = 0; i < count; i++) Text(r);
       r.BaseStream.Position += count * 21L;                                                         // checksums and flags
       for (int i = 0; i < count; i++) { int tags = r.ReadInt32(); tagged[i] = tags > 0; for (int k = 0; k < tags; k++) Text(r); }
-      for (int i = 0; i < count; i++) { int parts = r.ReadInt32(); long size = 0; for (int k = 0; k < parts; k++) { long p = r.BaseStream.Position; int len = r.ReadInt32(); r.BaseStream.Position = p + 24; size += r.ReadUInt32(); r.BaseStream.Position = p + len; } if (!tagged[i] && !names[i].Contains("..")) o.Add(new KeyValuePair<string, long>(names[i].Replace('/', Path.DirectorySeparatorChar), size)); }
+      for (int i = 0; i < count; i++) { int parts = r.ReadInt32(); long size = 0; for (int k = 0; k < parts; k++) { long p = r.BaseStream.Position; int len = r.ReadInt32(); r.BaseStream.Position = p + 24; size += r.ReadUInt32(); r.BaseStream.Position = p + len; } if (!tagged[i] && !names[i].Contains("..")) o.Add(new KeyValuePair<string, long>(names[i].Replace('/', System.IO.Path.DirectorySeparatorChar), size)); }
     }
     return o;
   }
@@ -40,7 +40,7 @@ class EpicManifest {
   // The newest manifest in the game's folder, or null
   public static EpicManifest For(string folder) {
     try {
-      var store = new DirectoryInfo(Path.Combine(folder, ".egstore")); if (!store.Exists) return null;
+      var store = new DirectoryInfo(System.IO.Path.Combine(folder, ".egstore")); if (!store.Exists) return null;
       foreach (var f in store.GetFiles("*.manifest").OrderByDescending(f => f.LastWriteTimeUtc)) { var m = Read(f.FullName); if (m != null && (m.Exe != "" || m.Version != "")) { m.file = f.FullName; return m; } }
     } catch { }
     return null;
@@ -62,7 +62,7 @@ class EpicManifest {
     } catch { return null; }
   }
   static string Tidy(string exe) { exe = exe.Replace('/', '\\').TrimStart('\\'); return exe.Contains("..") || exe.Contains(":") ? "" : exe; }
-  static string Text(BinaryReader r) {
+  internal static string Text(BinaryReader r) {
     int n = r.ReadInt32(); if (n == 0) return ""; if (n > 100000 || n < -100000) throw new InvalidDataException();
     var b = r.ReadBytes(n > 0 ? n : -n * 2); return (n > 0 ? Encoding.ASCII : Encoding.Unicode).GetString(b).TrimEnd('\0');
   }

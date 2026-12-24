@@ -195,6 +195,8 @@ class MainForm : Form {
     SteamFriends.KeyChanged += () => ui.Post(delegate { if (IsDisposed) return; OwnedChanged(); if (!SteamFriends.Ready) ShowGames(); LookAround(true); }, null);
     UpdateNow.Installed += () => ui.Post(delegate { if (!IsDisposed && !UpdateNow.Busy) Rescan(); }, null);
     StoreOwned.Changed += () => ui.Post(delegate { if (IsDisposed || scanning || sampleMode) return; OwnedChanged(); if (filter == "owned") ShowGames(); }, null);
+    Installs.Changed += j => ui.Post(delegate { InstallChanged(j); }, null);
+    InstallWatch.Said += (g, t) => ui.Post(delegate { if (IsDisposed) return; if (t != null) status.Text = t; else Rescan(); }, null);
     GameUpdates.Changed += () => ui.Post(delegate { UpdatesChanged(); }, null);
     PerfReport.Finished += (s, usual) => ui.Post(delegate { if (!IsDisposed) PerfNotice.Show(s, usual, this, () => { ShowFromTray(); StatsWindow.Open(this, AllOwned(), true); }); }, null);
     driveTimer.Start();
@@ -998,6 +1000,7 @@ class MainForm : Form {
     weather.RefreshWeather();
     if (Settings.ShowNews && !Settings.Minimal) ticker.Start();
     Rescan();
+    if (!sampleMode) ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(8000); Program.Try(Installs.GoOn); });      // installs that weren't finished last time
     if (JustUpdated) tray.ShowBalloonTip(4000, Program.AppName + " updated", "You're now on version " + Program.Version + ".", ToolTipIcon.Info);
     if (!sampleMode) new Thread(() => {
       // the upcoming games list: refresh it in the background when it's more than 6 hours old
@@ -1345,8 +1348,13 @@ int updatesCount;
     int n = GameNews.NewCount(games); if (newsMenu != null) newsMenu.Text = "\uD83D\uDCF0  What\u2019s new" + (n > 0 ? "  (" + n + ")" : "");
     foreach (Control c in grid.Controls) c.Invalidate(); if (recentFlow != null) foreach (Control c in recentFlow.Controls) c.Invalidate();
   }
-  // Uninstall a game using its own uninstaller / the store, or Windows "Apps & features" as a fallback. Netbeast never deletes files itself.
+  // Uninstall a game using its own uninstaller / the store, or Windows "Apps & features" as a fallback. Netbeast only deletes files itself for Epic games no launcher knows about, after asking.
   void Uninstall(Game g) {
+      if (Installs.Ours(g) && EpicManifest.For(g.Folder) != null) {            // no launcher knows it: Netbeast takes it away, going by Epic's list of its files
+        if (MessageBox.Show(this, "Uninstall " + g.Name + "?\n\nThis deletes the game\u2019s files in " + g.Folder + ". Anything else in that folder, like mods or saves, stays.", "Uninstall " + g.Name, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+        if (PlayTracker.On(g) || Installs.For(g) != null) { status.Text = "Close " + g.Name + " first."; return; } status.Text = "Uninstalling " + g.Name + "\u2026";
+        ThreadPool.QueueUserWorkItem(delegate { bool ok = false; Program.Try(() => ok = Installs.Uninstall(g)); ui.Post(delegate { if (IsDisposed) return; status.Text = ok ? g.Name + " is uninstalled." : "Couldn\u2019t uninstall " + g.Name + "."; Rescan(true); }, null); }); return;
+      }
     Program.Try(() => {
       if (g.Store == "Steam" && !string.IsNullOrEmpty(g.AppId)) { Program.Open("steam://uninstall/" + g.AppId); status.Text = "Opening Steam to uninstall " + g.Name; return; }
       if (g.Folder != null && Directory.Exists(g.Folder)) {
@@ -1377,6 +1385,7 @@ int updatesCount;
 
     if (g.Store == "Steam" && !g.NotInstalled) m.Items.Add("\uD83D\uDCF0  What\u2019s new" + (GameNews.IsNew(g) ? "  \u2022" : "\u2026"), null, delegate { BeginInvoke((Action)(() => GameNewsWindow.Open(this, games, g))); });
     if (g.Store == "Steam" && !g.NotInstalled && !Program.Linux) m.Items.Add("\uD83D\uDD27  Check its files", null, delegate { BeginInvoke((Action)(() => CheckFiles(g))); });
+    else if (Installs.Ours(g) && EpicAccount.SignedIn) m.Items.Add("\uD83D\uDD27  Check its files and update", null, delegate { BeginInvoke((Action)(() => { Installs.Renew(g); status.Text = "Checking " + g.Name + "\u2019s files. Its cover shows how far it is."; })); });
     if (g.Store != "Emulators") m.Items.Add("\uD83D\uDDA5  Can my PC run it?", null, delegate { BeginInvoke((Action)(() => CanRunWindow.Open(this, g.Name, g.Store == "Steam" ? g.AppId : null, !g.NotInstalled, OpenSpace))); });
 
     // completion status
@@ -1420,6 +1429,7 @@ int updatesCount;
 
     if (!Program.Linux && !g.NotInstalled && (g.Store == "Steam" || g.Folder != null || g.Store == "Added"))
       m.Items.Add("\uD83D\uDDD1  Uninstall\u2026", null, delegate { BeginInvoke((Action)(() => {
+        if (Installs.Ours(g)) { Uninstall(g); return; }
         if (MessageBox.Show(this, "Uninstall " + g.Name + "?\n\nThis runs the game's own uninstaller (or opens where you can remove it). Netbeast won't delete anything itself.", "Uninstall " + g.Name, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes) Uninstall(g);
       })); });
 
@@ -1510,13 +1520,27 @@ int updatesCount;
   // Asks Steam to start a game (again). Any thread.
   public static void AskSteam(Game g) { if (g.Target == null) return; if (g.Target.Contains("://")) Program.Open(g.Target); else Process.Start(new ProcessStartInfo(g.Target, ArgsFor(g)) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(g.Target) }); }
 
+  // Owned but not installed: its launcher's own install window. Once it's downloading, that window goes out of the way
+  void AskLauncher(Game g) {
+    Sfx.Select(); var by = g.Store == "Steam" ? "Steam" : g.Store == "Epic" ? "Epic Games" : g.Store == "EA" ? "the EA app" : "Ubisoft Connect";
+    if (!Program.Linux && StoreIcons.LauncherExe(g.Store) == null) { status.Text = g.Name + " installs with " + by + ", which isn\u2019t on this PC."; return; }
+    LauncherCloser.LetItShow(15); InstallWatch.Begin(g); var link = g.Store == "Steam" ? "steam://install/" + g.AppId : g.Target; Program.Try(() => Program.Open(link)); status.Text = g.Target == "uplay://" ? "Opening Ubisoft Connect: install " + g.Name + " from your games there" : "Asking " + by + " to install " + g.Name + "\u2026";
+  }
+  // Once a second while something installs
+  void InstallChanged(Install j) {
+    if (IsDisposed) return; bool done = j.Now == Install.State.Done;
+    foreach (var c in grid.Controls) { var t = c as GameTile; if (t != null && t.Game.Key == j.Game.Key) t.Invalidate(); }
+    if (j.Now == Install.State.Failed) status.Text = j.Game.Name + ": " + j.Note; if (!done || j.Dropped) { if (done) Rescan(true); return; }
+    if (j.Percent != 100) { Rescan(true); return; } var what = j.Game.Name + (j.Update ? " is up to date" : " is installed"); status.Text = what + "."; if (!Visible || WindowState == FormWindowState.Minimized || LaunchNotice.Hidden(this)) Program.Try(() => tray.ShowBalloonTip(6000, what, "You can play it from Netbeast.", ToolTipIcon.Info)); Rescan(true);
+  }
+
   void Play(Game g) {
     hoverWait.Stop(); HoverCard.HideNow();
-    if (g.NotInstalled && g.Store != "GOG") {    // owned but not installed: its launcher's own install window
-      Sfx.Select(); var by = g.Store == "Steam" ? "Steam" : g.Store == "Epic" ? "Epic Games" : g.Store == "EA" ? "the EA app" : "Ubisoft Connect";
-      if (!Program.Linux && StoreIcons.LauncherExe(g.Store) == null) { status.Text = g.Name + " installs with " + by + ", which isn\u2019t on this PC."; return; }
-      LauncherCloser.LetItShow(15); Program.Try(() => Program.Open(g.Target)); status.Text = g.Target == "uplay://" ? "Opening Ubisoft Connect: install " + g.Name + " from your games there" : "Asking " + by + " to install " + g.Name + "\u2026"; return;
+    if (Installs.For(g) != null) { Sfx.Select(); if (InstallWindow.Open(this, g)) AskLauncher(g); return; }                          // on its way: how far it is
+    if (g.NotInstalled && !Program.Linux && ((g.Store == "Epic" && EpicAccount.SignedIn && !string.IsNullOrEmpty(g.EpicNs)) || (g.Store == "Steam" && Library.SteamRoot != null && StoreIcons.LauncherExe("Steam") != null))) {      // from Netbeast itself
+      Sfx.Select(); if (InstallWindow.Open(this, g)) AskLauncher(g); return;
     }
+    if (g.NotInstalled && g.Store != "GOG") { AskLauncher(g); return; }
     if (g.NotInstalled) {    // owned on GOG but not installed here: download and install it right inside Netbeast (DRM-free, no Galaxy)
       Sfx.Select();
       if (!Program.Linux && GogAccount.SignedIn) {

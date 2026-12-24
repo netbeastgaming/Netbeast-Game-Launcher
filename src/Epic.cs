@@ -9,6 +9,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -21,7 +22,7 @@ static class EpicAccount {
   const string ClientId = "34a02cf8f4414e29b15921876da36f9a", ClientSecret = "daafbccc737745039dffe53d94fc76cf";
   const string OAuth = "https://account-public-service-prod03.ol.epicgames.com/account/api/oauth/";
   const string Ownership = "https://ecommerceintegration-public-service-ecomprod02.ol.epicgames.com/ecommerceintegration/api/public/platforms/EPIC/identities/";
-  const string Agent = "UELauncher/11.0.1-14907503+++Portal+Release-Live Windows/10.0.19041.1.256.64bit";
+  internal const string Agent = "UELauncher/11.0.1-14907503+++Portal+Release-Live Windows/10.0.19041.1.256.64bit";
   static readonly string file = Path.Combine(Program.DataDir, "epic-account.dat");
   static readonly object gate = new object();
   static string refresh;
@@ -139,7 +140,28 @@ static class EpicAccount {
     }
   }
 
+  // The newest file list of a game you own, and the servers its pieces are on
+  static string Lists = "https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/public/assets/v2/platform/Windows/namespace/";
+  public static byte[] FileList(string ns, string item, string app, List<string> bases) {
+    string json;
+    lock (gate) {
+      Load(); if (refresh == null) throw new Exception("Sign in to Epic in Settings first.");
+      try { using (var w = Client(Token("refresh_token", "refresh_token", refresh))) json = w.DownloadString(Lists + Uri.EscapeDataString(ns) + "/catalogItem/" + Uri.EscapeDataString(item) + "/app/" + Uri.EscapeDataString(app) + "/label/Live"); }
+      catch (WebException x) { var r = x.Response as HttpWebResponse; if (r == null) throw new Exception("Couldn't reach Epic. Check your internet connection."); throw new NotSupportedException("Epic only lets its own launcher install this game (" + (int)r.StatusCode + ")."); }
+    }
+    var e = (Json.At(Json.Parse(json), "elements") as List<object> ?? new List<object>()).FirstOrDefault(); byte[] got = null; Exception last = null; var sum = Json.At(e, "hash") as string ?? "";
+    foreach (var m in Json.At(e, "manifests") as List<object> ?? new List<object>()) {
+      var uri = Json.At(m, "uri") as string ?? ""; if (!uri.StartsWith("http")) continue; int cut = uri.LastIndexOf('/');
+      var q = string.Join("&", (Json.At(m, "queryParams") as List<object> ?? new List<object>()).Select(p => (Json.At(p, "name") as string) + "=" + (Json.At(p, "value") as string)).ToArray());
+      if (!bases.Contains(uri.Substring(0, cut))) bases.Add(uri.Substring(0, cut)); if (q != "") bases.Add(uri.Substring(0, cut) + "?" + q);
+      if (got == null) try { var b = Web.Bytes(uri + (q != "" ? "?" + q : "")); using (var sha = SHA1.Create()) if (sum == "" || BitConverter.ToString(sha.ComputeHash(b)).Replace("-", "").Equals(sum, StringComparison.OrdinalIgnoreCase)) got = b; } catch (Exception x) { last = x; }
+    }
+    if (got == null) throw new NotSupportedException("Epic didn't hand over this game's file list" + (last != null ? " (" + last.Message + ")." : ".")); var plain = bases.OrderBy(b => b.Contains("?") ? 1 : 0).ToList(); bases.Clear(); bases.AddRange(plain); return got;
+  }
+
   // Does it need a proof of ownership, and may it start offline? From Epic's own details of the game, for one without an install record. False: couldn't ask
+  // "The EA App" and the like: sold by Epic, but installed by someone else's launcher. "": Epic's own
+  public static string ManagedBy(Game g) { string by = ""; Catalog(new List<string[]> { new[] { g.EpicNs, g.EpicItem } }, (id, item) => by = Convert.ToString(Json.At(item, "customAttributes.ThirdPartyManagedApp.value"), CultureInfo.InvariantCulture) ?? ""); return by; }
   static readonly Dictionary<string, bool[]> rules = new Dictionary<string, bool[]>();
   public static bool Rules(Game g) {
     if (string.IsNullOrEmpty(g.EpicNs) || string.IsNullOrEmpty(g.EpicItem)) return false; bool[] r; lock (rules) rules.TryGetValue(g.EpicItem, out r);
