@@ -26,6 +26,12 @@ static class SteamLog {
       return s;
     } catch { return null; }
   }
+  // Has Steam's log shown this game bringing up Ubisoft Connect?
+  public static bool OpenedUbisoft(string id) {
+    if (string.IsNullOrEmpty(id) || Library.SteamRoot == null) return false;
+    try { return OpenedUbisoft(id, Tail(Path.Combine(Library.SteamRoot, "logs", "gameprocess_log.txt"))); } catch { return false; }
+  }
+  internal static bool OpenedUbisoft(string id, IEnumerable<string> processes) { return processes.Any(l => l.Contains("AppID " + id + " adding PID") && l.IndexOf("UbisoftGameLauncher", StringComparison.OrdinalIgnoreCase) >= 0); }
   static List<string> Tail(string file) {
     if (!File.Exists(file)) return new List<string>();
     using (var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) {

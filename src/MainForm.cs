@@ -1539,6 +1539,7 @@ int updatesCount;
       PlayTracker.Begin(g);
       LauncherCloser.Watch(g);
       LauncherCloser.Minimize(g);
+      LauncherCloser.Helper(g);
     } catch (Exception x) {
       MessageBox.Show(this, x.Message, "Couldn't start " + g.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }

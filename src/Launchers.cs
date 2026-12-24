@@ -33,14 +33,16 @@ static class LauncherCloser {
   // "Show Steam": brings the launcher's window up, to see what it's doing. Steam: its downloads page.
   static DateTime leaveAlone;                       // asked for, so don't minimize it again
   public static bool CanShow(Game g) { return !Program.Linux && GameUpdate.Launcher(g) != null && WindowProcs(g.Store).Length > 0; }
-  public static void ShowIt(Game g) {
+  public static void ShowIt(Game g) { ShowIt(g, g.Store); }
+  public static void ShowIt(Game g, string store) {
     leaveAlone = DateTime.UtcNow.AddMinutes(1);
-    if (g.Store == "Steam") { Program.Try(() => Program.Open("steam://open/downloads")); return; }
-    foreach (var n in WindowProcs(g.Store)) foreach (var p in Process.GetProcessesByName(n)) {
+    if (store == "Steam") { Program.Try(() => Program.Open("steam://open/downloads")); return; }
+    foreach (var n in WindowProcs(store)) foreach (var p in Process.GetProcessesByName(n)) {
       var h = IntPtr.Zero; Program.Try(() => { if (g.Store != "Rockstar" || p.MainModule.FileName.IndexOf("Rockstar", StringComparison.OrdinalIgnoreCase) >= 0) h = p.MainWindowHandle; });
       if (h != IntPtr.Zero) { ShowWindow(h, 9); SetForegroundWindow(h); return; }
     }
-    if (g.Store == "Epic") Program.Try(() => Program.Open("com.epicgames.launcher://apps"));       // only its tray icon is showing
+    if (store == "Ubisoft") { Program.Try(() => { var exe = StoreIcons.LauncherExe(store); if (!string.IsNullOrEmpty(exe)) Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe) }); }); return; }       // only its tray icon is showing
+    if (store == "Epic") Program.Try(() => Program.Open("com.epicgames.launcher://apps"));       // only its tray icon is showing
   }
   // Steam has a question for you (a license to agree to, which way to start a game): its window comes to the front. open: Steam's own window if no question is showing
   delegate bool EnumProc(IntPtr h, IntPtr p);
@@ -103,10 +105,32 @@ static class LauncherCloser {
     })) { IsBackground = true }.Start();
   }
 
-  public static void Watch(Game g) {
+  // ---------- Ubisoft's games on Steam: they only open once Ubisoft Connect is running ----------
+  static readonly Dictionary<string, bool> viaUbisoft = new Dictionary<string, bool>();
+  public static bool ViaUbisoft(Game g) {                 // known without looking: for the window thread
+    bool yes; lock (viaUbisoft) return g != null && viaUbisoft.TryGetValue(g.Key, out yes) && yes;
+  }
+  // Ubisoft's own files beside the game, or Steam's log showing it opened Ubisoft Connect for this game before
+  internal static bool NeedsUbisoft(Game g) {
+    if (g == null || g.Store != "Steam") return false; bool yes; lock (viaUbisoft) if (viaUbisoft.TryGetValue(g.Key, out yes)) return yes; yes = false;
+    Program.Try(() => { if (g.Folder != null && Directory.Exists(g.Folder)) yes = Directory.EnumerateFiles(g.Folder, "*loader*.dll", SearchOption.AllDirectories).Any(f => { var n = Path.GetFileName(f).ToLowerInvariant(); return n.StartsWith("uplay_r") || n.StartsWith("upc_r"); }); });
+    if (!yes) yes = SteamLog.OpenedUbisoft(g.AppId);
+    lock (viaUbisoft) viaUbisoft[g.Key] = yes; return yes;
+  }
+  // Opens it out of sight at the same time as Steam, so the game doesn't have to wait for it
+  public static void Helper(Game g) {
+    if (Program.Linux || g.Store != "Steam") return;
+    ThreadPool.QueueUserWorkItem(delegate { Program.Try(() => {
+      if (!NeedsUbisoft(g) || IsOpen("Ubisoft") || !PlayTracker.On(g)) return;
+      if (OpenHidden("Ubisoft")) Watch(g, "Ubisoft");       // and closes it after the game, like Steam (when that's turned on). One you opened yourself stays open
+    }); });
+  }
+
+  public static void Watch(Game g) { Watch(g, g.Store); }
+  static void Watch(Game g, string store) {
     if (Program.Linux || g.Store == "GOG" || g.Store == "Added" || g.Store == "Emulators" || g.Store == "Amazon" || g.Store == "Xbox") return; // Windows only
     if (g.Target != null && g.Target.StartsWith("heroic://")) return;                // Heroic isn't one of the launchers Netbeast closes
-    var store = g.Store; var dir = g.Folder;
+    var dir = g.Folder;
     var t = new Thread(() => Program.Try(() => {
       if (dir == null || !Directory.Exists(dir)) return;
       var names = new DirectoryInfo(dir).EnumerateFiles("*.exe", SearchOption.AllDirectories)
