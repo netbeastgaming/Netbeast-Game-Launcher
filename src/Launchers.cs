@@ -105,21 +105,24 @@ static class LauncherCloser {
     })) { IsBackground = true }.Start();
   }
 
-  // ---------- Ubisoft's games on Steam: they only open once Ubisoft Connect is running ----------
+  // ---------- Ubisoft's games on Steam and Epic: they only open once Ubisoft Connect is running ----------
   static readonly Dictionary<string, bool> viaUbisoft = new Dictionary<string, bool>();
   public static bool ViaUbisoft(Game g) {                 // known without looking: for the window thread
     bool yes; lock (viaUbisoft) return g != null && viaUbisoft.TryGetValue(g.Key, out yes) && yes;
   }
   // Ubisoft's own files beside the game, or Steam's log showing it opened Ubisoft Connect for this game before
   internal static bool NeedsUbisoft(Game g) {
-    if (g == null || g.Store != "Steam") return false; bool yes; lock (viaUbisoft) if (viaUbisoft.TryGetValue(g.Key, out yes)) return yes; yes = false;
-    Program.Try(() => { if (g.Folder != null && Directory.Exists(g.Folder)) yes = Directory.EnumerateFiles(g.Folder, "*loader*.dll", SearchOption.AllDirectories).Any(f => { var n = Path.GetFileName(f).ToLowerInvariant(); return n.StartsWith("uplay_r") || n.StartsWith("upc_r"); }); });
-    if (!yes) yes = SteamLog.OpenedUbisoft(g.AppId);
+    if (g == null || (g.Store != "Steam" && g.Store != "Epic")) return false; bool yes; lock (viaUbisoft) if (viaUbisoft.TryGetValue(g.Key, out yes)) return yes; yes = false;
+    Program.Try(() => { if (g.Folder != null && Directory.Exists(g.Folder)) yes = Directory.EnumerateFiles(g.Folder, "u*", SearchOption.AllDirectories).Any(f => UbisoftFile(Path.GetFileName(f))); });
+    if (!yes && g.Store == "Steam") yes = SteamLog.OpenedUbisoft(g.AppId);
     lock (viaUbisoft) viaUbisoft[g.Key] = yes; return yes;
   }
-  // Opens it out of sight at the same time as Steam, so the game doesn't have to wait for it
+  internal static bool UbisoftFile(string name) {
+    var n = name.ToLowerInvariant(); return ((n.StartsWith("uplay_r") || n.StartsWith("upc_r")) && n.EndsWith(".dll")) || n == "uplayinstaller.exe" || n == "ubisoftconnectinstaller.exe" || n == "ubisoftgamelauncherinstaller.exe";
+  }
+  // Opens it out of sight at the same time as Steam or Epic, so the game doesn't have to wait for it
   public static void Helper(Game g) {
-    if (Program.Linux || g.Store != "Steam") return;
+    if (Program.Linux || (g.Store != "Steam" && g.Store != "Epic")) return;
     ThreadPool.QueueUserWorkItem(delegate { Program.Try(() => {
       if (!NeedsUbisoft(g) || IsOpen("Ubisoft") || !PlayTracker.On(g)) return;
       if (OpenHidden("Ubisoft")) Watch(g, "Ubisoft");       // and closes it after the game, like Steam (when that's turned on). One you opened yourself stays open

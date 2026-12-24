@@ -1734,14 +1734,14 @@ int updatesCount;
           try {
             Process.Start(start);
             status.Text = "Started " + g.Name + " without the Epic launcher";
-            PlayTracker.Begin(g);
+            PlayTracker.Begin(g); LauncherCloser.Helper(g);
             return;
           } catch (Exception x) { reason = x.Message; }
         }
         try {
           Process.Start(new ProcessStartInfo(g.Target) { UseShellExecute = true });
           status.Text = "Started " + g.Name + (g.Target.StartsWith("heroic://") ? " through Heroic" : " with the Epic launcher") + (reason != null ? " \u2014 " + reason : "");
-          PlayTracker.Begin(g);
+          PlayTracker.Begin(g); LauncherCloser.Helper(g);
           LauncherCloser.Watch(g);
           LauncherCloser.Minimize(g);
         } catch (Exception x) { MessageBox.Show(this, x.Message, "Couldn't start " + g.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
