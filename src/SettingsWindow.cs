@@ -1180,25 +1180,3 @@ class StreamLink : Control {
   }
 }
 
-// Icon-only channel button for the main window
-class ChannelIcon : Control {
-  readonly string url; readonly bool chat;
-  bool hover;
-  public ChannelIcon(string url, bool chatIcon) {
-    this.url = url; chat = chatIcon;
-    Size = new Size(44, 44); Cursor = Cursors.Hand; DoubleBuffered = true;
-  }
-  protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
-  protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
-  protected override void OnClick(EventArgs e) { base.OnClick(e); if (chat) DiscordChat.OpenLink(url); else Program.Try(() => Program.Open(url)); }
-  protected override void OnPaint(PaintEventArgs e) {
-    try {
-      var g = e.Graphics; g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-      g.Clear(Parent != null ? Parent.BackColor : Theme.Bg);
-      g.TranslateTransform(-6, -4);           // tile lands at (2, 2)
-      StreamLink.DrawIcon(g, chat);
-      g.ResetTransform();
-      if (hover) using (var p = Theme.Round(new RectangleF(1, 1, 41, 41), 10)) using (var pen = new Pen(Color.White, 2)) g.DrawPath(pen, p);
-    } catch { }
-  }
-}

@@ -330,12 +330,6 @@ class MainForm : Form {
     Theme.Placeholder(search, "Search your games");
     search.TextChanged += delegate { ShowGames(); };
     box.Controls.Add(search);
-    var channels = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 110, Padding = new Padding(14, 0, 0, 0), WrapContents = false };
-    var twitch = new ChannelIcon("https://www.twitch.tv/netbeast", false) { Margin = new Padding(0, 0, 8, 0) };
-    var discord = new ChannelIcon("https://discord.gg/TypHTbM", true) { Margin = new Padding(0) };
-    tips.SetToolTip(twitch, "My Twitch \u2014 twitch.tv/netbeast");
-    tips.SetToolTip(discord, "My Discord \u2014 discord.gg/TypHTbM");
-    channels.Controls.Add(twitch); channels.Controls.Add(discord);
     updateButton = Theme.FlatButton("", 170, 40);
     updateButton.Dock = DockStyle.Fill;
     updateHolder = new Panel { Dock = DockStyle.Right, Width = 182, Padding = new Padding(12, 0, 0, 0), Visible = false };
@@ -424,7 +418,6 @@ class MainForm : Form {
     top.Controls.Add(box);
     top.Controls.Add(views);
     top.Controls.Add(updateHolder);
-    top.Controls.Add(channels);
     return top;
   }
 
