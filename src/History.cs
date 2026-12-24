@@ -66,7 +66,7 @@ static class PlayHistory {
         Entry e;
         if (!entries.TryGetValue(g.Key, out e)) continue;
         if (!g.LastPlayed.HasValue || e.Last > g.LastPlayed.Value) g.LastPlayed = e.Last;
-        g.MinutesPlayed = e.Minutes;
+        g.OwnMinutes = e.Minutes;
       }
     }
   }
@@ -88,7 +88,7 @@ static class PlayHistory {
       if (!entries.TryGetValue(g.Key, out e)) entries[g.Key] = e = new Entry();
       double mins = Math.Max(0, played.TotalMinutes);
       e.Last = DateTime.Now; e.Minutes += mins;
-      g.LastPlayed = e.Last; g.MinutesPlayed = e.Minutes;
+      g.LastPlayed = e.Last; g.OwnMinutes = e.Minutes; if (g.SteamMinutes > 0) g.SteamMinutes += mins; if (g.Store == "Steam") SteamOwned.AskAgain();
       Save();
       if (mins > 0) { var key = DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture); double had; days.TryGetValue(key, out had); days[key] = had + mins; SaveDays(); }
     }

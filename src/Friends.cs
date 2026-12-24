@@ -52,7 +52,14 @@ static class SteamFriends {
     return protect ? ProtectedData.Protect(data, null, DataProtectionScope.CurrentUser) : ProtectedData.Unprotect(data, null, DataProtectionScope.CurrentUser);
   }
   public static bool Ready { get { lock (gate) { Load(); return !string.IsNullOrEmpty(key); } } }
-  public static void ClearKey() { lock (gate) { key = null; loaded = true; Program.Try(() => File.Delete(keyFile)); } }
+  // Your own games as Steam knows them: names, hours, when last played
+  public static string OwnedJson() {
+    string k; lock (gate) { Load(); k = key; } var me = MySteamId(); if (string.IsNullOrEmpty(k) || me == null) throw new InvalidOperationException();
+    return Web.Get(ApiBase + "/IPlayerService/GetOwnedGames/v1/?key=" + k + "&steamid=" + me + "&include_appinfo=1&include_played_free_games=1");
+  }
+  public static void ClearKey() { lock (gate) { key = null; loaded = true; Program.Try(() => File.Delete(keyFile)); } SteamOwned.Forget(); KeyNews(); }
+  public static event Action KeyChanged;             // Steam was connected or disconnected
+  static void KeyNews() { var c = KeyChanged; if (c != null) Program.Try(() => c()); }
 
   // Checks the key with Steam and keeps it; returns a problem to show, or null when it works
   public static string SetKey(string k) {
@@ -66,7 +73,7 @@ static class SteamFriends {
       return code == 401 || code == 403 ? "Steam didn't accept that key. Check you copied all of it." : "Couldn't reach Steam: " + x.Message;
     }
     lock (gate) { key = k; loaded = true; Directory.CreateDirectory(Program.DataDir); File.WriteAllBytes(keyFile, Protect(Encoding.UTF8.GetBytes(k), true)); }
-    return null;
+    SteamOwned.AskAgain(); KeyNews(); return null;
   }
 
   // ---------- your Steam account: the one most recently signed in to Steam on this PC ----------

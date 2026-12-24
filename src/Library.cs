@@ -14,10 +14,11 @@ class Game {
   public string Drive;                 // drive or mount point the game is on
   public long Size;                    // bytes, when the launcher records it
   public List<Game> Copies;            // all installs of this game, when there is more than one
-  public string EpicExe, EpicCommand, EpicNs, EpicItem;   // Epic: program file and launch options from its install record
+  public string EpicExe, EpicCommand, EpicNs, EpicItem, EpicVersion, EpicFile;   // Epic: program file and launch options from its install record
   public bool EpicOffline, EpicOwnership;
   public DateTime? LastPlayed;         // from Netbeast's own record or the launcher's
-  public double MinutesPlayed;         // time played when started from Netbeast
+  public double OwnMinutes, SteamMinutes;      // time played: counted by Netbeast, and by Steam itself
+  public double MinutesPlayed { get { return Math.Max(OwnMinutes, SteamMinutes); } }      // (Steam counts the games started from Netbeast too, so they aren't added up)
   public Image Cover, Logo;
   public bool NoLauncher;
   public bool NotInstalled;            // owned on a store (GOG) but not installed on this PC
@@ -131,7 +132,7 @@ static class Library {
   }
 
   // ---------- Epic ----------
-  class EpicApp { public string App, Name, Folder, Ns, Item, Exe, Command; public long Size; public bool Offline = true, Ownership; }
+  class EpicApp { public string App, Name, Folder, Ns, Item, Exe, Command, Version, File; public long Size; public bool Offline = true, Ownership; }
 
   // How the Epic launcher would start the game, from its install record
   static void LaunchInfo(string manifest, EpicApp e) {
@@ -178,7 +179,7 @@ static class Library {
         var e = slot(app);
         e.Name = Json.Text(t, "DisplayName");
         e.Size = ParseLong(Json.Number(t, "InstallSize"));
-        LaunchInfo(t, e);
+        LaunchInfo(t, e); e.Version = Json.Text(t, "AppVersionString"); e.File = file;
         if (folder != "") e.Folder = folder;
         if (Json.Text(t, "CatalogNamespace") != "") e.Ns = Json.Text(t, "CatalogNamespace");
         if (Json.Text(t, "CatalogItemId") != "") e.Item = Json.Text(t, "CatalogItemId");
@@ -205,7 +206,7 @@ static class Library {
         Name = fortnite ? "Fortnite" : e.Name,
         Store = "Epic", AppId = e.App, Folder = e.Folder, Size = e.Size,
         EpicExe = e.Exe != null ? Path.Combine(e.Folder, e.Exe) : null, EpicCommand = e.Command, EpicNs = e.Ns, EpicItem = e.Item,
-        EpicOffline = e.Offline, EpicOwnership = e.Ownership,
+        EpicVersion = e.Version, EpicFile = e.File, EpicOffline = e.Offline, EpicOwnership = e.Ownership,
         Target = fortnite ? "com.epicgames.launcher://apps/Fortnite?action=launch&silent=true" : EpicUri(e)
       });
     }

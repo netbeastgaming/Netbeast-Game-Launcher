@@ -167,10 +167,10 @@ class MainForm : Form {
       if (Program.Linux || sampleMode) return;
       // normally we stop polling when Netbeast isn't on screen (saves CPU) - but the in-game overlay needs
       // FPS/temp WHILE you're in the game (Netbeast minimized or behind it), so keep polling when it's on.
-      if ((!Visible || WindowState == FormWindowState.Minimized) && !Settings.Overlay) return;
+      bool unseen = (!Visible || WindowState == FormWindowState.Minimized) && !Settings.Overlay; if (unseen && !PlayTracker.Detected) return;      // (a running game: once a second, for its performance report)
       // poll fast only while a game is on; idle polling is 1/s to save CPU (FPS appears within ~1s of a game starting)
       bool likelyGame = PlayTracker.Current != null || outsideGame;
-      if (fpsTimer.Interval != (likelyGame ? 200 : 1000)) fpsTimer.Interval = likelyGame ? 200 : 1000;
+      int pace = likelyGame && !unseen ? 200 : 1000; if (fpsTimer.Interval != pace) fpsTimer.Interval = pace;
       if (Interlocked.Exchange(ref fpsBusy, 1) == 1) return;
       ThreadPool.QueueUserWorkItem(delegate {
         try {
@@ -179,7 +179,7 @@ class MainForm : Form {
           bool gameOn = PlayTracker.Current != null || outsideGame;
           Sensor.WantFps(gameOn);
           if (!gameOn) { SideFps(-1, null, null); fpsBusy = 0; return; }
-          var playing = FpsWatch.Current();
+          var playing = FpsWatch.Current(); if (playing.HasValue) PerfReport.AddFps(playing.Value.Key, playing.Value.Value);
           string noFps = !playing.HasValue && PlayTracker.Current != null && PlayTracker.Detected && !Sensor.Running ? PlayTracker.Current.Name : null;
           SideFps(playing.HasValue ? playing.Value.Value : -1, playing.HasValue ? playing.Value.Key.Name : null, noFps);
         } catch { }
@@ -190,7 +190,10 @@ class MainForm : Form {
     padTimer.Tick += delegate { Program.Try(PollPad); };
     padTimer.Start();
     var driveTimer = new System.Windows.Forms.Timer { Interval = 8000 };
-    driveTimer.Tick += delegate { WatchDrives(); };
+    driveTimer.Tick += delegate { WatchDrives(); LookAround(false); };
+    SteamFriends.KeyChanged += () => ui.Post(delegate { if (IsDisposed) return; OwnedChanged(); if (!SteamFriends.Ready) ShowGames(); LookAround(true); }, null);
+    GameUpdates.Changed += () => ui.Post(delegate { UpdatesChanged(); }, null);
+    PerfReport.Finished += (s, usual) => ui.Post(delegate { if (!IsDisposed) PerfNotice.Show(s, usual, this, () => { ShowFromTray(); StatsWindow.Open(this, AllOwned(), true); }); }, null);
     driveTimer.Start();
     // a holiday may begin or end while Netbeast is open: check now and then and dress up or change back
     var holidayTimer = new System.Windows.Forms.Timer { Interval = 60 * 60 * 1000 };
@@ -237,7 +240,7 @@ class MainForm : Form {
     var upcoming = Theme.FlatButton("\uD83D\uDCC5  Upcoming games", 186, 30); upcoming.Margin = new Padding(0, 0, 0, 2);
     upcoming.Click += delegate { UpcomingWindow.Open(this); };
     var deals = Theme.FlatButton("\uD83C\uDF81  Free games && deals", 186, 30); deals.Margin = new Padding(0, 0, 0, 2);
-    deals.Click += delegate { DealsWindow.Open(this, games.Where(g => Settings.Wishlist.Contains(g.Key)).ToList()); };
+    deals.Click += delegate { DealsWindow.Open(this, AllOwned().Where(g => Settings.Wishlist.Contains(g.Key)).ToList()); };
 
     // Inline, click-to-expand sections: Library and Tools open in place and stay open until collapsed (no pop-up menus).
     var libChildren = new List<Control>();
@@ -255,15 +258,18 @@ class MainForm : Form {
     Action<Button, string, bool> setArrow = (b, baseText, open) => b.Text = baseText + "    " + (open ? "\u25BE" : "\u25B8");
 
     // --- Library ---
-    var cWish = child("\uD83C\uDF81  Wishlist", 30, () => WishlistWindow.Open(this, games, OpenSpace));
+    var cWish = child("\uD83C\uDF81  Wishlist", 30, () => WishlistWindow.Open(this, AllOwned(), OpenSpace));
     var cColl = child("\uD83D\uDCC2  Collections", 30, null);
     var cSurprise = child("\uD83C\uDFB2  Surprise me", 30, SurpriseMe);
     var cBuiltin = child("\uD83C\uDFAE  Built-in games", 30, () => GamesWindow.Open(this));
-    var cStats = child("\uD83D\uDCCA  Playtime stats", 30, () => StatsWindow.Open(this, games));
+    var cStats = child("\uD83D\uDCCA  Playtime stats", 30, () => StatsWindow.Open(this, AllOwned()));
     var cShots = child("\uD83D\uDDBC  Screenshots", 30, () => ScreenshotsWindow.Open(this));
     var cNews = child("\uD83D\uDCF0  What\u2019s new", 30, () => { GameNewsWindow.Open(this, games, null); });
     newsMenu = cNews;
-    libChildren.AddRange(new Control[] { cNews, cWish, cColl, cSurprise, cBuiltin, cStats, cShots });
+    var cUpd = child("\u2B07  Game updates", 30, () => UpdatesWindow.Open(this, games));
+    var cOwned = child("\u2601  Not installed", 30, () => { Docking.Hide(); filter = filter == "owned" ? "All" : "owned"; ShowGames(); });
+    updatesMenu = cUpd; ownedMenu = cOwned;
+    libChildren.AddRange(new Control[] { cUpd, cNews, cOwned, cWish, cColl, cSurprise, cBuiltin, cStats, cShots });
 
     Action rebuildColls = null;
     rebuildColls = () => {
@@ -643,7 +649,7 @@ class MainForm : Form {
   void WeeklyWrapped() {
     if (!WrappedWindow.Due(DateTime.Today) || scanning || !CanAsk() || (reconnectPrompt != null && !reconnectPrompt.IsDisposed && reconnectPrompt.Visible)) return;
     if (!games.Any(g => g.MinutesPlayed > 0)) return;                    // nothing to wrap up yet
-    WrappedWindow.OpenWeekly(this, games);
+    WrappedWindow.OpenWeekly(this, AllOwned());
   }
 
   void AskReconnect() {
@@ -1091,11 +1097,12 @@ class MainForm : Form {
 
   // ---------- stats ----------
   void ReadStats() {
-    if ((!Visible || WindowState == FormWindowState.Minimized) && !Settings.Overlay) return;      // nobody sees the gauges; the in-game overlay still needs the readings
+    if ((!Visible || WindowState == FormWindowState.Minimized) && !Settings.Overlay && !PlayTracker.Detected) return;      // nobody sees the gauges; the in-game overlay and the performance report still need the readings
     if (Interlocked.Exchange(ref statsBusy, 1) == 1) return;
     ThreadPool.QueueUserWorkItem(delegate {
       Snapshot s = null;
       try { s = SystemInfo.Read(); } catch { }
+      Program.Try(() => PerfReport.Add(s));
       ui.Post(delegate { statsBusy = 0; if (s != null) { lastSnap = s; monitor.Display(s); } }, null);
     });
   }
@@ -1110,13 +1117,14 @@ class MainForm : Form {
     ThreadPool.QueueUserWorkItem(delegate {
       List<Game> list;
       try { list = Library.Scan(); } catch { list = new List<Game>(); }
-      ui.Post(delegate { if (round != scanRound) return; scanning = false; games = list; StoreIcons.Refresh(); foreach (var b in tabs.Values) b.Invalidate(); ShowGames(); NewsChanged(); if (Settings.VoiceCommands) ApplyVoice(false); }, null);
+      ui.Post(delegate { if (round != scanRound) return; scanning = false; games = list; OwnedChanged(); StoreIcons.Refresh(); foreach (var b in tabs.Values) b.Invalidate(); ShowGames(); NewsChanged(); if (Settings.VoiceCommands) ApplyVoice(false); }, null);
       Program.Try(() => FpsWatch.Build(list));
       foreach (var g in list) {
         if (round != scanRound) return;
         Library.LoadArt(g);
         if (g.Cover != null || g.Logo != null) { var game = g; ui.Post(delegate { grid.Repaint(game); RepaintRecent(game); }, null); }
       }
+      ui.Post(delegate { LookAround(true); }, null);
       MemoryUse.Tidy(); if (!sampleMode) { MemoryUse.Start(); UiWatch.Start(ui); }
     });
   }
@@ -1136,8 +1144,9 @@ class MainForm : Form {
       tips.SetToolTip(kv.Value, StoreLabel(kv.Key) + "  \u2014  " + n + (n == 1 ? " game" : " games"));
     }
 
-    var shown = Sorted(games.Where(g => !Settings.Hidden.Contains(g.Store) && !Settings.HiddenGames.Contains(g.Key) && (filter == "All" || g.Store == filter || (filter == "Favorites" && Settings.Favorites.Contains(g.Key)) || (filter == "Subscription" && Settings.Subscriptions.Contains(g.Key)) || (filter.StartsWith("col:") && InCollection(filter.Substring(4), g))) && (driveFilter == null || g.Drive == driveFilter) &&
+    var shown = Sorted((filter == "owned" || search.Text.Trim() != "" || filter == "Favorites" || filter.StartsWith("col:") ? AllOwned() : games).Where(g => !Settings.Hidden.Contains(g.Store) && !Settings.HiddenGames.Contains(g.Key) && (filter == "All" || g.Store == filter || (filter == "owned" && g.NotInstalled) || (filter == "Favorites" && Settings.Favorites.Contains(g.Key)) || (filter == "Subscription" && Settings.Subscriptions.Contains(g.Key)) || (filter.StartsWith("col:") && InCollection(filter.Substring(4), g))) && (driveFilter == null || g.Drive == driveFilter) &&
       g.Name.IndexOf(search.Text.Trim(), StringComparison.OrdinalIgnoreCase) >= 0)).ToList();
+    int matching = shown.Count, extra = 0; var steamOwned = new HashSet<Game>(owned); shown = shown.Where(g => !steamOwned.Contains(g) || extra++ < OwnedShown).ToList();
     grid.SuspendLayout();
     while (grid.Controls.Count > 0) grid.Controls[0].Dispose();
     foreach (var g in shown) {
@@ -1154,15 +1163,17 @@ class MainForm : Form {
       } else tips.SetToolTip(tile, TipFor(g));
       grid.Controls.Add(tile);
     }
-    grid.ResumeLayout();
+    grid.ResumeLayout(); OwnedArt(shown);
     FillRecent();
     if (padUsed) Select(shown.Count == 0 ? -1 : Math.Max(0, Math.Min(selected, shown.Count - 1)));
 
     empty.Visible = shown.Count == 0;
     grid.Visible = !empty.Visible;
-    empty.Text = scanning ? "Scanning your library..." : games.Count == 0 ? "No games found yet.\nUse \u201C+ Add a game\u201D to add one." : "No games match.";
+    empty.Text = scanning ? "Scanning your library..." : games.Count == 0 ? "No games found yet.\nUse \u201C+ Add a game\u201D to add one." : filter == "owned" && search.Text.Trim() == "" ? "Nothing here: every game Netbeast knows you own is installed.\nConnect Steam in the friends list to see your Steam library." : "No games match.";
     summaryBar.Cursor = driveFilter != null ? Cursors.Hand : Cursors.Default;
     if (!scanning && padUsed) summaryBar.Text = PadHint;
+    else if (!scanning && filter == "owned")
+      summaryBar.Text = matching == 0 ? (SteamFriends.Ready ? "" : "Connect Steam in the friends list to see the Steam games you own here") : (shown.Count < matching ? "Showing " + shown.Count + " of " + matching : matching.ToString()) + (matching == 1 ? " game" : " games") + " you own but haven\u2019t installed   \u00B7   click one to install it" + (shown.Count < matching ? "   \u00B7   search to find the rest" : "");
     else if (!scanning)
       summaryBar.Text = (driveFilter != null ? "Showing games on " + Storage.Short(driveFilter) + " \u2014 click here to show all drives   \u00B7   " : "") + games.Count + " games   \u00B7   " + (Library.EpicNote != "" ? Library.EpicNote + "   \u00B7   " : "") + "right-click a game for more";
   }
@@ -1260,6 +1271,34 @@ class MainForm : Form {
   Button newsMenu;
   void OpenSpace() { if (SpaceWindow.Open(this, games, Uninstall)) Rescan(); }
   // how many games were updated lately, on the menu row; and the dots on the tiles
+  Button updatesMenu, ownedMenu;
+  void UpdatesChanged() { if (IsDisposed || updatesMenu == null) return; int n = GameUpdates.Count(games); updatesMenu.Text = "\u2B07  Game updates" + (n > 0 ? "  (" + n + ")" : ""); }
+
+  // ---------- Steam games you own but haven't installed: kept out of the main view, shown under "Not installed" and when you search ----------
+  List<Game> owned = new List<Game>();
+  const int OwnedShown = 150;                  // at once: more covers than this and scrolling gets heavy. Searching finds the rest
+  List<Game> AllOwned() { return games.Concat(owned).ToList(); }
+  void OwnedChanged() {
+    SteamOwned.Apply(games); owned = SteamOwned.NotInstalled(games);
+    if (ownedMenu != null) { int n = owned.Count + games.Count(g => g.NotInstalled); ownedMenu.Text = "\u2601  Not installed" + (n > 0 ? "  (" + n + ")" : ""); }
+  }
+  readonly HashSet<Game> artAsked = new HashSet<Game>();
+  void OwnedArt(List<Game> shown) {
+    var need = shown.Where(g => g.NotInstalled && g.Store == "Steam" && g.Cover == null && g.Logo == null && artAsked.Add(g)).ToList(); if (need.Count == 0) return;
+    ThreadPool.QueueUserWorkItem(delegate { foreach (var x in need) { var g = x; Program.Try(() => Library.LoadArt(g)); ui.Post(delegate { if (!IsDisposed) grid.Repaint(g); }, null); } });
+  }
+  int lookAt = Environment.TickCount;
+  // Every 10 minutes: updates waiting and, now and then, Steam's hours
+  void LookAround(bool now) {
+    if (sampleMode || scanning || (!now && Environment.TickCount - lookAt < 600000)) return;
+    lookAt = Environment.TickCount; var list = games.ToList();
+    ThreadPool.QueueUserWorkItem(delegate {
+      Program.Try(() => GameUpdates.Look(list, PlayTracker.Current == null));
+      bool changed = false; Program.Try(() => changed = SteamOwned.Refresh(false));
+      if (changed) ui.Post(delegate { if (IsDisposed) return; OwnedChanged(); if (PlayTracker.Current == null) ShowGames(); }, null);
+    });
+  }
+
   void NewsChanged() {
     if (IsDisposed) return;
     int n = GameNews.NewCount(games); if (newsMenu != null) newsMenu.Text = "\uD83D\uDCF0  What\u2019s new" + (n > 0 ? "  (" + n + ")" : "");
@@ -1279,7 +1318,7 @@ class MainForm : Form {
 
   ContextMenuStrip TileMenu(Game g) {
     var m = new ContextMenuStrip { Renderer = new DarkMenu() };
-    m.Items.Add("\u25B6  Play", null, delegate { BeginInvoke((Action)(() => Play(g))); });
+    m.Items.Add(g.NotInstalled ? "\u2B07  Install" : "\u25B6  Play", null, delegate { BeginInvoke((Action)(() => Play(g))); });
     bool fav = Settings.Favorites.Contains(g.Key);
     m.Items.Add(fav ? "\u2661  Remove from favorites" : "\u2665  Add to favorites", null, delegate {
       BeginInvoke((Action)(() => {
@@ -1330,12 +1369,12 @@ class MainForm : Form {
     };
     StyleDrop(colMenu); m.Items.Add(colMenu);
 
-    if (!Program.Linux)
+    if (!Program.Linux && !g.NotInstalled)
       m.Items.Add((LaunchOpts.Has(g) ? "\u2699  Launch options (set)\u2026" : "\u2699  Launch options\u2026"), null, delegate { BeginInvoke((Action)(() => LaunchOptsWindow.Open(this, g))); });
 
     m.Items.Add("\uD83D\uDE48  Hide game", null, delegate { BeginInvoke((Action)(() => { Settings.HiddenGames.Add(g.Key); Settings.Save(); status.Text = "Hid " + g.Name + "  \u2014  Tools \u25B8 Hidden games to bring it back"; ShowGames(); })); });
 
-    if (!Program.Linux && (g.Store == "Steam" || g.Folder != null || g.Store == "Added"))
+    if (!Program.Linux && !g.NotInstalled && (g.Store == "Steam" || g.Folder != null || g.Store == "Added"))
       m.Items.Add("\uD83D\uDDD1  Uninstall\u2026", null, delegate { BeginInvoke((Action)(() => {
         if (MessageBox.Show(this, "Uninstall " + g.Name + "?\n\nThis runs the game's own uninstaller (or opens where you can remove it). Netbeast won't delete anything itself.", "Uninstall " + g.Name, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes) Uninstall(g);
       })); });
@@ -1400,6 +1439,9 @@ class MainForm : Form {
 
   void Play(Game g) {
     hoverWait.Stop(); HoverCard.HideNow();
+    if (g.NotInstalled && g.Store == "Steam") {    // owned on Steam but not installed: Steam's own install window
+      Sfx.Select(); Program.Try(() => Program.Open(g.Target)); status.Text = "Asking Steam to install " + g.Name + "\u2026"; return;
+    }
     if (g.NotInstalled) {    // owned on GOG but not installed here: download and install it right inside Netbeast (DRM-free, no Galaxy)
       Sfx.Select();
       if (!Program.Linux && GogAccount.SignedIn) {
@@ -1570,7 +1612,7 @@ class MainForm : Form {
     var tip = g.Name + (g.Drive != null ? "\nOn drive " + Storage.Short(g.Drive) : "") + (g.Size > 0 ? "  \u00B7  " + Storage.Size(g.Size) : "");
     if (g.LastPlayed.HasValue)
       tip += "\nLast played " + g.LastPlayed.Value.ToString("ddd, MMM d, yyyy") + " (" + PlayHistory.Relative(g.LastPlayed.Value).Replace("Played ", "") + ")";
-    if (g.MinutesPlayed > 0) tip += "\nTime played from Netbeast: " + PlayHistory.Duration(g.MinutesPlayed);
+    if (g.MinutesPlayed > 0) tip += "\nTime played" + (g.SteamMinutes > 0 ? "" : " from Netbeast") + ": " + PlayHistory.Duration(g.MinutesPlayed);
     if (g.Copies != null) tip += "\nInstalled " + g.Copies.Count + " times: " + string.Join(", ", g.Copies.Select(c => (c.Store == "Emulators" ? c.Platform : c.Store) + (c.Drive != null ? " (" + Storage.Short(c.Drive) + ")" : "")).ToArray());
     if (g.NoLauncher) tip += "\n\u2605 Likely runs without its launcher";
     return tip;

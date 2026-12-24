@@ -99,7 +99,7 @@ class GameTile : Control {
         g.DrawString(stLbl, Theme.Font(7.5f, FontStyle.Bold), Brushes.White, sp.X + 5, sp.Y + 2);
       }
 
-      // owned on GOG but not installed: dim the tile and badge it
+      // owned but not installed: dim the tile and badge it
       if (Game.NotInstalled) {
         using (var wash = new SolidBrush(Color.FromArgb(140, 8, 9, 14))) g.FillRectangle(wash, ClientRectangle);
         var pill = new RectangleF(10, 10, 92, 22);
@@ -113,7 +113,7 @@ class GameTile : Control {
         float cx = Width / 2f, cy = Height / 2f - 22;
         using (var glow = new SolidBrush(Color.FromArgb(90, Theme.Accent))) g.FillEllipse(glow, cx - 38, cy - 38, 76, 76);
         using (var b = new SolidBrush(Theme.Accent)) g.FillEllipse(b, cx - 30, cy - 30, 60, 60);
-        if (Game.NotInstalled) {    // a download arrow: clicking opens its GOG page to install
+        if (Game.NotInstalled) {    // a download arrow: clicking installs it
           using (var pen = new Pen(Color.White, 5) { StartCap = LineCap.Round, EndCap = LineCap.Round }) g.DrawLine(pen, cx, cy - 15, cx, cy + 7);
           g.FillPolygon(Brushes.White, new[] { new PointF(cx - 11, cy + 1), new PointF(cx + 11, cy + 1), new PointF(cx, cy + 16) });
           using (var pen = new Pen(Color.White, 5) { StartCap = LineCap.Round, EndCap = LineCap.Round }) g.DrawLine(pen, cx - 12, cy + 21, cx + 12, cy + 21);
