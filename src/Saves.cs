@@ -27,6 +27,9 @@ static class SaveManifest {
   static string File { get { return Path.Combine(Program.DataDir, "save-locations.yaml"); } }
   static readonly object gate = new object();
   static Dictionary<string, SaveEntry> byName, bySteam, byFolder;
+  // It's a big list (some 50 MB once read) that's needed only now and then: let go a minute after it was last used
+  static System.Threading.Timer letGo;
+  static void UsedNow() { if (letGo == null) letGo = new System.Threading.Timer(delegate { lock (gate) byName = bySteam = byFolder = null; MemoryUse.Tidy(); }); letGo.Change(60000, System.Threading.Timeout.Infinite); }
 
   // Downloads the list if it's missing or more than a week old (about 18 MB); returns an error message or null
   public static string Update(bool force = false) {
@@ -62,7 +65,7 @@ static class SaveManifest {
   // The manifest's entry for one of the person's games: by Steam id, then name, then install folder
   public static SaveEntry For(Game g) {
     lock (gate) {
-      Load();
+      Load(); UsedNow();
       SaveEntry e;
       if (g.Store == "Steam" && g.AppId != null && bySteam.TryGetValue(g.AppId, out e)) return e;
       if (byName.TryGetValue(Key(g.Name), out e)) return e;

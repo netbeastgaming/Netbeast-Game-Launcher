@@ -280,12 +280,24 @@ class MonitorBar : Control {
   public event Action DiscordClicked; public event Action<Point> DiscordMenu;      // Discord beside it: click, right-click
   public string DiscordUnread = ""; public bool DiscordOn;
   public event Action CloseLaunchersClicked; // the "Close game launchers" button on the bottom row
+  RectangleF ramArea; bool overRam; int ramAsk;
+  // the mouse is over RAM: what's using it (looked up in the background)
+  void RamHover(bool on) {
+    if (on == overRam) return;
+    overRam = on; int mine = ++ramAsk; var h = SettingsHover; if (h == null) return;
+    if (!on) { h(null); return; }
+    System.Threading.ThreadPool.QueueUserWorkItem(delegate {
+      string text = ""; Program.Try(() => text = MemoryUse.Text());
+      if (text != "") Program.Try(() => BeginInvoke((Action)(() => { if (overRam && mine == ramAsk) h(text); })));
+    });
+  }
   RectangleF cpuTempArea, settingsArea, friendsArea, discordArea, closeArea;
   bool overSettings, overFriends, overDiscord, overClose, overStreamer;
   public bool FriendsOn;                    // the friends list is showing (the button is lit)
   public bool Compact;                      // minimal mode: hide the Settings/Friends/Close buttons (they move up to the top bar)
   protected override void OnMouseMove(MouseEventArgs e) {
     base.OnMouseMove(e);
+    RamHover(ramArea.Contains(e.Location));
     bool over = settingsArea.Contains(e.Location), overF = friendsArea.Contains(e.Location), overC = closeArea.Contains(e.Location), overD = discordArea.Contains(e.Location);
     if (over != overSettings) { overSettings = over; Invalidate(Rectangle.Ceiling(settingsArea)); var h = SettingsHover; if (h != null) h(over ? "Settings" : null); }
     if (overF != overFriends) { overFriends = overF; Invalidate(Rectangle.Ceiling(friendsArea)); var h = SettingsHover; if (h != null) h(overF ? "Steam friends" : null); }
@@ -297,7 +309,7 @@ class MonitorBar : Control {
     Cursor = over || (cpuTempArea.Contains(e.Location) && !Program.Linux && Settings.CpuTemp && !Sensor.Running) ? Cursors.Hand : Cursors.Default;
   }
   protected override void OnMouseLeave(EventArgs e) {
-    base.OnMouseLeave(e);
+    base.OnMouseLeave(e); RamHover(false);
     if (overSettings || overFriends || overDiscord || overClose || overStreamer) { overStreamer = overSettings = overFriends = overDiscord = overClose = false; Invalidate(); var h = SettingsHover; if (h != null) h(null); }
   }
   public event Action<string> SettingsHover;      // the name of the button under the mouse, or null
@@ -322,7 +334,7 @@ class MonitorBar : Control {
     using (var line = new Pen(Theme.Line)) g.DrawLine(line, 0, 0, Width, 0);
     float x = 24;
     x = Gauge(g, x, "CPU", snap.Cpu);
-    x = Gauge(g, x, "RAM", snap.Ram);
+    float ramAt = x; x = Gauge(g, x, "RAM", snap.Ram); ramArea = new RectangleF(ramAt, 0, x - ramAt - 10, 36);
     x = Gauge(g, x, "GPU", snap.Gpu);
     bool offerStart = !Program.Linux && snap.CpuTemp < 0 && Settings.CpuTemp && !Sensor.Running;
     bool roomy = x + 146 + 260 + 50 <= Width;          // a small window (minimal mode): the temperatures make room for the Settings button

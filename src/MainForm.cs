@@ -50,7 +50,7 @@ class MainForm : Form {
   readonly NewsTicker ticker = new NewsTicker();
   readonly NowPlayingBar nowPlaying = new NowPlayingBar();
   readonly NotifyIcon tray = new NotifyIcon { Text = Program.AppName };
-  readonly ToolTip tips = new ToolTip();
+  readonly ToolTip tips = new ToolTip { AutoPopDelay = 30000 };
   // the hover card: details + achievements after the mouse rests on a game for a moment
   readonly System.Windows.Forms.Timer hoverWait = new System.Windows.Forms.Timer { Interval = 550 };
   GameTile hoverTile;
@@ -94,7 +94,7 @@ class MainForm : Form {
     GameNews.Changed += () => Program.Try(() => BeginInvoke((Action)NewsChanged));
     StoreIcons.DiscordArrived += () => Program.Try(() => BeginInvoke((Action)(() => { if (!IsDisposed) Invalidate(true); })));
     DiscordChat.Changed += () => { if (IsDisposed) return; monitor.DiscordOn = DiscordChat.Running; monitor.DiscordUnread = DiscordChat.Unread; monitor.Invalidate(); };
-    monitor.SettingsHover += name => { if (name != null) Sfx.Hover(); };
+    monitor.SettingsHover += name => { if (name != null && name.IndexOf('\n') < 0) Sfx.Hover(); };
     grid.ControlAdded += (o, e) => { var tile = e.Control; tile.MouseEnter += delegate { Sfx.Hover(); }; };
     monitor.CpuTempClicked += () => { status.Text = "Starting the CPU temperature helper\u2026"; StartHelperNow(); };
     // Streamer mode: notice games started outside Netbeast too, and show Just Chatting while nothing is running
@@ -1105,6 +1105,7 @@ class MainForm : Form {
         Library.LoadArt(g);
         if (g.Cover != null || g.Logo != null) { var game = g; ui.Post(delegate { grid.Repaint(game); RepaintRecent(game); }, null); }
       }
+      MemoryUse.Tidy(); if (!sampleMode) MemoryUse.Start();
     });
   }
 

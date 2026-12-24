@@ -237,6 +237,8 @@ class SpotifyView : Panel {
         }
         view.CoreWebView2.Settings.AreDevToolsEnabled = false;
         view.CoreWebView2.Settings.IsZoomControlEnabled = false;
+        MemoryUse.PageOpened("Spotify player", view.CoreWebView2.BrowserProcessId);
+        host.VisibleChanged += delegate { LessWhenHidden(); }; LessWhenHidden();
         FitZoom();
         // links in the player (an artist, "Open in Spotify") open in the browser instead of inside Netbeast
         view.CoreWebView2.NewWindowRequested += (o, e) => { e.Handled = true; OpenOutside(e.Uri); };
@@ -281,6 +283,8 @@ class SpotifyView : Panel {
     for (Control c = this; c != null; c = c.Parent) if (!c.Visible) return false;
     return Width > 10 && Height > 10;
   }
+  // out of sight (Netbeast is minimized or in the tray): music carries on, with less memory
+  void LessWhenHidden() { Program.Try(() => { if (!host.IsDisposed && view.CoreWebView2 != null) view.CoreWebView2.MemoryUsageTargetLevel = host.Visible ? CoreWebView2MemoryUsageTargetLevel.Normal : CoreWebView2MemoryUsageTargetLevel.Low; }); }
   void Follow() {
     if (host.IsDisposed) return;
     if (!Showing()) { if (host.Visible) host.Hide(); return; }
