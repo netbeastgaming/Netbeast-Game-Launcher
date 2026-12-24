@@ -1672,9 +1672,10 @@ class GameGrid : FlowLayoutPanel {
     ControlAdded += (o, e) => { var t = e.Control as GameTile; if (t != null && t.Row) t.Width = RowWidth; };
     snowTimer = new System.Windows.Forms.Timer { Interval = 40 };     // snow behind the covers during the December holidays
     snowTimer.Tick += delegate {
-      bool falling = Showing() && SnowOn();                            // rests while nobody can see it (tray, minimized, in a game) and outside the holidays
-      int want = falling ? 40 : 500; if (snowTimer.Interval != want) snowTimer.Interval = want;
-      if (falling) { Step(); Invalidate(); }
+      bool falling = Showing() && SnowOn();                            // rests while nobody can see it (tray, minimized, a game over it) and outside the holidays
+      bool gaming = PlayTracker.Current != null;                       // on another screen while a game runs: as fast, but drawn less often, to leave the PC to the game
+      int want = !falling ? 500 : gaming ? 100 : 40; if (snowTimer.Interval != want) snowTimer.Interval = want;
+      if (falling) { Step(gaming ? 2.5f : 1); Invalidate(); }
     };
     snowTimer.Start();
     Disposed += delegate { snowTimer.Dispose(); };
@@ -1685,7 +1686,13 @@ class GameGrid : FlowLayoutPanel {
   bool Showing() {
     if (Covered) return false;
     var f = Visible ? FindForm() : null;
-    return f != null && f.Visible && f.WindowState != FormWindowState.Minimized && PlayTracker.Current == null;
+    return f != null && f.Visible && f.WindowState != FormWindowState.Minimized && (PlayTracker.Current == null || !GameOver(f));
+  }
+  // the game fills the screen Netbeast is on (looked at once a second)
+  bool gameOver; int gameOverAt = Environment.TickCount - 2000;
+  bool GameOver(Form f) {
+    if (Environment.TickCount - gameOverAt > 1000) { gameOverAt = Environment.TickCount; gameOver = LaunchNotice.Hidden(f); }
+    return gameOver;
   }
   struct Flake { public float X, Y, R, Speed, Drift, Phase; }
   Flake[] flakes;
@@ -1701,13 +1708,13 @@ class GameGrid : FlowLayoutPanel {
       R = 1.5f + (float)snowRnd.NextDouble() * 2.6f, Speed = 1.6f + (float)snowRnd.NextDouble() * 3.0f,
       Drift = ((float)snowRnd.NextDouble() - 0.5f) * 0.6f, Phase = (float)snowRnd.NextDouble() * 6.28f };
   }
-  void Step() {
+  void Step(float by) {
     if (ClientSize.Width < 60 || ClientSize.Height < 60) return;   // wait until the grid is laid out, so flakes spread across the real width
     if (flakes == null) { flakes = new Flake[320]; for (int i = 0; i < flakes.Length; i++) flakes[i] = NewFlake(true); }
     int ht = ClientSize.Height;
     for (int i = 0; i < flakes.Length; i++) {
-      flakes[i].Y += flakes[i].Speed; flakes[i].Phase += 0.05f;
-      flakes[i].X += flakes[i].Drift + (float)Math.Sin(flakes[i].Phase) * 0.4f;
+      flakes[i].Y += flakes[i].Speed * by; flakes[i].Phase += 0.05f * by;
+      flakes[i].X += (flakes[i].Drift + (float)Math.Sin(flakes[i].Phase) * 0.4f) * by;
       if (flakes[i].Y > ht + 6) flakes[i] = NewFlake(false);
     }
   }

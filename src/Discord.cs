@@ -12,6 +12,10 @@ static class Discord {
   static NamedPipeClientStream pipe;
   static Thread reader;
   static readonly object gate = new object();
+  // Everything said to the Discord app is said in the background (looking for it takes a second when it isn't running), and only the
+  // newest counts: a game that has closed by the time Discord answers isn't shown any more
+  static int turn;
+  static void Do(Action say) { int mine = Interlocked.Increment(ref turn); ThreadPool.QueueUserWorkItem(delegate { Program.Try(() => { lock (gate) if (mine == Thread.VolatileRead(ref turn)) say(); }); }); }
 
   static string AppId { get { return !string.IsNullOrEmpty(Settings.DiscordAppId) ? Settings.DiscordAppId.Trim() : BuiltInKeys.DiscordAppId; } }
   static bool Ready { get { return !Program.Linux && Settings.DiscordRpc && !string.IsNullOrEmpty(AppId); } }
@@ -19,14 +23,12 @@ static class Discord {
   // Call when a game starts: set the presence to "Playing <game>".
   public static void Playing(Game g) {
     if (!Ready || g == null) return;
-    Program.Try(() => {
-      lock (gate) {
+    long start = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
+    Do(() => {
         if (!EnsureConnected()) return;
-        long start = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
         // keep the activity minimal: details + state + elapsed time. (No assets block: a large_text without a large_image makes Discord drop the whole activity.)
         string activity = "{\"details\":" + J("Playing " + Clip(g.Name, 110)) + ",\"state\":\"via Netbeast\",\"timestamps\":{\"start\":" + start + "}}";
         Frame(1, "{\"cmd\":\"SET_ACTIVITY\",\"args\":{\"pid\":" + Process.GetCurrentProcess().Id + ",\"activity\":" + activity + "},\"nonce\":\"" + Guid.NewGuid() + "\"}");
-      }
     });
   }
 
@@ -49,11 +51,9 @@ static class Discord {
   // Call when the game ends (or on exit): remove the presence.
   public static void Clear() {
     if (Program.Linux) return;
-    Program.Try(() => {
-      lock (gate) {
+    Do(() => {
         if (pipe == null || !pipe.IsConnected) return;
         Frame(1, "{\"cmd\":\"SET_ACTIVITY\",\"args\":{\"pid\":" + Process.GetCurrentProcess().Id + ",\"activity\":null},\"nonce\":\"" + Guid.NewGuid() + "\"}");
-      }
     });
   }
 
@@ -61,15 +61,16 @@ static class Discord {
     if (pipe != null && pipe.IsConnected) return true;
     Disconnect();
     for (int i = 0; i < 10; i++) {
+      NamedPipeClientStream p = null;
       try {
-        var p = new NamedPipeClientStream(".", "discord-ipc-" + i, PipeDirection.InOut, PipeOptions.Asynchronous);
-        p.Connect(400);
+        p = new NamedPipeClientStream(".", "discord-ipc-" + i, PipeDirection.InOut, PipeOptions.Asynchronous);
+        p.Connect(100);
         pipe = p;
         Frame(0, "{\"v\":1,\"client_id\":\"" + AppId + "\"}");   // handshake
         StartReader();
         Thread.Sleep(120);   // let Discord process the handshake (READY) before the first SET_ACTIVITY, or it can be dropped
         return true;
-      } catch { try { } catch { } }
+      } catch { pipe = null; if (p != null) Program.Try(p.Dispose); }
     }
     pipe = null; return false;
   }

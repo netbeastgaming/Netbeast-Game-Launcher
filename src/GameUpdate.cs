@@ -129,13 +129,16 @@ class LaunchNotice : Form {
     if (!w.Busy && SomethingFullScreen()) return;                 // most likely the game itself
     current = new LaunchNotice(launch, w, owner); current.Show();
   }
-  static bool SomethingFullScreen() {
+  // Is another program (a game, most likely) filling the screen this window is on?
+  public static bool Hidden(Form f) { return SomethingFullScreen(f); }
+  static bool SomethingFullScreen(Form on = null) {
     if (Program.Linux) return false;
     try {
       var h = GetForegroundWindow(); int pid; RECT r; GetWindowThreadProcessId(h, out pid);
       if (h == IntPtr.Zero || pid == Process.GetCurrentProcess().Id || !GetWindowRect(h, out r)) return false;
       using (var p = Process.GetProcessById(pid)) if (p.ProcessName.Equals("explorer", StringComparison.OrdinalIgnoreCase)) return false;      // the desktop
-      var s = Screen.FromHandle(h).Bounds; return r.L <= s.Left && r.T <= s.Top && r.R >= s.Right && r.B >= s.Bottom;
+      var screen = Screen.FromHandle(h); if (on != null && Screen.FromControl(on).DeviceName != screen.DeviceName) return false;
+      var s = screen.Bounds; return r.L <= s.Left && r.T <= s.Top && r.R >= s.Right && r.B >= s.Bottom;
     } catch { return false; }
   }
 

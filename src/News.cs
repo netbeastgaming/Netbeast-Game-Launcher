@@ -69,9 +69,10 @@ class NewsTicker : Control {
     SetStyle(ControlStyles.ResizeRedraw, true);
     tick.Tick += delegate {
       if (!Showing()) { if (tick.Interval != 500) tick.Interval = 500; return; }   // idle/minimized/in-game: wake 2x a second, not 30x
-      if (tick.Interval != 33) tick.Interval = 33;
+      bool gaming = PlayTracker.Current != null; int pace = gaming ? 66 : 33;      // a game is running on another screen: same speed, half the drawing
+      if (tick.Interval != pace) tick.Interval = pace;
       // only the moving headlines are redrawn each step; the label on the left only when its red dot blinks
-      if (hovered == null && items.Count > 0 && message == null) { offset += 2.2f; Invalidate(new Rectangle((int)BadgeWidth, 0, Width - (int)BadgeWidth, Height)); }
+      if (hovered == null && items.Count > 0 && message == null) { offset += gaming ? 4.4f : 2.2f; Invalidate(new Rectangle((int)BadgeWidth, 0, Width - (int)BadgeWidth, Height)); }
       bool blink = ((Environment.TickCount / 600) % 2) == 0;
       if (blink != blinkShown) Invalidate(new Rectangle(0, 0, (int)BadgeWidth + 1, Height));
     };
@@ -80,12 +81,15 @@ class NewsTicker : Control {
 
   public void Start() { tick.Start(); refresh.Start(); if (items.Count == 0) Load(); }
 
-  // Only move when someone can see it: not while Netbeast is minimized or in the tray, or while a game is running
+  // Only move when someone can see it: not while Netbeast is minimized or in the tray, or behind a game that fills the screen
+  bool behind; int behindAt = Environment.TickCount - 2000;
   bool Showing() {
     if (!Visible) return false;
     var f = FindForm();
     if (f == null || !f.Visible || f.WindowState == FormWindowState.Minimized) return false;
-    return PlayTracker.Current == null;
+    if (PlayTracker.Current == null) return true;
+    if (Environment.TickCount - behindAt > 1000) { behindAt = Environment.TickCount; behind = LaunchNotice.Hidden(f); }
+    return !behind;
   }
 
   // The headlines are drawn once into a strip; each step just slides that picture (redrawing all the text 60 times a second was costly)
