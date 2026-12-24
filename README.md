@@ -84,6 +84,10 @@ Netbeast does not bypass launchers or copy protection. Games that need a launche
 
 Download `Netbeast-Setup.exe` (installer) or `Netbeast.exe` (runs on its own) from [Releases](../../releases). Needs Windows 10 or 11 (.NET Framework 4.8 is built in).
 
+> **Seeing "Windows protected your PC"?** Netbeast isn't code-signed yet, so Windows doesn't recognize it. If you downloaded it from this page, click **More info**, then **Run anyway**.
+>
+> Want to check it first? All of the [source code](src) is here. Each file on the [Releases](../../releases) page also shows a SHA-256 code: run `Get-FileHash Netbeast-Setup.exe` in PowerShell and see that it matches. Only download Netbeast from this page.
+
 To build it yourself, run `build.bat`.
 
 ## Linux
