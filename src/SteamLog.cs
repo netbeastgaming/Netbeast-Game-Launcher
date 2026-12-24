@@ -26,7 +26,21 @@ static class SteamLog {
       return s;
     } catch { return null; }
   }
-  public static FileCheckState Check(string id, DateTime since) { if (Library.SteamRoot == null) return null; try { return FileCheck.Parse(id, since, Tail(Path.Combine(Library.SteamRoot, "logs", "content_log.txt"))); } catch { return null; } }
+  // What's added to one of Steam's logs from now on, whole lines only
+  internal class Follower {
+    readonly string file; long at; string rest = "";
+    public Follower(string name) : this(Library.SteamRoot ?? "", Path.Combine("logs", name)) { }
+    internal Follower(string root, string name) { file = Path.Combine(root, name); try { at = new FileInfo(file).Length; } catch { } }
+    public List<string> More() {
+      try {
+        using (var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) {
+          if (s.Length < at) { at = 0; rest = ""; }                                  // Steam began a new file
+          s.Seek(at, SeekOrigin.Begin); var b = new byte[Math.Min(s.Length - at, 16000000)]; int n = 0, r; while (n < b.Length && (r = s.Read(b, n, b.Length - n)) > 0) n += r; at += n;
+          var parts = (rest + Encoding.UTF8.GetString(b, 0, n)).Split('\n'); rest = parts[parts.Length - 1]; return parts.Take(parts.Length - 1).Select(x => x.TrimEnd('\r')).ToList();
+        }
+      } catch { return new List<string>(); }
+    }
+  }
   // Has Steam's log shown this game bringing up Ubisoft Connect?
   public static bool OpenedUbisoft(string id) {
     if (string.IsNullOrEmpty(id) || Library.SteamRoot == null) return false;
