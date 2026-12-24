@@ -12,10 +12,10 @@ using Microsoft.Win32;
 
 // What a launch is waiting for. Never changed once made, so it can be handed between threads.
 class LaunchWait {
-  public enum Kind { Updating, Queued, Done, Slow, GaveUp, Asking, Quit }
-  public Kind What; public Game Game; public int Code;      // Code: what a game that quit said, 0 when nothing
+  public enum Kind { Updating, Queued, Done, Slow, GaveUp, Asking, Quit, Checking, Checked }
+  public Kind What; public Game Game; public int Code, Damaged, Files;      // Code: what a game that quit said, 0 when nothing
   public int Percent = -1; public long Got, Total;      // Percent -1: the launcher doesn't say
-  public bool Busy { get { return What == Kind.Updating || What == Kind.Queued || What == Kind.Asking; } }
+  public bool Busy { get { return What == Kind.Updating || What == Kind.Queued || What == Kind.Asking || What == Kind.Checking; } }
 
   string Launcher { get { return GameUpdate.Launcher(Game); } }
   public bool Ubisoft { get { return (What == Kind.Slow || What == Kind.GaveUp || What == Kind.Done) && LauncherCloser.ViaUbisoft(Game); } }        // waiting for Ubisoft Connect rather than for Steam
@@ -31,6 +31,8 @@ class LaunchWait {
         case Kind.GaveUp: return "This game hasn't opened";
         case Kind.Asking: return "Steam is asking you something";
         case Kind.Quit: return "This game closed by itself";
+        case Kind.Checking: return "Checking this game's files";
+        case Kind.Checked: return Code != 0 ? "The file check didn't finish" : Damaged > 0 ? "Done: the game was repaired" : "Done: its files are fine";
         default: return "Still starting";
       }
     }
@@ -42,6 +44,8 @@ class LaunchWait {
         case Kind.Queued: return "Waiting for " + Mid + " to update it.";
         case Kind.Done: return "Waiting for the game to open.";
         case Kind.Asking: return "Answer it in Steam's window, like a license to agree to. The game opens after that.";
+        case Kind.Checking: return Damaged > 0 ? "Found " + Damaged + (Damaged == 1 ? " damaged file" : " damaged files") + ". Steam is downloading " + (Damaged == 1 ? "it" : "them") + " again." : "Steam is doing it in the background. Netbeast tells you when it's done.";
+        case Kind.Checked: return Code != 0 ? "Open Steam to see why, then try again." : Damaged > 0 ? "Steam replaced " + Damaged + (Damaged == 1 ? " damaged file" : " damaged files") + ". Try the game again." : "Steam checked " + Files + " files and found nothing wrong.";
         case Kind.Quit: return "Steam started it, but it quit " + (Code != 0 ? "with an error" : "right away") + ". Checking its files may fix it.";
         case Kind.GaveUp: return Ubisoft ? "Check Ubisoft Connect: it may need you to sign in." : Launcher != null ? "Check " + Mid + ": it may need you to click something." : "Try opening it again.";
         default: return Ubisoft ? "Ubisoft Connect has to open first. It may need you to sign in." : Launcher != null ? Launcher + " may be signing in, syncing saves or checking for updates." : "Some games take a while to open.";
@@ -162,17 +166,17 @@ class LaunchNotice : Form {
     ShowInTaskbar = false; BackColor = Theme.Panel; ForeColor = Color.White; Size = new Size(420, 158); DoubleBuffered = true;
     var area = (owner != null && !owner.IsDisposed ? Screen.FromControl(owner) : Screen.PrimaryScreen).WorkingArea;
     Location = new Point(area.Right - Width - 18, area.Bottom - Height - 18);
-    until = w.Busy ? DateTime.MaxValue : DateTime.UtcNow.AddSeconds(w.What == LaunchWait.Kind.GaveUp || w.What == LaunchWait.Kind.Quit ? 25 : 12);
+    until = w.Busy ? DateTime.MaxValue : DateTime.UtcNow.AddSeconds(w.What == LaunchWait.Kind.GaveUp || w.What == LaunchWait.Kind.Quit ? 25 : w.What == LaunchWait.Kind.Checked ? 90 : 12);
     hide = Theme.FlatButton("Hide", 90, 30); show = Theme.FlatButton("Show " + (LauncherCloser.CanShow(w.Game) ? GameUpdate.Launcher(w.Game).Replace("The ", "") : ""), 176, 30);
-    stop = Theme.FlatButton("Stop", 90, 30); bool files = w.What == LaunchWait.Kind.Quit && !string.IsNullOrEmpty(w.Game.AppId); if (files) show.Text = "Check its files"; else if (w.Ubisoft) show.Text = "Show Ubisoft Connect";
+    stop = Theme.FlatButton("Stop", 90, 30); bool files = w.What == LaunchWait.Kind.Quit && !string.IsNullOrEmpty(w.Game.AppId); if (files) show.Text = "Check its files"; else if (w.What == LaunchWait.Kind.Checked && w.Code == 0) show.Text = "Play"; else if (w.Ubisoft) show.Text = "Show Ubisoft Connect";
     foreach (var b in new[] { hide, show, stop }) { b.TextAlign = ContentAlignment.MiddleCenter; b.Padding = Padding.Empty; b.TabStop = false; b.BackColor = Theme.PanelHi; Controls.Add(b); }
     hide.Location = new Point(Width - 106, 114); show.Location = new Point(Width - 106 - 184, 114); show.Visible = LauncherCloser.CanShow(w.Game);
     stop.Location = new Point(16, 114); stop.Visible = PlayTracker.Starting(w.Game); stop.Click += delegate { var f = owner as MainForm; if (f != null) f.StopLaunch(wait.Game); };
     hide.Click += delegate { hidden = launch; Close(); };
-    show.Click += delegate { if (files) { Program.Try(() => Program.Open("steam://validate/" + wait.Game.AppId)); Close(); } else if (wait.What == LaunchWait.Kind.Asking) LauncherCloser.RaiseSteam(true); else LauncherCloser.ShowIt(wait.Game, wait.Ubisoft ? "Ubisoft" : wait.Game.Store); };
+    show.Click += delegate { var main = owner as MainForm; if (files && main != null) { Close(); main.CheckFiles(wait.Game); } else if (wait.What == LaunchWait.Kind.Checked && wait.Code == 0 && main != null) { Close(); main.PlayNow(wait.Game); } else if (wait.What == LaunchWait.Kind.Asking) LauncherCloser.RaiseSteam(true); else LauncherCloser.ShowIt(wait.Game, wait.Ubisoft ? "Ubisoft" : wait.Game.Store); };
     tick.Tick += delegate {
       if (DateTime.UtcNow > until) { Close(); return; }
-      if (wait.What == LaunchWait.Kind.Updating && wait.Percent < 0) Invalidate(new Rectangle(0, 98, Width, 10));      // the moving bar
+      if ((wait.What == LaunchWait.Kind.Updating || wait.What == LaunchWait.Kind.Checking) && wait.Percent < 0) Invalidate(new Rectangle(0, 98, Width, 10));      // the moving bar
     };
     tick.Start();
   }
@@ -192,7 +196,7 @@ class LaunchNotice : Form {
       g.DrawString(wait.Head, Theme.Font(9.5f, FontStyle.Bold), dim, new RectangleF(x, 13, Width - x - 14, 20), one);
       g.DrawString(game.Name, Theme.Font(13, FontStyle.Bold), white, new RectangleF(x - 1, 33, Width - x - 14, 26), one);
       using (var two = new StringFormat { Trimming = StringTrimming.EllipsisWord }) g.DrawString(wait.Text, Theme.Font(9), dim, new RectangleF(x, 60, Width - x - 14, 36), two);
-      if (wait.What == LaunchWait.Kind.Updating) {
+      if (wait.What == LaunchWait.Kind.Updating || wait.What == LaunchWait.Kind.Checking) {
         float w = Width - 32;
         using (var b = new SolidBrush(Theme.Line)) g.FillRectangle(b, 16, 101, w, 4);
         if (wait.Percent >= 0) g.FillRectangle(accent, 16, 101, w * wait.Percent / 100f, 4);

@@ -49,16 +49,26 @@ static class LauncherCloser {
   [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr p);
   [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr h, out int pid);
   [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
+  static List<KeyValuePair<IntPtr, string>> SteamWindows() {
+    var ids = new HashSet<int>(); var all = new List<KeyValuePair<IntPtr, string>>();
+    foreach (var n in new[] { "steam", "steamwebhelper" }) foreach (var p in Process.GetProcessesByName(n)) { ids.Add(p.Id); p.Dispose(); }
+    EnumWindows((h, x) => { int pid; GetWindowThreadProcessId(h, out pid); if (ids.Contains(pid) && IsWindowVisible(h)) { var t = new System.Text.StringBuilder(200); GetWindowText(h, t, 200); all.Add(new KeyValuePair<IntPtr, string>(h, t.ToString().Trim())); } return true; }, IntPtr.Zero);
+    return all;
+  }
+  // Steam opens its window for some requests: it goes straight down to the taskbar again, for the first seconds. "Show Steam" ends that
+  public static void KeepSteamDown() {
+    if (Program.Linux) return; leaveAlone = DateTime.MinValue;
+    new Thread(() => Program.Try(() => {
+      for (int i = 0; i < 60 && DateTime.UtcNow >= leaveAlone; i++) {
+        foreach (var w in SteamWindows()) if ((w.Value == "Steam" || w.Value.StartsWith("Validating")) && !IsIconic(w.Key)) ShowWindow(w.Key, 7);      // minimized, without taking the keyboard
+        Thread.Sleep(200);
+      }
+    })) { IsBackground = true }.Start();
+  }
   public static void RaiseSteam() { RaiseSteam(false); }
   public static void RaiseSteam(bool open) {
-    if (Program.Linux) return; leaveAlone = DateTime.UtcNow.AddMinutes(1); var ids = new HashSet<int>();
-    foreach (var n in new[] { "steam", "steamwebhelper" }) foreach (var p in Process.GetProcessesByName(n)) { ids.Add(p.Id); p.Dispose(); }
-    var found = IntPtr.Zero;
-    EnumWindows((h, x) => {
-      int pid; GetWindowThreadProcessId(h, out pid); if (!ids.Contains(pid) || !IsWindowVisible(h)) return true;
-      var t = new System.Text.StringBuilder(200); GetWindowText(h, t, 200); var s = t.ToString().Trim();
-      if (s == "" || s == "Steam" || s.StartsWith("Friends List") || s == "Special Offers") return true; found = h; return false;
-    }, IntPtr.Zero);
+    if (Program.Linux) return; leaveAlone = DateTime.UtcNow.AddMinutes(1); var found = IntPtr.Zero;
+    foreach (var w in SteamWindows()) if (w.Value != "" && w.Value != "Steam" && !w.Value.StartsWith("Friends List") && w.Value != "Special Offers") { found = w.Key; break; }
     if (found != IntPtr.Zero) { ShowWindow(found, IsIconic(found) ? 9 : 5); SetForegroundWindow(found); } else if (open) Program.Try(() => Program.Open("steam://open/main"));
   }
 
@@ -120,13 +130,20 @@ static class LauncherCloser {
   internal static bool UbisoftFile(string name) {
     var n = name.ToLowerInvariant(); return ((n.StartsWith("uplay_r") || n.StartsWith("upc_r")) && n.EndsWith(".dll")) || n == "uplayinstaller.exe" || n == "ubisoftconnectinstaller.exe" || n == "ubisoftgamelauncherinstaller.exe";
   }
-  // Opens it out of sight at the same time as Steam or Epic, so the game doesn't have to wait for it
-  public static void Helper(Game g) {
-    if (Program.Linux || (g.Store != "Steam" && g.Store != "Epic")) return;
-    ThreadPool.QueueUserWorkItem(delegate { Program.Try(() => {
-      if (!NeedsUbisoft(g) || IsOpen("Ubisoft") || !PlayTracker.On(g)) return;
-      if (OpenHidden("Ubisoft")) Watch(g, "Ubisoft");       // and closes it after the game, like Steam (when that's turned on). One you opened yourself stays open
-    }); });
+  // Opens Ubisoft Connect out of sight and waits until it's up, before its game is started: a game that starts together with it can crash.
+  // Background thread. False: you changed your mind meanwhile
+  public static bool UbisoftFirst(Game g, Func<bool> still) {
+    if (Program.Linux || !ViaUbisoft(g)) return true;
+    try {
+      if (IsOpen("Ubisoft") || !OpenHidden("Ubisoft")) return still();
+      Watch(g, "Ubisoft");                                  // closed after the game, like Steam (when that's turned on). One you opened yourself stays open
+      int seen = 0;
+      for (int i = 0; i < 50; i++) {                         // up to 25 seconds
+        Thread.Sleep(500); if (!still()) return false; if (!IsOpen("Ubisoft")) { seen = 0; continue; }
+        seen++; if (seen >= 20 || (seen >= 8 && Running("UplayWebCore"))) break;
+      }
+    } catch { }
+    return still();
   }
 
   public static void Watch(Game g) { Watch(g, g.Store); }
@@ -148,7 +165,7 @@ static class LauncherCloser {
         // then wait until it has been closed for a full minute
         for (int gone = 0; gone < 12; gone++) { Thread.Sleep(5000); if (running()) gone = -1; }
         // Steam goes on updating other games after you stop playing: it's closed when that's done, not halfway
-        if (store == "Steam" && Settings.AutoClose) for (int quiet = 0, i = 0; quiet < 3 && i < 720; i++) { Thread.Sleep(20000 / (quiet > 0 ? 2 : 1)); if (running() || GameUpdate.SteamWorking()) quiet = 0; else quiet++; }
+        if (store == "Steam" && Settings.AutoClose) for (int i = 0; i < 1080 && (running() || GameUpdate.SteamWorking()); i++) Thread.Sleep(10000);
         bool others;
         lock (watching) others = watching.Count(x => x == store) > 1;
         if (Settings.AutoClose && !others) Close(store);

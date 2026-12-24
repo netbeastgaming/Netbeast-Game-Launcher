@@ -26,6 +26,7 @@ static class SteamLog {
       return s;
     } catch { return null; }
   }
+  public static FileCheckState Check(string id, DateTime since) { if (Library.SteamRoot == null) return null; try { return FileCheck.Parse(id, since, Tail(Path.Combine(Library.SteamRoot, "logs", "content_log.txt"))); } catch { return null; } }
   // Has Steam's log shown this game bringing up Ubisoft Connect?
   public static bool OpenedUbisoft(string id) {
     if (string.IsNullOrEmpty(id) || Library.SteamRoot == null) return false;
@@ -39,7 +40,7 @@ static class SteamLog {
       using (var r = new StreamReader(s, Encoding.UTF8)) return r.ReadToEnd().Split('\n').Select(x => x.TrimEnd('\r')).ToList();
     }
   }
-  static bool Time(string line, out DateTime t) {
+  internal static bool Time(string line, out DateTime t) {
     t = DateTime.MinValue; return line.Length > 22 && line[0] == '[' && line[20] == ']' && DateTime.TryParseExact(line.Substring(1, 19), "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out t);
   }
   internal static SteamLaunch Parse(string id, DateTime since, IEnumerable<string> console, IEnumerable<string> web, IEnumerable<string> processes) {
