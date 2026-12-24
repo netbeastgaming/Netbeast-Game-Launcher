@@ -123,7 +123,7 @@ Netbeast doesn't include emulators, BIOS files or games. Use ROMs of games you o
 | Y | Search |
 | B | Back (clear search or filter, close windows) |
 | Start | Settings |
-| View / Back | Drives & duplicates |
+| View / Back | Couch mode |
 
 ## Community
 

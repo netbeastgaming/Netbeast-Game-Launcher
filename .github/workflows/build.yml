@@ -1,0 +1,32 @@
+# Builds Netbeast from this repository on GitHub's own machines, after every change and on request.
+# The finished files are kept with each run (Actions tab). It never publishes a release.
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the C# compiler (Mono)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq mono-complete
+      - name: Build Netbeast.exe and Netbeast-Setup.exe
+        run: bash build-installer.sh
+      - name: Checksums
+        run: cd bin && sha256sum Netbeast.exe Netbeast-Setup.exe | tee SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Netbeast-unsigned
+          path: |
+            bin/Netbeast.exe
+            bin/Netbeast-Setup.exe
+            bin/SHA256SUMS.txt
+          if-no-files-found: error
