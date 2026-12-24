@@ -1673,9 +1673,10 @@ class GameGrid : FlowLayoutPanel {
     snowTimer = new System.Windows.Forms.Timer { Interval = 40 };     // snow behind the covers during the December holidays
     snowTimer.Tick += delegate {
       bool falling = Showing() && SnowOn();                            // rests while nobody can see it (tray, minimized, a game over it) and outside the holidays
-      bool gaming = PlayTracker.Current != null;                       // on another screen while a game runs: as fast, but drawn less often, to leave the PC to the game
-      int want = !falling ? 500 : gaming ? 100 : 40; if (snowTimer.Interval != want) snowTimer.Interval = want;
-      if (falling) { Step(gaming ? 2.5f : 1); Invalidate(); }
+      // moved by the clock, so it falls evenly however busy the PC is; drawn a little less often beside a running game
+      int want = !falling ? 500 : PlayTracker.Current != null ? 46 : 31; if (snowTimer.Interval != want) snowTimer.Interval = want;
+      double now = snowClock.Elapsed.TotalSeconds, gone = snowAt > 0 ? Math.Min(0.15, now - snowAt) : 0.04; snowAt = falling ? now : 0;
+      if (falling) { Step((float)(gone / 0.04 * SnowSpeed)); Invalidate(); }
     };
     snowTimer.Start();
     Disposed += delegate { snowTimer.Dispose(); };
@@ -1694,6 +1695,7 @@ class GameGrid : FlowLayoutPanel {
     if (Environment.TickCount - gameOverAt > 1000) { gameOverAt = Environment.TickCount; gameOver = LaunchNotice.Hidden(f); }
     return gameOver;
   }
+  const double SnowSpeed = 1.8; readonly Stopwatch snowClock = Stopwatch.StartNew(); double snowAt;
   struct Flake { public float X, Y, R, Speed, Drift, Phase; }
   Flake[] flakes;
   readonly System.Windows.Forms.Timer snowTimer;

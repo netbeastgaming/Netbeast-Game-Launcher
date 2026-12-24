@@ -61,6 +61,8 @@ class NewsTicker : Control {
   string message = "Loading game news...";
   NewsItem hovered;
   float offset;
+  const float Speed = 64;                     // pixels a second: one pixel each time the screen timer comes round
+  readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew(); double moved;
   int loading;
   const float BadgeWidth = 136, Gap = 46;
 
@@ -68,11 +70,12 @@ class NewsTicker : Control {
     Dock = DockStyle.Bottom; Height = 36; DoubleBuffered = true;
     SetStyle(ControlStyles.ResizeRedraw, true);
     tick.Tick += delegate {
-      if (!Showing()) { if (tick.Interval != 500) tick.Interval = 500; return; }   // idle/minimized/in-game: wake 2x a second, not 30x
-      bool gaming = PlayTracker.Current != null; int pace = gaming ? 66 : 33;      // a game is running on another screen: same speed, half the drawing
-      if (tick.Interval != pace) tick.Interval = pace;
+      if (!Showing()) { moved = 0; if (tick.Interval != 500) tick.Interval = 500; return; }   // idle/minimized/in-game: wake 2x a second, not 60x
+      if (tick.Interval != 15) tick.Interval = 15;
       // only the moving headlines are redrawn each step; the label on the left only when its red dot blinks
-      if (hovered == null && items.Count > 0 && message == null) { offset += gaming ? 4.4f : 2.2f; Invalidate(new Rectangle((int)BadgeWidth, 0, Width - (int)BadgeWidth, Height)); }
+      // moved by the clock, not by a fixed step: Windows' timers come early and late, and a fixed step makes that show as stutter
+      double now = clock.Elapsed.TotalSeconds, gone = moved > 0 ? Math.Min(0.1, now - moved) : 0; moved = now;
+      if (hovered == null && items.Count > 0 && message == null) { int was = (int)offset; offset += (float)(gone * Speed); if ((int)offset != was) Invalidate(new Rectangle((int)BadgeWidth, 0, Width - (int)BadgeWidth, Height)); }
       bool blink = ((Environment.TickCount / 600) % 2) == 0;
       if (blink != blinkShown) Invalidate(new Rectangle(0, 0, (int)BadgeWidth + 1, Height));
     };
@@ -102,7 +105,7 @@ class NewsTicker : Control {
     foreach (var n in items)
       if (n.Width == 0) n.Width = like.MeasureString(n.Source, sourceFont).Width + 8 + like.MeasureString(n.Title, titleFont).Width + Gap;
     int w = Math.Max(1, (int)Math.Ceiling(items.Sum(n => n.Width)));
-    var b = new Bitmap(w, Math.Max(1, Height));
+    var b = new Bitmap(w, Math.Max(1, Height), System.Drawing.Imaging.PixelFormat.Format32bppPArgb);      // (the format Windows draws fastest)
     using (var g = Graphics.FromImage(b)) {
       g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
       g.Clear(Color.FromArgb(17, 18, 26));
@@ -176,7 +179,7 @@ class NewsTicker : Control {
       float total = items.Sum(n => n.Width);
       if (total > 0) offset %= total;
       g.SetClip(new RectangleF(BadgeWidth, 0, Width - BadgeWidth, Height));
-      float start = BadgeWidth + 14 - offset;
+      float start = BadgeWidth + 14 - (int)offset;
       for (float x0 = start; x0 < Width; x0 += total) { g.DrawImageUnscaled(picture, (int)Math.Round(x0), 0); if (total <= 0) break; }
       // where each headline is now, for hovering and clicking
       float x = start; int i = 0;
