@@ -7,7 +7,6 @@ using System.Threading;
 using System.Windows.Forms;
 
 class WeatherCard : Control {
-  public const string DefaultCity = "Austin, TX|30.2672|-97.7431";
   readonly SynchronizationContext ui = Program.Ui ?? new WindowsFormsSynchronizationContext();
   readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 10 * 60 * 1000 };
   Bitmap picture;
@@ -39,7 +38,8 @@ class WeatherCard : Control {
 
   public void RefreshWeather() {
     if (Interlocked.Exchange(ref busy, 1) == 1) return;
-    var city = string.IsNullOrEmpty(Settings.City) ? DefaultCity : Settings.City;
+    var city = Settings.City;
+    if (string.IsNullOrEmpty(city)) { busy = 0; temp = "--"; sky = "Pick your city"; wind = ""; highLow = "Click to open settings"; place = ""; code = 3; day = true; Render(); return; }      // nothing is asked for until a city is chosen
     ThreadPool.QueueUserWorkItem(delegate {
       string t = "--", s = "", w = "", hl = "", name = "";
       int c = 3; bool d = true; string error = null;
@@ -179,8 +179,6 @@ class Place {
 
 class CityPicker : Form {
   static readonly string[] presets = {
-    "Austin, TX|30.2672|-97.7431", 
-    
     "New York, NY|40.7128|-74.0060", "Boston, MA|42.3601|-71.0589", "Philadelphia, PA|39.9526|-75.1652",
     "Atlanta, GA|33.7490|-84.3880", "Miami, FL|25.7617|-80.1918", "Chicago, IL|41.8781|-87.6298",
     "Houston, TX|29.7604|-95.3698", "Dallas, TX|32.7767|-96.7970", "Austin, TX|30.2672|-97.7431",

@@ -1102,7 +1102,8 @@ class SettingsWindow : Form {
   }
 
   void ShowCity() {
-    var c = string.IsNullOrEmpty(Settings.City) ? WeatherCard.DefaultCity : Settings.City;
+    if (string.IsNullOrEmpty(Settings.City)) { city.Text = "No city chosen yet"; return; }
+    var c = Settings.City;
     int bar = c.IndexOf('|');
     city.Text = bar > 0 ? c.Substring(0, bar) : c;
   }
