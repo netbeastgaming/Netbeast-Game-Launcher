@@ -75,11 +75,11 @@ Spread(tiny, b);
         var when = Game.LastPlayed.HasValue ? PlayHistory.Relative(Game.LastPlayed.Value) : ""; if (Game.MinutesPlayed >= 1) when += (when != "" ? "   \u00B7   " : "") + PlayHistory.Duration(Game.MinutesPlayed) + " in all";
         using (var b = new SolidBrush(Color.FromArgb(215, 222, 235))) g.DrawString(when, Theme.Font(9.5f), b, new RectangleF(x, 68, w, 20), line);
       }
-      bool on = PlayTracker.Current == Game || PlayTracker.Pending == Game; var text = on ? (PlayTracker.Detected && PlayTracker.Pending != Game ? "Playing" : "Starting\u2026") : "Play";
+      bool on = PlayTracker.Current == Game || PlayTracker.Pending == Game; var text = on ? (PlayTracker.Detected && PlayTracker.Pending != Game ? "Close" : "Stop") : "Play";
       var btn = new RectangleF(x, Height - 56, 116, 38);
-      using (var p = Theme.Round(btn, 9)) using (var b = new SolidBrush(on ? Color.FromArgb(40, 170, 100) : hover ? Theme.Hover(Theme.Accent) : Theme.Accent)) g.FillPath(b, p);
+      using (var p = Theme.Round(btn, 9)) using (var b = new SolidBrush(on ? Color.FromArgb(215, 50, 62) : hover ? Theme.Hover(Theme.Accent) : Theme.Accent)) g.FillPath(b, p);
       float tw = g.MeasureString(text, Theme.Font(11, FontStyle.Bold)).Width, bx = btn.X + (btn.Width - tw - 18) / 2;
-      if (on) g.FillEllipse(Brushes.White, bx + 2, btn.Y + 15, 8, 8); else g.FillPolygon(Brushes.White, new[] { new PointF(bx + 1, btn.Y + 12), new PointF(bx + 1, btn.Y + 26), new PointF(bx + 13, btn.Y + 19) });
+      if (on) g.FillRectangle(Brushes.White, bx + 1, btn.Y + 14, 11, 11); else g.FillPolygon(Brushes.White, new[] { new PointF(bx + 1, btn.Y + 12), new PointF(bx + 1, btn.Y + 26), new PointF(bx + 13, btn.Y + 19) });
       g.DrawString(text, Theme.Font(11, FontStyle.Bold), Brushes.White, bx + 17, btn.Y + 9);
       using (var pen = new Pen(hover ? Theme.Accent : Theme.Line, hover ? 2.5f : 1)) g.DrawPath(pen, shape);
     }

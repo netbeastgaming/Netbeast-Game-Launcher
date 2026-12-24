@@ -20,6 +20,17 @@ static class PlayTracker {
   public static volatile LaunchWait Wait;              // launched but not running yet: what it's waiting for, or null
   public static event Action WaitChanged;
   static void SetWait(LaunchWait w) { var was = Wait; if (w == null ? was == null : w.Same(was)) return; Wait = w; var c = WaitChanged; if (c != null) Program.Try(() => c()); }
+  // On its way (or, for one Netbeast can't see, taken at its word): it can be stopped without losing anything
+  public static bool Starting(Game g) { return g != null && (Pending == g || (Current == g && !Detected)); }
+  public static bool On(Game g) { return g != null && (Current == g || Pending == g); }
+  public static volatile string ClosedByYou;           // key of the game you closed from here: no "it closed by itself" for that one
+  // Never mind: not that game after all. False when it isn't being started (any more)
+  public static bool Cancel(Game g) {
+    lock (gate) {
+      if (starting == null || starting.G != g) return false;
+      Drop(null); PlayHistory.NotPlayed(g); if (open.Count == 0) Nothing(null); else { Interlocked.Increment(ref session); SetWait(null); } Raise(); return true;
+    }
+  }
   public static int Session { get { return session; } }
   static int session;
   static readonly string[] skip = { "setup", "crash", "redist", "unins", "prereq", "helper", "report", "anticheat", "launcher" };
@@ -31,7 +42,7 @@ static class PlayTracker {
   public static void Begin(Game g) {
     Play p;
     lock (gate) {
-      Interlocked.Increment(ref session); SetWait(null); PlayHistory.Started(g);
+      Interlocked.Increment(ref session); SetWait(null); LaunchStop.Forget(g); if (ClosedByYou == g.Key) ClosedByYou = null; PlayHistory.Started(g);
       var same = open.FirstOrDefault(x => x.G.Key == g.Key);
       if (same != null) {                                  // it's open already (or closed a second ago): nothing new to wait for
         same.Again = DateTime.UtcNow; Drop(null); if (open[open.Count - 1] != same) { var was = open[open.Count - 1]; open.Remove(same); open.Add(same); Leave(was); Swap(was.G, same.G); Take(same); } Raise(); return;
@@ -63,7 +74,7 @@ static class PlayTracker {
   static bool Opened(Play p) {
     lock (gate) {
       if (p.Over) return false;
-      if (starting == p) { starting = null; Pending = null; SetWait(null); } else if (starting != null) Pending = starting.G;
+      if (starting == p) { starting = null; Pending = null; SetWait(null); } else if (starting != null) Pending = starting.G; else SetWait(null);
       var was = open.LastOrDefault(); open.Add(p); if (was != null) { Leave(was); Swap(was.G, p.G); } Take(p);
       if (!p.Quiet) Discord.Announce(p.G, true);                         // post "Now playing" to a Discord channel via webhook, if enabled (works without the Discord app)
       Raise(); return true;
@@ -187,13 +198,19 @@ static class PlayTracker {
       var g = p.G; var names = p.Names = Names(g);
       lock (gate) { if (p.Over) return; if (open.Count == 0) { GameNames = names; if (names.Count == 0) Tell(g); } }      // a game Netbeast has no way of seeing: taken at its word
       // wait up to 3 minutes for the game to start (sign-ins, first-time setup), and for as long as its launcher is updating it
-      DateTime began = DateTime.UtcNow, quiet = began; DateTime? done = null; bool updated = false;
+      DateTime began = DateTime.UtcNow, quiet = began; DateTime? done = null; bool updated = false, again = false, raised = false, quit = false; int code = 0;
       while (!Running(g, names)) {
         if (p.Over) return;
         var now = DateTime.UtcNow; var w = GameUpdate.Check(g);
         if (w != null && w.What == LaunchWait.Kind.Updating) { updated = true; done = null; quiet = now; }
         else if (w != null) { if ((now - began).TotalMinutes < 20) quiet = now; }                    // waiting its turn
         else if (updated && done == null) { done = quiet = now; names = p.Names = Names(g); lock (gate) if (Current == g) GameNames = names; }      // (an update can bring new program files)
+        var steam = w == null || !w.Busy ? SteamLog.Read(g, p.Started) : null;
+        if (steam != null && steam.Ended && (DateTime.Now - steam.EndedAt).TotalSeconds > 15) { quit = true; code = steam.Code; break; }      // Steam did start it, and it's gone
+        if (steam != null && steam.Asking != null && (DateTime.Now - steam.AskingSince).TotalSeconds > 4) {
+          if (steam.Agreed) { if (!again) { again = true; quiet = now; Program.Try(() => MainForm.AskSteam(g)); } }       // you agreed, but Steam forgets to go on: ask it again, once
+          else { w = new LaunchWait { Game = g, What = LaunchWait.Kind.Asking }; if ((now - began).TotalMinutes < 20) quiet = now; if (!raised) { raised = true; Program.Try(LauncherCloser.RaiseSteam); } }
+        }
         if ((now - quiet).TotalMinutes > Patience) break;
         if (w == null && done != null) w = new LaunchWait { Game = g, What = LaunchWait.Kind.Done };
         else if (w == null && names.Count > 0 && (now - began).TotalSeconds > 25) w = new LaunchWait { Game = g, What = LaunchWait.Kind.Slow };
@@ -203,7 +220,7 @@ static class PlayTracker {
       if (!Running(g, names)) {                      // never saw it start: whatever was open before stays as it was
         lock (gate) {
           if (p.Over) return; Drop(null); if (open.Count == 0) Nothing(null); else { Interlocked.Increment(ref session); SetWait(null); } Raise();
-          if (names.Count > 0) SetWait(new LaunchWait { Game = g, What = LaunchWait.Kind.GaveUp });
+          if (names.Count > 0) SetWait(new LaunchWait { Game = g, What = quit ? LaunchWait.Kind.Quit : LaunchWait.Kind.GaveUp, Code = code });
         }
         return;
       }
@@ -220,6 +237,9 @@ static class PlayTracker {
       lock (gate) if (!p.Over && open.LastOrDefault() == p) PerfReport.End(g, seen - p.Front);
       PlayHistory.Finished(g, seen - p.Started);        // record time played, even if the banner was closed early
       bool byHand = p.Over; Closed(p);
+      if (!byHand && ClosedByYou != g.Key && (seen - p.Started).TotalSeconds < 90) Program.Try(() => {               // open for a moment and closed with an error: say so
+        var s = SteamLog.Read(g, p.Started); if (s != null && s.Ended && s.Code != 0) lock (gate) if (open.Count == 0 && starting == null) SetWait(new LaunchWait { Game = g, What = LaunchWait.Kind.Quit, Code = s.Code });
+      });
       // some games start, hand over to their launcher and start again: one that closed this soon is looked for a little longer
       if (!byHand && (seen - p.Started).TotalMinutes < 2) for (int i = 0; i < Restart; i++) {
         Thread.Sleep(2000); lock (gate) if (open.Any(x => x.G.Key == g.Key) || (starting != null && starting.G.Key == g.Key)) return;

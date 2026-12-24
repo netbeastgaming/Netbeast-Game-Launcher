@@ -113,7 +113,12 @@ class GameTile : Control {
           g.DrawString("\u2601 OWNED", Theme.Font(8, FontStyle.Bold), Brushes.White, pill, mid);
       }
 
-      if (hover || Selected) {
+      bool on = PlayTracker.On(Game), starting = on && PlayTracker.Starting(Game), lit = hover || Selected;
+      if (on && (lit || starting)) {                          // running: a stop button instead. On its way: always there, in case it was a mistake
+        using (var dim = new SolidBrush(Color.FromArgb(lit ? 90 : 60, 0, 0, 0))) g.FillRectangle(dim, ClientRectangle);
+        float cx = Width / 2f, cy = Height / 2f - (Width < 150 ? 14 : 22), r = Width < 150 ? 20 : 30; LaunchStop.Draw(g, cx, cy, r, lit);
+        using (var mid = new StringFormat { Alignment = StringAlignment.Center }) g.DrawString(starting ? "Stop" : "Close game", Theme.Font(Width < 150 ? 8.5f : 10, FontStyle.Bold), Brushes.White, new RectangleF(0, cy + r * 1.27f + 2, Width, 20), mid);
+      } else if (lit) {
         using (var dim = new SolidBrush(Color.FromArgb(70, 0, 0, 0))) g.FillRectangle(dim, ClientRectangle);
         float cx = Width / 2f, cy = Height / 2f - 22;
         using (var glow = new SolidBrush(Color.FromArgb(90, Theme.Accent))) g.FillEllipse(glow, cx - 38, cy - 38, 76, 76);
@@ -134,7 +139,7 @@ class GameTile : Control {
       string txt = det ? "PLAYING" : wait != null && wait.Busy ? wait.Word : "STARTING";
       float tw = det ? 84 : 94;
       if (!det && wait != null && wait.Busy) {              // as much of it as the cover has room for
-        foreach (var t in new[] { wait.Word, wait.Percent >= 0 ? wait.Percent + "%" : "UPDATE" }) { txt = t; tw = 28 + g.MeasureString(t, Theme.Font(8, FontStyle.Bold)).Width; if (tw <= Width - 20) break; }
+        foreach (var t in new[] { wait.Word, wait.Percent >= 0 ? wait.Percent + "%" : "UPDATE" }) { txt = wait.What == LaunchWait.Kind.Asking ? wait.Word : t; tw = 28 + g.MeasureString(t, Theme.Font(8, FontStyle.Bold)).Width; if (tw <= Width - 20) break; }
       }
       var chip = new RectangleF(10, 10, tw, 22);
       using (var p = Theme.Round(chip, 11)) using (var b = new SolidBrush(Color.FromArgb(235, 40, 170, 100))) g.FillPath(b, p);
@@ -185,7 +190,7 @@ class GameTile : Control {
     g.SmoothingMode = SmoothingMode.AntiAlias;
     g.InterpolationMode = InterpolationMode.HighQualityBicubic;
     g.Clear(Theme.Bg);
-    bool lit = hover || Selected;
+    bool lit = hover || Selected || PlayTracker.Starting(Game);
     var box = new RectangleF(1, 1, Width - 3, Height - 3);
     using (var shape = Theme.Round(box, 10)) {
       using (var back = new SolidBrush(lit ? Theme.PanelHi : Theme.Panel)) g.FillPath(back, shape);
@@ -209,8 +214,11 @@ class GameTile : Control {
     float right = Width - 14;
     if (lit) {
       float cy = Height / 2f, cx = right - 20;
-      using (var b = new SolidBrush(Theme.Accent)) g.FillEllipse(b, cx - 18, cy - 18, 36, 36);
-      g.FillPolygon(Brushes.White, new[] { new PointF(cx - 5, cy - 9), new PointF(cx - 5, cy + 9), new PointF(cx + 10, cy) });
+      if (PlayTracker.On(Game)) LaunchStop.Draw(g, cx, cy, 18, true);
+      else {
+        using (var b = new SolidBrush(Theme.Accent)) g.FillEllipse(b, cx - 18, cy - 18, 36, 36);
+        g.FillPolygon(Brushes.White, new[] { new PointF(cx - 5, cy - 9), new PointF(cx - 5, cy + 9), new PointF(cx + 10, cy) });
+      }
       right -= 50;
     }
     if (Game.NoLauncher) {

@@ -558,13 +558,17 @@ class MainForm : Form {
     });
   }
 
-  void CloseGame(Game g) {
+  void CloseGame(Game g) { CloseGame(g, true); }
+  void CloseGame(Game g, bool voice) {
+    var mic = voice ? "\uD83C\uDFA4 " : "";
     var target = g ?? PlayTracker.Current ?? FpsWatch.RunningGame();
-    if (target == null) { status.Text = "\uD83C\uDFA4 No game is running"; return; }
+    if (target == null) { status.Text = mic + "No game is running"; return; }
     var procs = FpsWatch.Processes(target, PlayTracker.Current != null && PlayTracker.Current.Name == target.Name ? PlayTracker.GameNames : null);
-    if (procs.Count == 0) { status.Text = "\uD83C\uDFA4 " + target.Name + " isn't running"; return; }
-    status.Text = "\uD83C\uDFA4 Closing " + target.Name + "\u2026";
-    if (!Visible) Program.Try(() => tray.ShowBalloonTip(2500, "Closing " + target.Name, "You asked for it by voice.", ToolTipIcon.Info));
+    foreach (var p in procs.Where(p => !PlayTracker.FromGame(p, target)).ToList()) { procs.Remove(p); p.Dispose(); }      // (only shares a name with it)
+    if (procs.Count == 0) { status.Text = mic + target.Name + " isn't running"; return; }
+    status.Text = mic + "Closing " + target.Name + "\u2026";
+    PlayTracker.ClosedByYou = target.Key;
+    if (voice && !Visible) Program.Try(() => tray.ShowBalloonTip(2500, "Closing " + target.Name, "You asked for it by voice.", ToolTipIcon.Info));
     foreach (var p in procs) { var q = p; Program.Try(() => q.CloseMainWindow()); }
     ThreadPool.QueueUserWorkItem(delegate {
       var until = DateTime.Now.AddSeconds(10);
@@ -1158,7 +1162,7 @@ class MainForm : Form {
     while (grid.Controls.Count > 0) grid.Controls[0].Dispose();
     foreach (var g in shown) {
       var tile = new GameTile(g);
-      tile.Play += Play;
+      tile.Play += PlayOrStop;
       var menu = TileMenu(g);
       tile.ContextMenuStrip = menu;
       menu.Opening += delegate { hoverWait.Stop(); HoverCard.HideNow(); };
@@ -1231,10 +1235,10 @@ class MainForm : Form {
     if (recents.Count < 2) { recentWrap.Visible = false; recentWrap.Height = 0; return; }
     // the last one played gets the wide card; the game that's running has its banner above already
     var top = recents.FirstOrDefault(g => PlayTracker.Current == null || g.Key != PlayTracker.Current.Key) ?? recents[0]; heroSkips = PlayTracker.Current;
-    var hero = new HeroCard(top); hero.Play += Play; var hm = TileMenu(top); hero.ContextMenuStrip = hm; hero.Disposed += delegate { hm.Dispose(); }; recentFlow.Controls.Add(hero);
+    var hero = new HeroCard(top); hero.Play += PlayOrStop; var hm = TileMenu(top); hero.ContextMenuStrip = hm; hero.Disposed += delegate { hm.Dispose(); }; recentFlow.Controls.Add(hero);
     foreach (var g in recents.Where(x => x != top)) {
       var t = new GameTile(g) { Size = new Size(112, 164), Margin = new Padding(6, 6, 6, 2) };
-      t.Play += Play;
+      t.Play += PlayOrStop;
       recentFlow.Controls.Add(t);
     }
     recentWrap.Height = 180; recentWrap.Visible = true;
@@ -1349,6 +1353,8 @@ int updatesCount;
   ContextMenuStrip TileMenu(Game g) {
     var m = new ContextMenuStrip { Renderer = new DarkMenu() };
     m.Items.Add(g.NotInstalled ? "\u2B07  Install" : "\u25B6  Play", null, delegate { BeginInvoke((Action)(() => Play(g))); });
+    var stopIt = new ToolStripMenuItem("\u25A0  Stop") { Visible = false }; stopIt.Click += delegate { BeginInvoke((Action)(() => { if (PlayTracker.On(g)) PlayOrStop(g, true); })); }; m.Items.Add(stopIt);
+    m.Opening += delegate { stopIt.Visible = PlayTracker.On(g); stopIt.Text = PlayTracker.Starting(g) ? "\u25A0  Stop starting it" : "\u25A0  Close game\u2026"; };
     bool fav = Settings.Favorites.Contains(g.Key);
     m.Items.Add(fav ? "\u2661  Remove from favorites" : "\u2665  Add to favorites", null, delegate {
       BeginInvoke((Action)(() => {
@@ -1460,12 +1466,32 @@ int updatesCount;
   }
 
   // the game's own arguments plus any custom extra arguments the user set (when no alternate program is configured)
-  string ArgsFor(Game g) {
+  static string ArgsFor(Game g) {
     var lo = LaunchOpts.Get(g);
     var extra = lo != null && string.IsNullOrEmpty(lo.Exe) ? (lo.Args ?? "").Trim() : "";
     var baseArgs = g.Args ?? "";
     return string.IsNullOrEmpty(extra) ? baseArgs : (baseArgs + " " + extra).Trim();
   }
+
+  // A click on a cover: plays the game, or stops it when it's on its way or open. (A double-click must not start it and stop it again.)
+  DateTime playedAt = DateTime.MinValue;
+  void PlayOrStop(Game g) { PlayOrStop(g, false); }
+  void PlayOrStop(Game g, bool sure) {
+    if (!PlayTracker.On(g)) { Play(g); playedAt = DateTime.UtcNow; return; }
+    if (!sure && (DateTime.UtcNow - playedAt).TotalMilliseconds < 1200) return;
+    hoverWait.Stop(); HoverCard.HideNow();
+    if (PlayTracker.Starting(g) && StopLaunch(g)) return;
+    if (MessageBox.Show(this, "Close " + g.Name + "?\n\nAnything you haven't saved in the game will be lost.", "Close game", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes) CloseGame(g, false);
+  }
+  // Never mind: the game that's being started. Closed again if it still shows up. False when it's already open.
+  public bool StopLaunch(Game g) {
+    if (!PlayTracker.Cancel(g)) return false;
+    Sfx.Select(); status.Text = "Stopped " + g.Name + ".";
+    LaunchStop.Watch(g, closed => { if (closed) Program.Try(() => BeginInvoke((Action)(() => { if (!PlayTracker.On(g)) status.Text = g.Name + " opened anyway, so Netbeast closed it."; }))); });
+    return true;
+  }
+  // Asks Steam to start a game (again). Any thread.
+  public static void AskSteam(Game g) { if (g.Target == null) return; if (g.Target.Contains("://")) Program.Open(g.Target); else Process.Start(new ProcessStartInfo(g.Target, ArgsFor(g)) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(g.Target) }); }
 
   void Play(Game g) {
     hoverWait.Stop(); HoverCard.HideNow();
@@ -1608,7 +1634,7 @@ int updatesCount;
       Select(i);
     }
     var tile = selected >= 0 && selected < count ? grid.Controls[selected] as GameTile : null;
-    if ((pressed & Pad.A) != 0 && tile != null) Play(tile.Game);
+    if ((pressed & Pad.A) != 0 && tile != null) PlayOrStop(tile.Game);
     if ((pressed & Pad.X) != 0 && tile != null && tile.ContextMenuStrip != null) {
       padMenu = tile.ContextMenuStrip;
       padMenu.Show(tile, new Point(tile.Width / 2, tile.Height / 2));
@@ -1657,6 +1683,7 @@ int updatesCount;
     var w = PlayTracker.Wait;
     LaunchNotice.Sync(PlayTracker.Session, w, this);
     if (w != null && w.What == LaunchWait.Kind.GaveUp) status.Text = w.Game.Name + " hasn't opened. " + w.Text;
+    if (w != null && w.What == LaunchWait.Kind.Quit) status.Text = w.Game.Name + " closed by itself. " + w.Text;
     var g = PlayTracker.Current; if (g == null) return;
     nowPlaying.Invalidate();
     var tip = Program.AppName + " \u2014 " + (w != null && w.Busy ? w.Word.ToLowerInvariant() + ": " + w.Game.Name : (PlayTracker.Detected ? "playing " : "starting ") + g.Name);

@@ -448,6 +448,14 @@ class SpotifyView : Panel {
     if (uri == null) { MessageBox.Show(owner, "That doesn't look like a Spotify link. It should start with https://open.spotify.com/track/, /playlist/ or /album/", "Spotify player"); return; }
     Settings.PlayerSpotify = uri; Settings.Save(); LoadAll();
   }
+  // Forgets Spotify's sign-in here (its cookies only). The music choice stays; Discord and Steam chat aren't touched
+  public static async void SignOut() {
+    try {
+      var v = all.FirstOrDefault(x => x.view != null && !x.view.IsDisposed && x.view.CoreWebView2 != null); if (v == null) return; var jar = v.view.CoreWebView2.CookieManager;
+      foreach (var at in new[] { "https://open.spotify.com", "https://accounts.spotify.com", "https://www.spotify.com" }) foreach (var c in await jar.GetCookiesAsync(at)) jar.DeleteCookie(c);
+      SpotifyHost.Log("signed out by you"); LoadAll(); v.CheckSignIn();
+    } catch (Exception x) { SpotifyHost.Log("signing out: " + x.GetType().Name + ": " + x.Message); }
+  }
   public static void SignIn(IWin32Window owner) { Program.Try(() => SpotifySignIn.Run(owner)); LoadAll(); }
 
   internal static LinkLabel Link(string text) {
@@ -473,8 +481,8 @@ class SpotifyPlayerPanel : Panel {
     var close = SpotifyView.Link("Hide"); var change = SpotifyView.Link("Change\u2026"); var signIn = SpotifyView.Link("Sign in");
     links.Controls.Add(close); links.Controls.Add(change); links.Controls.Add(signIn);
     var tip = new ToolTip(); Action sign = () => {        // gold while only previews play
-      if (IsDisposed) return; bool out_ = SpotifyView.SignedIn == false; signIn.LinkColor = out_ ? Theme.Gold : Theme.Cyan;
-      tip.SetToolTip(signIn, out_ ? "You're not signed in, so Spotify plays 30 seconds of each song.\nSign in with Spotify Premium for full songs." : "Sign in to Spotify again, or with another account");
+      if (IsDisposed) return; bool out_ = SpotifyView.SignedIn == false; signIn.LinkColor = out_ ? Theme.Gold : Theme.Cyan; signIn.Text = SpotifyView.SignedIn == true ? "Sign out" : "Sign in";
+      tip.SetToolTip(signIn, out_ ? "You're not signed in, so Spotify plays 30 seconds of each song.\nSign in with Spotify Premium for full songs." : SpotifyView.SignedIn == true ? "You're signed in to Spotify. Sign out of it in Netbeast" : "Sign in with Spotify Premium for full songs");
     };
     SpotifyView.SignInKnown += sign; Disposed += delegate { SpotifyView.SignInKnown -= sign; }; sign();
     head.Controls.Add(title); head.Controls.Add(links);
@@ -483,7 +491,10 @@ class SpotifyPlayerPanel : Panel {
     new ToolTip().SetToolTip(close, "Hide the player (the music keeps playing)");
     close.LinkClicked += delegate { hide(); };
     change.LinkClicked += delegate { SpotifyView.Change(FindForm()); };
-    signIn.LinkClicked += delegate { SpotifyView.SignIn(FindForm()); };
+    signIn.LinkClicked += delegate {
+      if (SpotifyView.SignedIn != true) { SpotifyView.SignIn(FindForm()); return; }
+      if (MessageBox.Show(FindForm(), "Sign out of Spotify in Netbeast?\n\nSongs play for 30 seconds until you sign in again.", "Spotify", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK) SpotifyView.SignOut();
+    };
   }
 }
 

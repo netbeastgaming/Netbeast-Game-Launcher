@@ -12,15 +12,15 @@ using Microsoft.Win32;
 
 // What a launch is waiting for. Never changed once made, so it can be handed between threads.
 class LaunchWait {
-  public enum Kind { Updating, Queued, Done, Slow, GaveUp }
-  public Kind What; public Game Game;
+  public enum Kind { Updating, Queued, Done, Slow, GaveUp, Asking, Quit }
+  public Kind What; public Game Game; public int Code;      // Code: what a game that quit said, 0 when nothing
   public int Percent = -1; public long Got, Total;      // Percent -1: the launcher doesn't say
-  public bool Busy { get { return What == Kind.Updating || What == Kind.Queued; } }
+  public bool Busy { get { return What == Kind.Updating || What == Kind.Queued || What == Kind.Asking; } }
 
   string Launcher { get { return GameUpdate.Launcher(Game); } }
   string Mid { get { return Launcher.StartsWith("The ") ? "the " + Launcher.Substring(4) : Launcher; } }      // inside a sentence
   // the word on the cover and in the banner
-  public string Word { get { return What == Kind.Updating ? "UPDATING" + (Percent >= 0 ? " " + Percent + "%" : "") : What == Kind.Queued ? "UPDATE WAITING" : "STARTING"; } }
+  public string Word { get { return What == Kind.Updating ? "UPDATING" + (Percent >= 0 ? " " + Percent + "%" : "") : What == Kind.Queued ? "UPDATE WAITING" : What == Kind.Asking ? "NEEDS YOU" : "STARTING"; } }
   public string Head {
     get {
       switch (What) {
@@ -28,6 +28,8 @@ class LaunchWait {
         case Kind.Queued: return "This game needs an update first";
         case Kind.Done: return "Update finished";
         case Kind.GaveUp: return "This game hasn't opened";
+        case Kind.Asking: return "Steam is asking you something";
+        case Kind.Quit: return "This game closed by itself";
         default: return "Still starting";
       }
     }
@@ -38,6 +40,8 @@ class LaunchWait {
         case Kind.Updating: return (Percent >= 0 ? Percent + "%" + (Total > 0 ? "  \u00B7  " + (Got > 0 ? Storage.Size(Got) : "0 MB") + " of " + Storage.Size(Total) : "") + ".  " : "") + "It should open when that's done.";
         case Kind.Queued: return "Waiting for " + Mid + " to update it.";
         case Kind.Done: return "Waiting for the game to open.";
+        case Kind.Asking: return "Answer it in Steam's window, like a license to agree to. The game opens after that.";
+        case Kind.Quit: return "Steam started it, but it quit " + (Code != 0 ? "with an error" : "right away") + ". Checking its files may fix it.";
         case Kind.GaveUp: return Launcher != null ? "Check " + Mid + ": it may need you to click something." : "Try opening it again.";
         default: return Launcher != null ? Launcher + " may be signing in, syncing saves or checking for updates." : "Some games take a while to open.";
       }
@@ -69,6 +73,16 @@ static class GameUpdate {
 
   // Steam: appmanifest_<id>.acf beside the game says what's left to do; the registry says whether Steam is doing it right now
   const int Required = 0x2, Running = 0x100, Paused = 0x200, Started = 0x400, Working = 0x10000 | 0x20000 | 0x40000 | 0x80000 | 0x100000 | 0x200000 | 0x400000;
+  // Is Steam downloading or updating any game right now? (its own record of each game says so)
+  public static bool SteamWorking() {
+    try {
+      if (Library.SteamRoot == null) return false; var libs = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase) { Library.SteamRoot };
+      var vdf = Path.Combine(Library.SteamRoot, "steamapps", "libraryfolders.vdf"); if (File.Exists(vdf)) foreach (Match m in Regex.Matches(File.ReadAllText(vdf), "\"path\"\\s+\"([^\"]+)\"")) libs.Add(m.Groups[1].Value.Replace("\\\\", "\\"));
+      foreach (var lib in libs) { var apps = Path.Combine(lib, "steamapps"); if (!Directory.Exists(apps)) continue;
+        foreach (var f in Directory.GetFiles(apps, "appmanifest_*.acf")) { string text = ""; Program.Try(() => { using (var s = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) using (var r = new StreamReader(s)) text = r.ReadToEnd(); }); if (((int)Number(text, "StateFlags") & (Running | Working)) != 0) return true; } }
+    } catch { }
+    return false;
+  }
   static LaunchWait Steam(Game g) {
     if (string.IsNullOrEmpty(g.AppId) || string.IsNullOrEmpty(g.Folder)) return null;
     var apps = Path.GetDirectoryName(Path.GetDirectoryName(g.Folder.TrimEnd('\\', '/')));          // steamapps\common\<game>
@@ -111,7 +125,7 @@ static class GameUpdate {
 // The notice itself: small, on top, and never takes the keyboard
 class LaunchNotice : Form {
   static LaunchNotice current; static object hidden;             // hidden: the launch whose notice was closed by hand
-  LaunchWait wait; readonly Button show; readonly Button hide; readonly DateTime until;
+  LaunchWait wait; readonly Button show; readonly Button hide; readonly Button stop; readonly DateTime until;
   readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer { Interval = 60 };
 
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
@@ -147,12 +161,14 @@ class LaunchNotice : Form {
     ShowInTaskbar = false; BackColor = Theme.Panel; ForeColor = Color.White; Size = new Size(420, 158); DoubleBuffered = true;
     var area = (owner != null && !owner.IsDisposed ? Screen.FromControl(owner) : Screen.PrimaryScreen).WorkingArea;
     Location = new Point(area.Right - Width - 18, area.Bottom - Height - 18);
-    until = w.Busy ? DateTime.MaxValue : DateTime.UtcNow.AddSeconds(w.What == LaunchWait.Kind.GaveUp ? 20 : 12);
+    until = w.Busy ? DateTime.MaxValue : DateTime.UtcNow.AddSeconds(w.What == LaunchWait.Kind.GaveUp || w.What == LaunchWait.Kind.Quit ? 25 : 12);
     hide = Theme.FlatButton("Hide", 90, 30); show = Theme.FlatButton("Show " + (LauncherCloser.CanShow(w.Game) ? GameUpdate.Launcher(w.Game).Replace("The ", "") : ""), 176, 30);
-    foreach (var b in new[] { hide, show }) { b.TextAlign = ContentAlignment.MiddleCenter; b.Padding = Padding.Empty; b.TabStop = false; b.BackColor = Theme.PanelHi; Controls.Add(b); }
+    stop = Theme.FlatButton("Stop", 90, 30); bool files = w.What == LaunchWait.Kind.Quit && !string.IsNullOrEmpty(w.Game.AppId); if (files) show.Text = "Check its files";
+    foreach (var b in new[] { hide, show, stop }) { b.TextAlign = ContentAlignment.MiddleCenter; b.Padding = Padding.Empty; b.TabStop = false; b.BackColor = Theme.PanelHi; Controls.Add(b); }
     hide.Location = new Point(Width - 106, 114); show.Location = new Point(Width - 106 - 184, 114); show.Visible = LauncherCloser.CanShow(w.Game);
+    stop.Location = new Point(16, 114); stop.Visible = PlayTracker.Starting(w.Game); stop.Click += delegate { var f = owner as MainForm; if (f != null) f.StopLaunch(wait.Game); };
     hide.Click += delegate { hidden = launch; Close(); };
-    show.Click += delegate { LauncherCloser.ShowIt(wait.Game); };
+    show.Click += delegate { if (files) { Program.Try(() => Program.Open("steam://validate/" + wait.Game.AppId)); Close(); } else if (wait.What == LaunchWait.Kind.Asking) LauncherCloser.RaiseSteam(true); else LauncherCloser.ShowIt(wait.Game); };
     tick.Tick += delegate {
       if (DateTime.UtcNow > until) { Close(); return; }
       if (wait.What == LaunchWait.Kind.Updating && wait.Percent < 0) Invalidate(new Rectangle(0, 98, Width, 10));      // the moving bar
@@ -171,7 +187,7 @@ class LaunchNotice : Form {
     var game = wait.Game; int x = 16;
     if (game.Cover != null) Program.Try(() => { g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic; g.DrawImage(game.Cover, new Rectangle(16, 14, 50, 73)); x = 80; });
     using (var one = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
-    using (var white = new SolidBrush(Color.White)) using (var dim = new SolidBrush(Color.Gainsboro)) using (var accent = new SolidBrush(wait.What == LaunchWait.Kind.GaveUp ? Color.FromArgb(255, 190, 70) : Theme.Accent)) {
+    using (var white = new SolidBrush(Color.White)) using (var dim = new SolidBrush(Color.Gainsboro)) using (var accent = new SolidBrush(wait.What == LaunchWait.Kind.GaveUp || wait.What == LaunchWait.Kind.Asking || wait.What == LaunchWait.Kind.Quit ? Color.FromArgb(255, 190, 70) : Theme.Accent)) {
       g.DrawString(wait.Head, Theme.Font(9.5f, FontStyle.Bold), dim, new RectangleF(x, 13, Width - x - 14, 20), one);
       g.DrawString(game.Name, Theme.Font(13, FontStyle.Bold), white, new RectangleF(x - 1, 33, Width - x - 14, 26), one);
       using (var two = new StringFormat { Trimming = StringTrimming.EllipsisWord }) g.DrawString(wait.Text, Theme.Font(9), dim, new RectangleF(x, 60, Width - x - 14, 36), two);

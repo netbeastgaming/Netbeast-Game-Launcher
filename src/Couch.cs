@@ -95,6 +95,7 @@ class CouchWindow : Form {
   }
   void Go() {
     var g = Current; if (g == null) return;
+    var f = Owner as MainForm; if (f != null && PlayTracker.Starting(g)) { if (f.StopLaunch(g)) Say(g.Name + " was stopped"); return; }
     if (PlayTracker.Current == g && PlayTracker.Detected) { Say(g.Name + " is already running"); return; }
     Say(g.NotInstalled ? "Opening the install window for " + g.Name + "\u2026" : "Starting " + g.Name + "\u2026"); Update(); BeginInvoke((Action)(() => play(g)));
   }
@@ -162,7 +163,7 @@ class CouchWindow : Form {
     leaveBox = new RectangleF(Width - Side - 250 * u, 26 * u, 250 * u, 46 * u); using (var p = Theme.Round(leaveBox, 12 * u)) using (var b = new SolidBrush(Theme.Panel)) g.FillPath(b, p); g.DrawString("Leave couch mode", F(23), Brushes.White, leaveBox, mid);
     // what the buttons do
     float hx = Side, hy = Height - 52 * u; bool pad = Gamepad.Connected;
-    foreach (var h in new[] { new[] { pad ? "A" : "Enter", cur != null && cur.NotInstalled ? "Install" : "Play" }, new[] { pad ? "X" : "F", "Favorite" }, new[] { pad ? "LB RB" : "PgUp PgDn", "Jump" }, new[] { pad ? "B" : "Esc", "Menu" } }) {
+    foreach (var h in new[] { new[] { pad ? "A" : "Enter", cur != null && cur.NotInstalled ? "Install" : PlayTracker.Starting(cur) ? "Stop" : "Play" }, new[] { pad ? "X" : "F", "Favorite" }, new[] { pad ? "LB RB" : "PgUp PgDn", "Jump" }, new[] { pad ? "B" : "Esc", "Menu" } }) {
       float w = g.MeasureString(h[0], F(20, FontStyle.Bold)).Width + 20 * u; var box = new RectangleF(hx, hy, w, 32 * u); using (var p = Theme.Round(box, 9 * u)) using (var b = new SolidBrush(Theme.Accent)) g.FillPath(b, p);
       g.DrawString(h[0], F(20, FontStyle.Bold), Brushes.White, box, mid); hx += w + 8 * u; using (var b = new SolidBrush(Theme.Dim)) g.DrawString(h[1], F(22), b, hx, hy + 1 * u); hx += g.MeasureString(h[1], F(22)).Width + 30 * u;
     }
