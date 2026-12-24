@@ -242,7 +242,8 @@ class MainForm : Form {
     flow.Controls.Add(storeGrid);
     var add = Theme.MenuButton("+  Add a game", 186, 30); add.Margin = new Padding(0, 6, 0, 2); add.Click += delegate { AddGame(); };
     var rescan = Theme.MenuButton("\u21BB  Rescan library", 186, 30); rescan.Margin = new Padding(0, 0, 0, 2); rescan.Click += delegate { Rescan(false, true); };
-    updatesMenu = Theme.MenuButton("\u2B07  Downloads", 186, 30); updatesMenu.Margin = new Padding(0, 0, 0, 2); updatesMenu.Click += delegate { UpdatesWindow.Open(this, games); };
+    updatesMenu = Theme.MenuButton("\u2B07  Updates & Downloads", 186, 30); updatesMenu.Margin = new Padding(0, 0, 0, 2); updatesMenu.Click += delegate { UpdatesWindow.Open(this, games); };
+    Action room = () => { float want = updatesMenu.Width < 215 ? 8.5f : 10; if (updatesMenu.Font.Size != want) updatesMenu.Font = Theme.Font(want); }; updatesMenu.SizeChanged += delegate { room(); }; room();      // room for the number beside it
     ownedMenu = Theme.MenuButton("\u2601  Not installed", 186, 30); ownedMenu.Margin = new Padding(0, 0, 0, 2); ownedMenu.Click += delegate { Docking.Hide(); filter = filter == "owned" ? "All" : "owned"; ShowGames(); };
     updatesMenu.Paint += (o, e) => {                        // how many are waiting, in a small gold pill
       if (updatesCount == 0) return;

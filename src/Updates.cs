@@ -71,9 +71,9 @@ class UpdatesWindow : Form {
 
   UpdatesWindow(List<Game> list) {
     games = list.Where(g => !Settings.Hidden.Contains(g.Store) && !g.NotInstalled).ToList();
-    Text = "Downloads"; ClientSize = new Size(640, 700); FormBorderStyle = FormBorderStyle.FixedDialog; StartPosition = FormStartPosition.CenterParent; MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false;
+    Text = "Updates & Downloads"; ClientSize = new Size(640, 700); FormBorderStyle = FormBorderStyle.FixedDialog; StartPosition = FormStartPosition.CenterParent; MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false;
     BackColor = Theme.Bg; ForeColor = Color.White; Font = Theme.Font(10); Program.Try(() => Icon = Icon.ExtractAssociatedIcon(Updater.ExePath)); Native.BlackTitleBar(this);
-    Controls.Add(new Label { Text = "\u2B07  Downloads", AutoSize = true, Location = new Point(20, 14), Font = Theme.Font(17, FontStyle.Bold), UseMnemonic = false });
+    Controls.Add(new Label { Text = "\u2B07  Updates & Downloads", AutoSize = true, Location = new Point(20, 14), Font = Theme.Font(17, FontStyle.Bold), UseMnemonic = false });
     sub.Location = new Point(22, 50); sub.Size = new Size(596, 20); sub.ForeColor = Theme.Dim; sub.Font = Theme.Font(9); sub.UseMnemonic = false; sub.Text = "Looking\u2026"; Controls.Add(sub);
     var host = new Panel { Location = new Point(20, 82), Size = new Size(604, 444) }; flow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true }; host.Controls.Add(flow); Controls.Add(host);
     foot.Location = new Point(22, 598); foot.Size = new Size(596, 46);
