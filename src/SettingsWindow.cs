@@ -231,7 +231,7 @@ class SettingsWindow : Form {
     if (!Program.Linux) Page("Games", EpicSection());
 
     // GOG (Windows): the whole owned library via sign-in, no Galaxy needed
-    if (!Program.Linux) Page("Games", GogSection());
+    if (!Program.Linux) { Page("Games", GogSection()); Page("Games", OwnedSection("EA", "EA")); Page("Games", OwnedSection("Ubisoft", "Ubisoft")); }
 
     // IGDB: game details and cover art
     // Hover card: details and achievements when the mouse rests on a game
@@ -824,11 +824,23 @@ class SettingsWindow : Form {
     };
     show();
     button.Click += delegate {
-      if (EpicAccount.SignedIn) EpicAccount.SignOut(); else EpicSignIn.Open(this);
-      show();
+      if (EpicAccount.SignedIn) EpicAccount.SignOut(); else { EpicSignIn.Open(this); StoreOwned.AskAgain(); }
+      show(); launchersChanged = true;
     };
     box.Controls.Add(who); box.Controls.Add(button);
     return box;
+  }
+
+  // EA and Ubisoft: only for seeing the games you own there. Playing them works without this
+  Control OwnedSection(string store, string name) {
+    var box = Section("\u2601  " + name, 150);
+    var note = Note("Sign in to see the " + name + " games you own but haven't installed. You sign in on " + name + "'s own page; Netbeast only gets the list of games.", 16, 42, 450); note.Height = 40; box.Controls.Add(note);
+    var who = new Label { AutoSize = true, Location = new Point(16, 102), ForeColor = Color.White, Font = Theme.Font(10, FontStyle.Bold) };
+    var main = Theme.FlatButton("", 130, 34); main.TextAlign = ContentAlignment.MiddleCenter; main.Padding = Padding.Empty; main.Location = new Point(330, 94);
+    var outB = Theme.FlatButton("Sign out", 90, 34); outB.TextAlign = ContentAlignment.MiddleCenter; outB.Padding = Padding.Empty; outB.BackColor = Theme.PanelHi; outB.Location = new Point(232, 94);
+    Action show = () => { bool on = StoreOwned.Has(store); int n = StoreOwned.Count(store); who.Text = on ? n + (n == 1 ? " game found" : " games found") : "Not signed in"; main.Text = on ? "Refresh list" : "Sign in\u2026"; main.BackColor = on ? Theme.PanelHi : Theme.Accent; outB.Visible = on; };
+    show(); main.Click += delegate { StoreSignInWindow.Open(this, store); show(); }; outB.Click += delegate { StoreSignInWindow.SignOut(store); show(); };
+    box.Controls.AddRange(new Control[] { who, main, outB }); return box;
   }
 
   Control GogSection() {

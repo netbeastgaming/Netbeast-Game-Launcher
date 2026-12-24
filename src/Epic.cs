@@ -52,6 +52,7 @@ static class EpicAccount {
 
   public static void SignOut() {
     lock (gate) { loaded = true; refresh = null; AccountId = DisplayName = ""; Program.Try(() => File.Delete(file)); }
+    StoreOwned.Forget("Epic");
   }
 
   static WebClient Client(string accessToken) {
@@ -113,11 +114,25 @@ static class EpicAccount {
     }
   }
 
+  // Everything in the person's library that can be installed (add-ons included; Unreal Engine's own things left out)
+  public static List<StoreOwned.Own> Library() {
+    lock (gate) {
+      Load(); var o = new List<StoreOwned.Own>(); if (refresh == null) return o;
+      string json; using (var w = Client(Token("refresh_token", "refresh_token", refresh))) json = w.DownloadString(Assets);
+      foreach (var a in Json.Parse(json) as List<object> ?? new List<object>()) {
+        var app = Json.At(a, "appName") as string; var ns = Json.At(a, "namespace") as string; var item = Json.At(a, "catalogItemId") as string;
+        if (!string.IsNullOrEmpty(app) && !string.IsNullOrEmpty(ns) && !string.IsNullOrEmpty(item) && ns != "ue") o.Add(new StoreOwned.Own { Id = app, Ns = ns, Item = item });
+      }
+      return o;
+    }
+  }
+  const string Assets = "https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/public/assets/Windows?label=Live";
+
   // The newest version of everything in the person's library: app name -> version
   public static Dictionary<string, string> Newest() {
     lock (gate) {
       Load(); var o = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); if (refresh == null) return o;
-      string json; using (var w = Client(Token("refresh_token", "refresh_token", refresh))) json = w.DownloadString("https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/public/assets/Windows?label=Live");
+      string json; using (var w = Client(Token("refresh_token", "refresh_token", refresh))) json = w.DownloadString(Assets);
       var list = Json.Parse(json) as List<object>;
       if (list != null) foreach (var a in list) { var app = Json.At(a, "appName") as string; var v = Json.At(a, "buildVersion") as string; if (!string.IsNullOrEmpty(app) && !string.IsNullOrEmpty(v)) o[app] = v; }
       return o;
