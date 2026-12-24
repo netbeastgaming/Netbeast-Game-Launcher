@@ -251,13 +251,13 @@ static class Voice {
   // how sure Windows has to be. Launching/closing a game is disruptive, so it's held to a higher bar than music control,
   // and the no-wake-word bar is high so open-mic speech or music doesn't trip a game launch.
   // Confidence gates. The recognizer always maps audio to the nearest grammar phrase, so a loose gate lets
-  // ambient talk fire commands. Real spoken commands land ~85-95%; mishears cluster lower, so keep these high.
-  const float MinWoke = 0.80f;        // music command, after the "Netbeast" wake word
-  const float MinWoke2 = 0.90f;       // launch/close a game, after the wake word (disruptive, so demand near-certainty)
+  // ambient talk fire commands. Real spoken commands land ~70-95% depending on the microphone, so what can't be undone asks for more.
+  const float MinWoke = 0.70f;        // music command, after the "Netbeast" wake word
+  const float MinWoke2 = 0.84f;       // close a game (or open one without a countdown), after the wake word: or said twice
   const float MinPlainMedia = 0.86f;  // music command, no wake word
   const float MinPlain = 0.93f;       // launch/close a game, no wake word
 
-  const float MinAsks = 0.78f;        // open a game, after the wake word, when a countdown asks first
+  const float MinAsks = 0.68f;        // open a game, after the wake word, when a countdown asks first
   static string lastHeard = ""; static float lastSure; static DateTime lastHeardAt;
   internal static bool Twice(string text, float sure, float least) {
     bool yes = text == lastHeard && (DateTime.UtcNow - lastHeardAt).TotalSeconds < 20 && sure >= least && lastSure >= least;
@@ -328,18 +328,18 @@ static class Voice {
       // launching or closing a game is disruptive, so it needs much higher confidence than a music command,
       // especially with no wake word (open-mic speech or music can otherwise trip "play/open/start <game>")
       bool media = what != null && what.StartsWith("media:");
-      float bias = Settings.VoiceStrictness == 2 ? 0.06f : Settings.VoiceStrictness == 0 ? -0.06f : 0f;   // Strict demands more certainty; Relaxed less
+      float bias = Settings.VoiceStrictness == 2 ? (woke ? 0.12f : 0.06f) : Settings.VoiceStrictness == 0 ? -0.06f : 0f;   // Strict demands more certainty; Relaxed less
       float need = Math.Min(0.98f, Math.Max(0.30f, (media ? (woke ? MinWoke : MinPlainMedia) : (woke ? MinWoke2 : MinPlain)) + bias));
       bool gameCmd = what == "open" || what == "close";
       // "Netbeast, open ..." shows a countdown with Cancel first, so it needn't be near-certain; and anything heard the same way twice in a row is meant
       bool asks = woke && what == "open" && Settings.VoiceConfirmOpen; if (asks) need = MinAsks + bias;
-      bool twice = woke && gameCmd && Settings.VoiceStrictness != 2 && Twice(text, sure, what == "open" ? 0.65f : 0.80f); if (twice) need = Math.Min(need, sure);
+      bool twice = woke && gameCmd && Settings.VoiceStrictness != 2 && Twice(what + "|" + (g == null ? "" : g.Key), sure, what == "open" && asks ? 0.55f : 0.68f); if (twice) need = Math.Min(need, sure);
       string skip = requireWake && !woke ? "\u201CNetbeast\u201D wasn't said first" : (gameCmd && !Settings.VoiceGames) ? "game commands are off" : sure < need ? "not sure enough" : what == null ? "not understood" : null;
       if (skip == null && what == "open" && PlayTracker.Current != null && (!asks || (g != null && PlayTracker.Current.Key == g.Key))) skip = g != null && PlayTracker.Current.Key == g.Key ? "it's already running" : "a game is already running";   // don't voice-launch while playing (game audio trips it)
       Log("heard \u201C" + text + "\u201D, sure " + Math.Round(sure * 100) + "%" + (skip != null ? " \u2014 ignored: " + skip : " \u2014 " + what + (g != null ? " " + g.Name : "")));
       if (skip != null) {
         if (skip == "it's already running" || skip == "a game is already running") Note("\uD83C\uDFA4 Heard \u201C" + text + "\u201D, but " + skip);
-        if (skip == "not sure enough") Note("\uD83C\uDFA4 Heard \u201C" + text + "\u201D but wasn't sure: say it again a little slower");
+        if (skip == "not sure enough") Note("\uD83C\uDFA4 Heard \u201C" + text + "\u201D but wasn\u2019t sure: say it again" + (what == "close" && Settings.VoiceStrictness != 2 ? " to close it" : ""));
         return;
       }
       Action run = () => {
