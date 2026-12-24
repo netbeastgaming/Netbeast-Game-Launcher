@@ -14,8 +14,8 @@ static class SteamChat {
   public static bool SignedInBefore { get { return WebPages.Used("Steam"); } }
 
   internal static WebDock dock;
-  public static bool Running { get { return dock != null && dock.Alive; } }       // open, or hidden and still connected
-  public static void Quit() { if (dock != null) Program.Try(dock.Quit); }
+  public static bool Running { get { return (dock != null && dock.Alive) || SteamDock.Running; } }       // open, or hidden and still connected
+  public static void Quit() { Program.Try(SteamDock.Quit); if (dock != null) Program.Try(dock.Quit); }
 
   // Steam's web chat goes by account number: the SteamID without its fixed first part
   internal static string ChatUrl(string steamId) {
@@ -30,13 +30,15 @@ static class SteamChat {
   }
 
   public static void Open(string steamId, string name) {
+    if (SteamDock.Use) { if (dock != null) Program.Try(dock.Quit); SteamDock.Open(steamId, name); return; }        // one chat at a time: not the web page as well
+    if (SteamDock.Running) SteamDock.Quit();
     if (!Program.Linux) {
       try { OpenWindow(steamId, name); return; }
       catch (Exception x) { Program.Try(() => SpotifyHost.Log("Steam chat couldn't open: " + x.Message)); }
     }
     InSteam(steamId);
   }
-  public static void InSteam(string steamId) { Program.Try(() => Program.Open("steam://friends/message/" + steamId)); }
+  public static void InSteam(string steamId) { if (SteamDock.Running) SteamDock.LetGo(); Program.Try(() => Program.Open("steam://friends/message/" + steamId)); }
   [MethodImpl(MethodImplOptions.NoInlining)] static void OpenWindow(string steamId, string name) { SteamBrowser.Open(steamId, name); }
 
   public static void SignOut(IWin32Window owner) {
