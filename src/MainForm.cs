@@ -1418,7 +1418,7 @@ int updatesCount;
           BeginInvoke((Action)(() => {
             using (var d = new OpenFileDialog { Title = "Choose an AntiMicroX profile for " + g.Name, Filter = "AntiMicroX profiles (*.amgp)|*.amgp|All files|*" }) {
               if (d.ShowDialog(this) != DialogResult.OK) return;
-              Settings.Profiles[g.Key] = d.FileName; Settings.Save();
+              Settings.Profiles[g.Key] = d.FileName; Settings.UseAntiMicro = true; Settings.Save();       // (choosing one turns the mapping on)
               status.Text = g.Name + " will use " + Path.GetFileName(d.FileName) + " whenever you start it from Netbeast";
             }
           }));

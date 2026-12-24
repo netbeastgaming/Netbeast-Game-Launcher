@@ -69,7 +69,7 @@ Netbeast is new, and the best help is telling me what breaks. [Report a bug](../
 - **Close launchers after playing** (Windows): about a minute after you quit a game started from Netbeast, its launcher is closed.
 - **Live system bar**: CPU, RAM and GPU load, GPU temperature, and a system specs line.
 - **Weather card**: current conditions plus today's high and low, with a city picker.
-- **Game news ticker**: scrolling headlines from PC Gamer, GameSpot, Polygon and Rock Paper Shotgun; click one to read it. Can be turned off in Settings.
+- **Game news ticker**: scrolling headlines from PC Gamer, GameSpot, Polygon and Rock Paper Shotgun; click one to read it. Off at first; turn it on in Settings.
 - **Multiple displays**: choose which screen Netbeast opens on, or have it reopen wherever you left it.
 - **Steam achievements**: rest the mouse on a game for a card with its details, your achievement progress, latest unlocks and what to get next (click it for the full list, or right-click a Steam game → Achievements). Can be turned off in Settings → Games.
 - **Updates**: Settings checks this repository's releases and can download and install a newer version for you. Version numbers started over at 1.1, so if you have 1.8.4 or older, download `Netbeast-Setup.exe` once to get back on track.
@@ -90,13 +90,13 @@ Netbeast is new, and the best help is telling me what breaks. [Report a bug](../
 - **Couch mode**: your games full screen in big rows, for a TV and a controller (keyboard and mouse work too). Open it from the top bar, with F11, or with the View button on a controller.
 - **Save backups**: back up your games' saves to a folder you choose (automatically after you play, or any time), keep the last 5 per game, and restore them. Save locations come from the [Ludusavi manifest](https://github.com/mtkennerly/ludusavi-manifest), compiled from [PCGamingWiki](https://www.pcgamingwiki.com/).
 - **Shader cache**: see how much space NVIDIA, AMD, Intel, DirectX and Steam shader caches use, and clear them to fix stutter after a driver update.
-- **See-through windows** (optional): turn on transparency in Settings → Appearance and pick how see-through.
+- **See-through windows**: on at first. Turn them off or pick how see-through in Settings → Appearance.
 - **Controller polling rate** (Windows): Settings → Controller measures how many updates a second each controller really sends (USB or Bluetooth, PlayStation, Switch Pro, Xbox and others), and links to [HIDUSBF](https://github.com/LordOfMice/hidusbf) for raising it. HIDUSBF isn't included; you download and run it yourself.
 - **Keyboard & mouse mapping**: with [AntiMicroX](https://github.com/AntiMicroX/antimicrox) installed (free, GPL-3.0, not included), give any game a mapping profile from its right-click menu. Netbeast loads it when the game starts and unloads it when the game closes.
 - **Voice commands** (Windows, optional): say "Netbeast, open Fortnite" or "Netbeast, close the game", and control the Spotify player. A 7-second countdown with Cancel shows before a game opens. Pick your microphone and how strict it is in Settings. Speech is recognised on your PC by Windows; nothing is recorded or sent.
 - **Global quick launch** (Windows): press Ctrl+Alt+Space anywhere (or Ctrl+Shift+Space if that's taken) to search and start a game.
 - **Display profiles** (Windows): give a game its own resolution and refresh rate; Netbeast switches when it starts and switches back when it closes.
-- **Spotify player**: a mini player in the left menu and a bigger one on the right.
+- **Spotify player**: a big one on the right (the ♫ button), and a mini one in the left menu that you can turn on in Settings.
 - **What's new**: patch notes and announcements for your installed Steam games in one place, with a dot on games updated in the last week.
 - **Game updates**: a counter in the menu and a list show which Steam, Epic, GOG and Battle.net games have an update waiting before you press Play (Epic and GOG need their sign-in in Settings). Update one, or all of them, without opening a launcher window: Steam and Epic do it from the tray, Netbeast updates GOG games itself, and Battle.net, EA, Ubisoft, Rockstar and Amazon are opened out of the way to update theirs.
 - **Your whole Steam library**: connect Steam in the friends list and Netbeast shows Steam's real hours for every game, plus the games you own but haven't installed. They're under Not installed in the menu and in search, and one click installs them.
