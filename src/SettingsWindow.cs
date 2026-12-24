@@ -187,9 +187,14 @@ class SettingsWindow : Form {
     priority.SelectedIndexChanged += delegate { var p = priority.SelectedItem as Place; if (p != null) { Settings.Priority = p.Value; Settings.Save(); } };
     priority.Enabled = !Program.Linux;
     perf.Controls.Add(priority);
-    perf.Controls.Add(Note(Program.Linux ? "Available on Windows only."
-      : "Games you start from Netbeast get more of your CPU's time. \u201CHigh\u201D can make other apps feel slower while you play. Some games with anti-cheat don't allow it and are left as they are.",
-      16, 94, 450));
+    var priorityNote = Note("", 16, 94, 450); perf.Controls.Add(priorityNote);
+    Action sayPriority = () => {
+      bool high = Settings.Priority == "High" && !Program.Linux; priorityNote.ForeColor = high ? Color.FromArgb(240, 200, 90) : Theme.Dim;
+      priorityNote.Text = Program.Linux ? "Available on Windows only."
+        : high ? "\u201CHigh\u201D can cause mouse, keyboard or controller lag in some games, and slows other apps down while you play. If a game feels laggy, choose Normal and restart the game."
+        : "Above normal and High give games you start from Netbeast more of your CPU's time. Some games with anti-cheat don't allow it and are left as they are.";
+    };
+    sayPriority(); priority.SelectedIndexChanged += delegate { sayPriority(); };
     perf.Controls[perf.Controls.Count - 1].Height = 50; perf.Height = Math.Max(perf.Height, 152);
     Page("Performance", perf);
 

@@ -1735,7 +1735,7 @@ class GameGrid : FlowLayoutPanel {
   // ---------- holiday snow and New Year's fireworks ----------
   public bool Covered;                                                  // Discord or Steam chat is over the games
   bool Showing() {
-    if (Covered || CouchWindow.IsOpen) return false;
+    if (Covered || CouchWindow.IsOpen || PlayTracker.Resting) return false;
     var f = Visible ? FindForm() : null;
     return f != null && f.Visible && f.WindowState != FormWindowState.Minimized && (PlayTracker.Current == null || !GameOver(f));
   }
