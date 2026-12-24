@@ -45,7 +45,7 @@ class LaunchWait {
         case Kind.Done: return "Waiting for the game to open.";
         case Kind.Asking: return "Answer it in Steam's window, like a license to agree to. The game opens after that.";
         case Kind.Checking: return Damaged > 0 ? "Found " + Damaged + (Damaged == 1 ? " damaged file" : " damaged files") + ". Steam is downloading " + (Damaged == 1 ? "it" : "them") + " again." : "Steam is doing it in the background. Netbeast tells you when it's done.";
-        case Kind.Checked: return Code != 0 ? "Open Steam to see why, then try again." : Damaged > 0 ? "Steam replaced " + Damaged + (Damaged == 1 ? " damaged file" : " damaged files") + ". Try the game again." : "Steam checked " + Files + " files and found nothing wrong.";
+        case Kind.Checked: return Code != 0 ? "Open Steam to see why, then try again." : Damaged > 0 ? "Steam replaced " + Damaged + (Damaged == 1 ? " damaged file" : " damaged files") + ". Try the game again." : "Steam checked them all and found nothing wrong.";
         case Kind.Quit: return "Steam started it, but it quit " + (Code != 0 ? "with an error" : "right away") + ". Checking its files may fix it.";
         case Kind.GaveUp: return Ubisoft ? "Check Ubisoft Connect: it may need you to sign in." : Launcher != null ? "Check " + Mid + ": it may need you to click something." : "Try opening it again.";
         default: return Ubisoft ? "Ubisoft Connect has to open first. It may need you to sign in." : Launcher != null ? Launcher + " may be signing in, syncing saves or checking for updates." : "Some games take a while to open.";
