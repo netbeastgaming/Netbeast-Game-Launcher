@@ -146,7 +146,7 @@ Releases aren't signed yet, so Windows may warn that it doesn't know the publish
 
 - **Where builds come from**: every change is built from this repository by [GitHub Actions](.github/workflows/build.yml).
 - **Authors, reviewers and approvers**: [netbeastgaming](https://github.com/netbeastgaming). Changes from anyone else are reviewed first, and every release is approved by hand.
-- **Privacy**: see the [privacy policy](website/privacy.html). Netbeast contacts other services only for the features listed there. Crash reports can be turned off in Settings → General → Crash reports.
+- **Privacy**: see the [privacy policy](PRIVACY.md). Netbeast contacts other services only for the features listed there. Crash reports can be turned off in Settings → General → Crash reports.
 - **Uninstalling**: use Windows Settings → Apps, or `uninstall.exe` in Netbeast's folder.
 
 ## Notes
