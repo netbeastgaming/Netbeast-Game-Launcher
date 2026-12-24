@@ -162,6 +162,7 @@ class MainForm : Form {
     int gameCheckAt = 0; bool outsideGame = false;
     int fpsBusy = 0;
     fpsTimer.Tick += delegate {
+      UiWatch.Paused = !Visible || WindowState == FormWindowState.Minimized;
       if (badgeShown != Settings.StreamerMode) StreamerSwitched();         // switched on or off in Settings
       if (Program.Linux || sampleMode) return;
       // normally we stop polling when Netbeast isn't on screen (saves CPU) - but the in-game overlay needs
@@ -500,12 +501,19 @@ class MainForm : Form {
     Voice.OnHeard = t => status.Text = t;
     if (Settings.VoiceCommands && !Settings.Minimal) {
       voiceWakeWas = Settings.VoiceWake;
-      if (!Voice.Start(games.Where(g => !Settings.Hidden.Contains(g.Store)), Settings.VoiceWake)) {
-        Settings.VoiceCommands = false; Settings.Save();
-        if (tellProblems) MessageBox.Show(this, Voice.Problem, "Voice commands", MessageBoxButtons.OK, MessageBoxIcon.Information);
-        else status.Text = Voice.Problem;
-      } else if (tellProblems) { voicePrompt = "\uD83C\uDFA4 Listening: say " + (Settings.VoiceWake ? "\u201CNetbeast, open\u201D" : "\u201COpen\u201D") + " and a game, or \u201C" + (Settings.VoiceWake ? "Netbeast, " : "") + "close the game\u201D"; status.Text = voicePrompt; }
+      Voice.Start(games.Where(g => !Settings.Hidden.Contains(g.Store)), Settings.VoiceWake, ok => {
+        if (IsDisposed) return;
+        if (!ok) {
+          Settings.VoiceCommands = false; Settings.Save();
+          if (tellProblems) MessageBox.Show(this, Voice.Problem, "Voice commands", MessageBoxButtons.OK, MessageBoxIcon.Information);
+          else status.Text = Voice.Problem;
+        } else if (tellProblems) { voicePrompt = "\uD83C\uDFA4 Listening: say " + (Settings.VoiceWake ? "\u201CNetbeast, open\u201D" : "\u201COpen\u201D") + " and a game, or \u201C" + (Settings.VoiceWake ? "Netbeast, " : "") + "close the game\u201D"; status.Text = voicePrompt; }
+        ShowVoice();
+      });
     } else Voice.Stop();
+    ShowVoice();
+  }
+  void ShowVoice() {
     voiceButton.BackColor = Voice.Listening ? Theme.Accent : Theme.PanelHi;
     tips.SetToolTip(voiceButton, Voice.Listening
       ? "Voice commands are on. Say \u201C" + (Settings.VoiceWake ? "Netbeast, " : "") + "open\u201D and a game\u2019s name, or \u201C" + (Settings.VoiceWake ? "Netbeast, " : "") + "close the game\u201D.\nClick to turn them off."
@@ -591,6 +599,7 @@ class MainForm : Form {
   void TogglePlayer() { ShowPlayer(player == null || !player.Visible); }
   void ShowPlayer(bool on) {
     if (Program.Linux) return;
+    UiWatch.Doing(on ? "opening the Spotify player" : "hiding the Spotify player");
     if (on && player == null) {
       Program.Try(() => { player = SpotifyPlayerPanel.Make(() => ShowPlayer(false)); contentPanel.Controls.Add(player); player.SendToBack(); });   // beside the games, under the top bar
       if (player == null) return;
@@ -762,8 +771,8 @@ class MainForm : Form {
     if (Program.Linux || sampleMode || helperAsked) return;
     if (!Settings.CpuTemp && Sensor.OldSetupExists) { Settings.CpuTemp = true; Settings.Save(); }   // was on with the older setup
     helperAsked = true;
-    if (!Sensor.IsSetUp) return;     // not set up yet: start it once from the bottom bar or Settings \u2192 Performance
-    ThreadPool.QueueUserWorkItem(delegate { Program.Try(() => Sensor.EnsureSilent()); });   // already set up: make sure it's running, no prompt
+    // already set up: make sure it's running, no prompt. (Not set up yet: start it once from the bottom bar or Settings \u2192 Performance)
+    ThreadPool.QueueUserWorkItem(delegate { Program.Try(() => { if (Sensor.IsSetUp) Sensor.EnsureSilent(); }); });
   }
 
   // If set up, just make sure it's running (no prompt). If not, do the one-time setup: Windows asks permission ONCE,
@@ -881,8 +890,9 @@ class MainForm : Form {
 
   void OpenSettings() {
     var hoverWas = Settings.HoverCard; var voiceWas = Settings.VoiceCommands; var miniWas = Settings.MiniPlayer; var minimalWas = Settings.Minimal; var voiceDevWas = Settings.VoiceDevice; var voiceStrictWas = Settings.VoiceStrictness; var voiceGamesWas = Settings.VoiceGames;
-    HoverCard.HideNow();
+    HoverCard.HideNow(); UiWatch.Doing("opening Settings");
     SettingsWindow.Open(this, () => weather.CityChanged(), () => { ShowGames(); Rescan(true); }, ApplyNews, () => Program.Try(() => Displays.Place(this)));
+    UiWatch.Doing("closing Settings");
     if (hoverWas != Settings.HoverCard && !IsDisposed) ShowGames();
     if (miniWas != Settings.MiniPlayer && !IsDisposed) ShowMini();
     if (minimalWas != Settings.Minimal && !IsDisposed) ApplyMinimal();
@@ -1066,7 +1076,7 @@ class MainForm : Form {
     Sensor.WantFps(false);
     Sensor.StopLocalFps();
     Sensor.RequestStop();
-    Voice.Stop();
+    Voice.Quit();
     tray.Visible = false; tray.Dispose(); statsTimer.Dispose();
     base.OnFormClosed(e);
   }
@@ -1107,12 +1117,13 @@ class MainForm : Form {
         Library.LoadArt(g);
         if (g.Cover != null || g.Logo != null) { var game = g; ui.Post(delegate { grid.Repaint(game); RepaintRecent(game); }, null); }
       }
-      MemoryUse.Tidy(); if (!sampleMode) MemoryUse.Start();
+      MemoryUse.Tidy(); if (!sampleMode) { MemoryUse.Start(); UiWatch.Start(ui); }
     });
   }
 
   void ShowGames() {
     if (InvokeRequired) { BeginInvoke((Action)ShowGames); return; }
+    UiWatch.Doing("showing the games");
     counts.Clear();
     counts["All"] = games.Count(g => !Settings.Hidden.Contains(g.Store));
     foreach (var s in stores.Skip(1)) counts[s] = s == "Favorites" ? games.Count(g => !Settings.Hidden.Contains(g.Store) && Settings.Favorites.Contains(g.Key)) : games.Count(g => g.Store == s);

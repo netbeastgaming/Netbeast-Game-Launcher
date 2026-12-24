@@ -159,11 +159,31 @@ static class Voice {
   }
 
   // Starts listening (or listens again with a new game list). False when it can't: Problem says why.
-  public static bool Start(IEnumerable<Game> games, bool needWake) {
-    Stop();
+  // All the work with Windows' speech recognition and the microphone happens on a thread of its own, one job at a time:
+  // it can take a second or two, and the window mustn't wait for it.
+  static readonly System.Collections.Concurrent.BlockingCollection<Action> jobs = new System.Collections.Concurrent.BlockingCollection<Action>();
+  static Thread worker; static int turn;
+  static void Do(Action job) {
+    if (worker == null) { worker = new Thread(() => { foreach (var j in jobs.GetConsumingEnumerable()) Program.Try(j); }) { IsBackground = true, Name = "Voice" }; worker.Start(); }
+    jobs.Add(job);
+  }
+  // Window thread. done(started) comes back on it too, unless something newer was asked for meanwhile
+  public static void Start(IEnumerable<Game> games, bool needWake, Action<bool> done) {
+    int mine = ++turn; var list = games.ToList(); ui = SynchronizationContext.Current; var back = ui;
+    Do(() => {
+      if (mine != turn) return;
+      bool ok = StartNow(list, needWake);
+      back.Post(delegate { if (mine == turn) done(ok); }, null);
+    });
+  }
+  public static void Stop() { turn++; Listening = false; if (worker != null) Do(StopNow); }
+  // Netbeast is closing: let go of the microphone first, but don't wait long for it
+  public static void Quit() { if (worker == null) return; Stop(); var gone = new ManualResetEvent(false); Do(() => gone.Set()); gone.WaitOne(1500); }
+
+  static bool StartNow(List<Game> games, bool needWake) {
+    StopNow();
     Mic.Log = Log;
-    ui = SynchronizationContext.Current;
-    names = NameMap(games);
+    names = NameMap(games); object made = null;
     try {
       var tEngine = T("SpeechRecognitionEngine");
       // a speech recognizer for this PC's language, or English
@@ -175,7 +195,7 @@ static class Voice {
               ?? installed.FirstOrDefault();
       Log("speech recognizers in Windows: " + installed.Count);
       if (pick == null) { Log("none installed"); Problem = "Windows has no speech recognition installed. Add it in Windows Settings \u2192 Time & language \u2192 Speech."; return false; }
-      var e = Activator.CreateInstance(tEngine, pick);
+      var e = made = Activator.CreateInstance(tEngine, pick);
       SetInput(tEngine, e);
 
       var tChoices = T("Choices"); var tBuilder = T("GrammarBuilder"); var tGrammar = T("Grammar");
@@ -222,7 +242,8 @@ static class Voice {
         ? "No microphone was found. Plug one in (or turn it on in Windows' sound settings) and try again."
         : "Voice commands couldn't start: " + inner.Message;
       Log("couldn't start: " + inner.GetType().Name + ": " + inner.Message);
-      Stop();
+      if (made != null && engine == null) { var m = made; Program.Try(() => ((IDisposable)m).Dispose()); if (micStream != null) { Program.Try(micStream.Dispose); micStream = null; } }
+      StopNow();
       return false;
     }
   }
@@ -281,7 +302,7 @@ static class Voice {
     } catch { }
   }
 
-  public static void Stop() {
+  static void StopNow() {
     var e = engine; engine = null; Listening = false;
     if (e == null) return;
     Program.Try(() => e.GetType().GetMethod("RecognizeAsyncCancel").Invoke(e, null));

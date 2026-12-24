@@ -247,6 +247,7 @@ class SpotifyView : Panel {
         };
         view.CoreWebView2.FaviconChanged += async delegate { await KeepIcon(view.CoreWebView2); };
         view.CoreWebView2.IsDocumentPlayingAudioChanged += delegate {
+          UiWatch.Doing(view.CoreWebView2.IsDocumentPlayingAudio ? "Spotify started playing" : "Spotify stopped playing");
           if (view.CoreWebView2.IsDocumentPlayingAudio && !mutedForOther) foreach (var other in all.ToArray()) if (other != this) other.PauseForOther();
           if (!view.CoreWebView2.IsDocumentPlayingAudio) foreach (var other in all.ToArray()) if (other != this && other.mutedForOther) other.Unmute();
         };
