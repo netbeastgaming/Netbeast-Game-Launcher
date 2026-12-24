@@ -82,14 +82,17 @@ static class PlayTracker {
   }
   // ---------- which of the open games you're really in: the one whose window is in front ----------
   internal static Func<Game> InFront = FpsWatch.FrontGame; internal static int FrontSeconds = 10;                       // (swappable for tests)
+  // You're in a game right now (and not in Netbeast): snow, headlines and the banner's glow rest, so the game gets the whole graphics card
+  internal static volatile bool GameInFront;
+  public static bool Resting { get { return GameInFront && Form.ActiveForm == null; } }
   public static void FollowFront() {
     new Thread(() => {
       Game last = null; var since = DateTime.UtcNow;
       while (true) {
         Thread.Sleep(2000);
         Program.Try(() => {
-          bool any; lock (gate) any = open.Count > 0; if (!any && !Settings.StreamerMode) { last = null; return; }
-          var g = InFront(); if (g == null) return;                                   // a browser, Discord, the desktop: you're still playing the same game
+          bool any; lock (gate) any = open.Count > 0; if (!any) GameInFront = false; if (!any && !Settings.StreamerMode) { last = null; return; }
+          var g = InFront(); GameInFront = any && g != null; if (g == null) return;                                   // a browser, Discord, the desktop: you're still playing the same game
           if (last == null || last.Key != g.Key) { last = g; since = DateTime.UtcNow; return; }
           if ((DateTime.UtcNow - since).TotalSeconds >= FrontSeconds) Front(g);
         });
@@ -239,7 +242,7 @@ class NowPlayingBar : Control {
     Dock = DockStyle.Top; Height = 84; DoubleBuffered = true; Visible = false;
     Padding = new Padding(22, 8, 22, 6);
     SetStyle(ControlStyles.ResizeRedraw, true);
-    pulse.Tick += delegate { Invalidate(); };
+    pulse.Tick += delegate { int want = PlayTracker.Resting ? 1000 : 50; if (pulse.Interval != want) pulse.Interval = want; Invalidate(); };
   }
 
   protected override void Dispose(bool disposing) { if (disposing) pulse.Dispose(); base.Dispose(disposing); }

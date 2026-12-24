@@ -91,6 +91,7 @@ class NewsTicker : Control {
     var f = FindForm();
     if (f == null || !f.Visible || f.WindowState == FormWindowState.Minimized) return false;
     if (PlayTracker.Current == null) return true;
+    if (PlayTracker.Resting) return false;                             // on another screen beside the game: the headlines stand still until you're back
     if (Environment.TickCount - behindAt > 1000) { behindAt = Environment.TickCount; behind = LaunchNotice.Hidden(f); }
     return !behind;
   }
