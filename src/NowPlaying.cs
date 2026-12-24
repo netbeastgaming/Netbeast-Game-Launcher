@@ -15,12 +15,16 @@ static class PlayTracker {
   public static volatile bool Detected;
   public static volatile HashSet<string> GameNames = new HashSet<string>();   // program names of the game being played
   public static event Action Changed;
+  public static volatile LaunchWait Wait;              // launched but not running yet: what it's waiting for, or null
+  public static event Action WaitChanged;
+  static void SetWait(LaunchWait w) { var was = Wait; if (w == null ? was == null : w.Same(was)) return; Wait = w; var c = WaitChanged; if (c != null) Program.Try(() => c()); }
+  public static int Session { get { return session; } }
   static int session;
   static readonly string[] skip = { "setup", "crash", "redist", "unins", "prereq", "helper", "report", "anticheat", "launcher" };
 
   public static void Begin(Game g) {
     int mine = Interlocked.Increment(ref session);
-    Current = g; Started = DateTime.Now; Detected = false;
+    Current = g; Started = DateTime.Now; Detected = false; SetWait(null);
     PlayHistory.Started(g);
     AntiMicro.GameStarted(g);                              // its keyboard/mouse mapping, if it has one
     Display.GameStarted(g);                                // switch to the game's display profile (resolution/refresh), if it has one
@@ -32,7 +36,7 @@ static class PlayTracker {
     new Thread(() => Watch(g, mine)) { IsBackground = true }.Start();
   }
 
-  public static void End() { Interlocked.Increment(ref session); var was = Current; Current = null; Detected = false; AntiMicro.GameEnded(was); Display.GameEnded(was); Plugins.GameEnded(was); if (was != null) { StreamerMode.GameEnded(); Discord.Clear(); } Raise(); }
+  public static void End() { Interlocked.Increment(ref session); var was = Current; Current = null; Detected = false; SetWait(null); AntiMicro.GameEnded(was); Display.GameEnded(was); Plugins.GameEnded(was); if (was != null) { StreamerMode.GameEnded(); Discord.Clear(); } Raise(); }
 
   static void Raise() { var c = Changed; if (c != null) Program.Try(() => c()); }
 
@@ -103,10 +107,28 @@ static class PlayTracker {
     try {
       var names = Names(g);
       PlayTracker.GameNames = names;
-      // wait up to 3 minutes for the game to start (updates, sign-ins)
-      for (int i = 0; i < 36 && !Running(g, names); i++) { if (session != mine) return; Thread.Sleep(5000); }
+      // wait up to 3 minutes for the game to start (sign-ins, first-time setup), and for as long as its launcher is updating it
+      DateTime began = DateTime.UtcNow, quiet = began; DateTime? done = null; bool updated = false;
+      while (!Running(g, names)) {
+        if (session != mine) return;
+        var now = DateTime.UtcNow; var w = GameUpdate.Check(g);
+        if (w != null && w.What == LaunchWait.Kind.Updating) { updated = true; done = null; quiet = now; }
+        else if (w != null) { if ((now - began).TotalMinutes < 20) quiet = now; }                    // waiting its turn
+        else if (updated && done == null) { done = quiet = now; names = Names(g); PlayTracker.GameNames = names; }      // (an update can bring new program files)
+        if ((now - quiet).TotalMinutes > 3) break;
+        if (w == null && done != null) w = new LaunchWait { Game = g, What = LaunchWait.Kind.Done };
+        else if (w == null && names.Count > 0 && (now - began).TotalSeconds > 25) w = new LaunchWait { Game = g, What = LaunchWait.Kind.Slow };
+        if (w == null || !w.Busy || (now - began).TotalSeconds > 3) SetWait(w);
+        Thread.Sleep(2000);
+      }
       if (session != mine) return;
-      if (!Running(g, names)) { End(); return; }     // never saw it start
+      if (!Running(g, names)) {                      // never saw it start
+        End();
+        if (names.Count > 0 && session == mine + 1) { SetWait(new LaunchWait { Game = g, What = LaunchWait.Kind.GaveUp }); }
+        return;
+      }
+      if (updated) Started = DateTime.Now;             // the update isn't time played
+      SetWait(null);
       Detected = true; Raise();
       // then until it has been closed for about 4 seconds
       var seen = DateTime.Now;
@@ -156,7 +178,7 @@ class NowPlayingBar : Control {
   }
 
   void Draw(Graphics g) {
-    var game = PlayTracker.Current;
+    var game = PlayTracker.Current; var wait = PlayTracker.Wait;
     g.SmoothingMode = SmoothingMode.AntiAlias;
     g.InterpolationMode = InterpolationMode.HighQualityBicubic;
     g.Clear(Theme.Bg);
@@ -185,7 +207,7 @@ class NowPlayingBar : Control {
     var green = Color.FromArgb(70, 230, 140);
     using (var glow = new SolidBrush(Color.FromArgb((int)(60 + 80 * wave), green))) g.FillEllipse(glow, x - 3, card.Y + 13, 14, 14);
     using (var dot = new SolidBrush(green)) g.FillEllipse(dot, x + 1, card.Y + 17, 6, 6);
-    using (var b = new SolidBrush(green)) g.DrawString(PlayTracker.Detected ? "NOW PLAYING" : "STARTING\u2026", Theme.Font(8.5f, FontStyle.Bold), b, x + 14, card.Y + 11);
+    using (var b = new SolidBrush(green)) g.DrawString(PlayTracker.Detected ? "NOW PLAYING" : wait != null ? wait.Word : "STARTING\u2026", Theme.Font(8.5f, FontStyle.Bold), b, x + 14, card.Y + 11);
     using (var fmt = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
       g.DrawString(game.Name, Theme.Font(14, FontStyle.Bold), Brushes.White, new RectangleF(x - 2, card.Y + 28, card.Right - x - 240, 28), fmt);
 

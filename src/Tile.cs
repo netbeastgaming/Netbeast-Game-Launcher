@@ -107,8 +107,13 @@ class GameTile : Control {
     }
     if (PlayTracker.Current == Game) {
       bool det = PlayTracker.Detected;                       // match the Now Playing banner: STARTING until the game is seen running
-      string txt = det ? "PLAYING" : "STARTING";
-      var chip = new RectangleF(10, 10, det ? 84 : 94, 22);
+      var wait = PlayTracker.Wait;
+      string txt = det ? "PLAYING" : wait != null && wait.Busy ? wait.Word : "STARTING";
+      float tw = det ? 84 : 94;
+      if (!det && wait != null && wait.Busy) {              // as much of it as the cover has room for
+        foreach (var t in new[] { wait.Word, wait.Percent >= 0 ? wait.Percent + "%" : "UPDATE" }) { txt = t; tw = 28 + g.MeasureString(t, Theme.Font(8, FontStyle.Bold)).Width; if (tw <= Width - 20) break; }
+      }
+      var chip = new RectangleF(10, 10, tw, 22);
       using (var p = Theme.Round(chip, 11)) using (var b = new SolidBrush(Color.FromArgb(235, 40, 170, 100))) g.FillPath(b, p);
       g.FillEllipse(Brushes.White, chip.X + 9, chip.Y + 8, 6, 6);
       g.DrawString(txt, Theme.Font(8, FontStyle.Bold), Brushes.White, chip.X + 20, chip.Y + 3);
@@ -192,7 +197,7 @@ class GameTile : Control {
         g.DrawString("\u2605", star, b, new RectangleF(right - 26, 0, 26, Height), mid);
       right -= 34;
     }
-    if (PlayTracker.Current == Game) right = Pill(g, PlayTracker.Detected ? "PLAYING" : "STARTING", Color.FromArgb(235, 40, 170, 100), right);
+    if (PlayTracker.Current == Game) right = Pill(g, PlayTracker.Detected ? "PLAYING" : PlayTracker.Wait != null && PlayTracker.Wait.Busy ? PlayTracker.Wait.Word : "STARTING", Color.FromArgb(235, 40, 170, 100), right);
     if (Game.Copies != null) right = Pill(g, Game.Copies.Count + " copies", Color.FromArgb(235, 230, 140, 30), right);
 
     using (var fmt = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
