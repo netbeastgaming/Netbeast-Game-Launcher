@@ -98,10 +98,10 @@ class InstallWindow : Form {
     Installs.Drop(job); Close();
   }
   void Look() {
-    bool on = job != null; list.Visible = !on; other.Visible = !on && !steam && !launcher; go.Visible = !on; voices.Visible = !on && extra > 0; bar.Visible = line.Visible = pause.Visible = on; drop.Visible = on && !steam && !job.Update && job.Now != Install.State.Done;
+    bool on = job != null; list.Visible = !on && problem == null;       // (never greyed out: Windows writes that in black)
+    other.Visible = !on && !steam && !launcher; go.Visible = !on; voices.Visible = !on && problem == null && extra > 0; bar.Visible = line.Visible = pause.Visible = on; drop.Visible = on && !steam && !job.Update && job.Now != Install.State.Done;
     if (!on) {
       long all = need + (voices.Checked ? extra : 0); go.Text = launcher ? "Open " + (steam ? "Steam" : "launcher") : problem != null ? "Try again" : "Install"; go.Enabled = launcher || problem != null || (need >= 0 && chosen != null && (need == 0 || chosen.Free > all + 500000000L || !asked || chosen.Show != chosen.Folder));
-      list.Enabled = problem == null;
       sub.Text = problem ?? (need < 0 ? "Finding out how big it is\u2026" : (need > 0 ? (steam ? "About " : "") + Storage.Size(all) + ".  " : "") + (steam ? "Steam downloads it, out of sight." + (LauncherCloser.IsOpen("Steam") ? " It restarts once." : "") + " You can go on using Netbeast." : "Netbeast downloads it from Epic itself, without the Epic launcher. You can go on playing meanwhile."));
       sub.ForeColor = problem != null ? Color.FromArgb(255, 190, 70) : Color.Gainsboro; return;
     }
