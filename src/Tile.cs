@@ -55,7 +55,7 @@ class GameTile : Control {
             g.DrawString(Game.Name.Substring(0, 1).ToUpper(), Theme.Font(pic < 96 ? 22 : 34, FontStyle.Bold), Brushes.White, new RectangleF((Width - pic) / 2, picY, pic, pic), mid);
         }
       }
-      using (var shade = new LinearGradientBrush(new RectangleF(0, Height - 116, Width, 117), Color.FromArgb(0, 8, 9, 14), Color.FromArgb(240, 8, 9, 14), 90f))
+      using (var shade = new LinearGradientBrush(new RectangleF(0, Height - 118, Width, 121), Color.FromArgb(0, 8, 9, 14), Color.FromArgb(240, 8, 9, 14), 90f))
         g.FillRectangle(shade, 0, Height - 116, Width, 116);
       if (Game.LastPlayed.HasValue)
         using (var dim = new SolidBrush(Color.FromArgb(200, 205, 215)))
