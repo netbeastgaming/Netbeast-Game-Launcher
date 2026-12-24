@@ -104,8 +104,8 @@ class MainForm : Form {
       while (true) {
         Program.Try(() => {
           if (!Settings.StreamerMode) { idleSet = false; return; }
-          if (Settings.StreamTikTok) SELiveTikTok.Learn(PlayTracker.Current, StreamerMode.IdleCategory);   // remember TikTok categories you pick in SE.Live
-          if (PlayTracker.Current != null) { idleSet = true; return; }
+          if (Settings.StreamTikTok) SELiveTikTok.Learn(PlayTracker.Shown, StreamerMode.IdleCategory);   // remember TikTok categories you pick in SE.Live
+          if (PlayTracker.Current != null) { if (PlayTracker.Shown != null) idleSet = true; return; }
           var g = FpsWatch.RunningGame();
           if (g != null) ui.Post(delegate { if (PlayTracker.Current == null) PlayTracker.Begin(g); }, null);   // switches the category to it
           else if (!idleSet) { StreamerMode.EnsureIdle(); idleSet = true; }
@@ -1624,9 +1624,9 @@ int updatesCount;
     if (w != null && w.What == LaunchWait.Kind.GaveUp) status.Text = w.Game.Name + " hasn't opened. " + w.Text;
     var g = PlayTracker.Current; if (g == null) return;
     nowPlaying.Invalidate();
-    var tip = Program.AppName + " \u2014 " + (w != null && w.Busy ? w.Word.ToLowerInvariant() + ": " : PlayTracker.Detected ? "playing " : "starting ") + g.Name;
+    var tip = Program.AppName + " \u2014 " + (w != null && w.Busy ? w.Word.ToLowerInvariant() + ": " + w.Game.Name : (PlayTracker.Detected ? "playing " : "starting ") + g.Name);
     tray.Text = tip.Length > 63 ? tip.Substring(0, 60) + "..." : tip;
-    foreach (var c in grid.Controls.Cast<Control>().Concat(recentFlow != null ? recentFlow.Controls.Cast<Control>() : new Control[0])) { var t = c as GameTile; if (t == null || t.Game == g) c.Invalidate(); }
+    foreach (var c in grid.Controls.Cast<Control>().Concat(recentFlow != null ? recentFlow.Controls.Cast<Control>() : new Control[0])) { var t = c as GameTile; if (t == null || t.Game == g || t.Game == PlayTracker.Pending || (w != null && t.Game == w.Game)) c.Invalidate(); }
   }
 
   void PlayChanged() {

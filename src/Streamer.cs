@@ -238,7 +238,7 @@ static class StreamerMode {
   public static void Turn(bool on) {
     Settings.StreamerMode = on; Settings.Save();
     if (!on) Interlocked.Increment(ref round);                // a change still on its way stops here
-    else if (PlayTracker.Current != null) GameStarted(PlayTracker.Current);
+    else if (PlayTracker.Shown != null) GameStarted(PlayTracker.Shown);
   }
   public static void GameEnded() { if (Settings.StreamerMode && AnyConnected) Switch(null); }
 
@@ -253,7 +253,7 @@ static class StreamerMode {
   public static void LookAgainIfDue() {
     if (!Settings.StreamerMode || DateTime.UtcNow < lookAgain) return;
     lookAgain = DateTime.MaxValue; string[] off; lock (order) off = last.Where(x => x.Value == NotLive).Select(x => x.Key).ToArray();
-    if (off.Length > 0) Switch(PlayTracker.Current, off);
+    if (off.Length > 0) Switch(PlayTracker.Shown, off);
   }
   static void Switch(Game g, string[] only) {
     int mine = Interlocked.Increment(ref round);

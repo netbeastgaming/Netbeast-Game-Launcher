@@ -10,7 +10,9 @@ using System.Threading;
 using System.Windows.Forms;
 
 static class PlayTracker {
-  public static Game Current;
+  public static Game Current;                          // the game being played, or (with none open) the one being started
+  public static Game Pending;                          // started while another game is open, and not open itself yet
+  public static volatile Game Shown;                   // the game your stream and Discord show: only one that's really open
   public static DateTime Started;
   public static volatile bool Detected;
   public static volatile HashSet<string> GameNames = new HashSet<string>();   // program names of the game being played
@@ -22,21 +24,69 @@ static class PlayTracker {
   static int session;
   static readonly string[] skip = { "setup", "crash", "redist", "unins", "prereq", "helper", "report", "anticheat", "launcher" };
 
+  // One start of a game. Several can be open at once: the last one to open is the one being played, and when it closes it's the one before it again.
+  class Play { public Game G; public DateTime Started = DateTime.Now, Front, Again = DateTime.MinValue; public HashSet<string> Names = new HashSet<string>(); public bool Over; }
+  static readonly object gate = new object(); static readonly List<Play> open = new List<Play>(); static Play starting;
+
   public static void Begin(Game g) {
-    int mine = Interlocked.Increment(ref session);
-    Current = g; Started = DateTime.Now; Detected = false; SetWait(null);
-    PlayHistory.Started(g);
-    AntiMicro.GameStarted(g);                              // its keyboard/mouse mapping, if it has one
-    Display.GameStarted(g);                                // switch to the game's display profile (resolution/refresh), if it has one
-    Plugins.GameStarted(g);                                // user-defined game tools (overlays, mappers, recorders\u2026)
-    StreamerMode.GameStarted(g);                           // stream title and category, when streamer mode is on
-    Discord.Playing(g);                                    // show "Playing <game>" on your Discord profile, if enabled
-    Discord.Announce(g, true);                              // post "Now playing" to a Discord channel via webhook, if enabled (works without the Discord app)
-    Raise();
-    new Thread(() => Watch(g, mine)) { IsBackground = true }.Start();
+    Play p;
+    lock (gate) {
+      Interlocked.Increment(ref session); SetWait(null); PlayHistory.Started(g);
+      var same = open.FirstOrDefault(x => x.G.Key == g.Key);
+      if (same != null) {                                  // it's open already (or closed a second ago): nothing new to wait for
+        same.Again = DateTime.UtcNow; Drop(null); if (open[open.Count - 1] != same) { var was = open[open.Count - 1]; open.Remove(same); open.Add(same); Leave(was); Swap(was.G, same.G); Take(same); } Raise(); return;
+      }
+      var before = Drop(g); p = starting = new Play { G = g };
+      Plugins.GameStarted(g);                              // user-defined game tools (overlays, mappers, recorders\u2026)
+      if (open.Count > 0) Pending = g;                     // the game that's open stays the one being played until this one has opened
+      else { Current = g; Started = p.Started; Detected = false; Swap(before, g); }
+      Raise();
+    }
+    new Thread(() => Watch(p)) { IsBackground = true }.Start();
   }
 
-  public static void End() { Interlocked.Increment(ref session); var was = Current; Current = null; Detected = false; SetWait(null); AntiMicro.GameEnded(was); Display.GameEnded(was); Plugins.GameEnded(was); if (was != null) { StreamerMode.GameEnded(); Discord.Clear(); } Raise(); }
+  // Stops waiting for the game that was being started
+  static Game Drop(Game next) { var p = starting; if (p == null) return null; starting = null; Pending = null; p.Over = true; Plugins.GameEnded(p.G); if (open.Count == 0 && next == null) Swap(p.G, null); return p.G; }
+  // Controller mapping and screen mode: from one game's to another's (null: none)
+  static void Swap(Game from, Game to) {
+    if (from == null && to == null) return;
+    if (to != null && AntiMicro.ProfileFor(to) != null) AntiMicro.GameStarted(to); else if (from != null) AntiMicro.GameEnded(from);
+    if (from != null && (to == null || !string.IsNullOrEmpty(Settings.DisplayProfile(to)) || !open.Any(x => x.G == from))) Display.GameEnded(from);
+    if (to != null) Display.GameStarted(to);
+  }
+  static void Tell(Game g) { if (Shown == g) return; Shown = g; if (g != null) { StreamerMode.GameStarted(g); Discord.Playing(g); } else { StreamerMode.GameEnded(); Discord.Clear(); } }      // stream title and category, and "Playing <game>" on Discord
+  // This open game is the one being played now
+  static void Take(Play p) { Current = p.G; Started = p.Started; p.Front = DateTime.Now; Detected = true; GameNames = p.Names; PerfReport.Begin(p.G); Tell(p.G); }
+  static void Leave(Play p) { PerfReport.End(p.G, DateTime.Now - p.Front); }
+
+  // The game has really opened
+  static bool Opened(Play p) {
+    lock (gate) {
+      if (p.Over) return false;
+      starting = null; Pending = null; SetWait(null); var was = open.LastOrDefault(); open.Add(p); if (was != null) { Leave(was); Swap(was.G, p.G); } Take(p);
+      Discord.Announce(p.G, true);                         // post "Now playing" to a Discord channel via webhook, if enabled (works without the Discord app)
+      Raise(); return true;
+    }
+  }
+  // It closed: back to the game that's still open, or to the one being started, or to nothing
+  static void Closed(Play p) {
+    lock (gate) {
+      if (p.Over) return; p.Over = true; bool front = open.Count > 0 && open[open.Count - 1] == p; open.Remove(p); Plugins.GameEnded(p.G); if (!front) { Raise(); return; }
+      var next = open.LastOrDefault();
+      if (next != null) { Swap(p.G, next.G); Take(next); }
+      else if (starting != null) { Swap(p.G, starting.G); Pending = null; Current = starting.G; Started = starting.Started; Detected = false; GameNames = starting.Names; Tell(null); }
+      else Nothing(p.G);
+      Raise();
+    }
+  }
+  static void Nothing(Game was) { Interlocked.Increment(ref session); Current = null; Pending = null; Detected = false; SetWait(null); Swap(was, null); Tell(null); }
+
+  // The banner was closed by hand
+  public static void End() {
+    lock (gate) {
+      var was = Current; if (open.Count > 0) Leave(open[open.Count - 1]); foreach (var p in open) { p.Over = true; Plugins.GameEnded(p.G); } open.Clear(); if (starting != null) { starting.Over = true; Plugins.GameEnded(starting.G); starting = null; } Nothing(was); Raise();
+    }
+  }
 
   static void Raise() { var c = Changed; if (c != null) Program.Try(() => c()); }
 
@@ -103,45 +153,44 @@ static class PlayTracker {
     Program.Try(() => p.PriorityClass = Settings.Priority == "High" ? ProcessPriorityClass.High : ProcessPriorityClass.AboveNormal);
   }
 
-  static void Watch(Game g, int mine) {
+  static void Watch(Play p) {
     try {
-      var names = Names(g);
-      PlayTracker.GameNames = names;
+      var g = p.G; var names = p.Names = Names(g);
+      lock (gate) { if (p.Over) return; if (open.Count == 0) { GameNames = names; if (names.Count == 0) Tell(g); } }      // a game Netbeast has no way of seeing: taken at its word
       // wait up to 3 minutes for the game to start (sign-ins, first-time setup), and for as long as its launcher is updating it
       DateTime began = DateTime.UtcNow, quiet = began; DateTime? done = null; bool updated = false;
       while (!Running(g, names)) {
-        if (session != mine) return;
+        if (p.Over) return;
         var now = DateTime.UtcNow; var w = GameUpdate.Check(g);
         if (w != null && w.What == LaunchWait.Kind.Updating) { updated = true; done = null; quiet = now; }
         else if (w != null) { if ((now - began).TotalMinutes < 20) quiet = now; }                    // waiting its turn
-        else if (updated && done == null) { done = quiet = now; names = Names(g); PlayTracker.GameNames = names; }      // (an update can bring new program files)
-        if ((now - quiet).TotalMinutes > 3) break;
+        else if (updated && done == null) { done = quiet = now; names = p.Names = Names(g); lock (gate) if (Current == g) GameNames = names; }      // (an update can bring new program files)
+        if ((now - quiet).TotalMinutes > Patience) break;
         if (w == null && done != null) w = new LaunchWait { Game = g, What = LaunchWait.Kind.Done };
         else if (w == null && names.Count > 0 && (now - began).TotalSeconds > 25) w = new LaunchWait { Game = g, What = LaunchWait.Kind.Slow };
-        if (w == null || !w.Busy || (now - began).TotalSeconds > 3) SetWait(w);
+        lock (gate) { if (p.Over) return; if (w == null || !w.Busy || (now - began).TotalSeconds > 3) SetWait(w); }
         Thread.Sleep(2000);
       }
-      if (session != mine) return;
-      if (!Running(g, names)) {                      // never saw it start
-        End();
-        if (names.Count > 0 && session == mine + 1) { SetWait(new LaunchWait { Game = g, What = LaunchWait.Kind.GaveUp }); }
+      if (!Running(g, names)) {                      // never saw it start: whatever was open before stays as it was
+        lock (gate) {
+          if (p.Over) return; Drop(null); if (open.Count == 0) Nothing(null); else { Interlocked.Increment(ref session); SetWait(null); } Raise();
+          if (names.Count > 0) SetWait(new LaunchWait { Game = g, What = LaunchWait.Kind.GaveUp });
+        }
         return;
       }
-      if (updated) Started = DateTime.Now;             // the update isn't time played
-      SetWait(null);
-      Detected = true; PerfReport.Begin(g); Raise();
-      // then until it has been closed for about 4 seconds
+      if (updated) p.Started = DateTime.Now;           // the update isn't time played
+      if (!Opened(p)) return;
+      // then until it has been closed for about 4 seconds (or 3 minutes, when Play was pressed again: it may be on its way back)
       var seen = DateTime.Now;
-      // poll every 2s and clear after 2 misses (~4s) so the app reflects a closed game quickly, with a small buffer against brief gaps
-      for (int gone = 0; session == mine && gone < 2; ) { Thread.Sleep(2000); if (Running(g, names)) { gone = 0; seen = DateTime.Now; } else gone++; }
-      PerfReport.End(g, seen - Started);
-      PlayHistory.Finished(g, seen - Started);          // record time played, even if the banner was closed early
-      Discord.Clear();                                   // remove the Discord presence now the game has closed
-      Discord.Announce(g, false);                         // post "Finished playing" to the Discord channel, if that's on
-      Saves.AfterPlaying(g);                             // back up its saves, when that's turned on
-      if (session == mine) End();
+      for (int gone = 0; !p.Over && (gone < 2 || (DateTime.UtcNow - p.Again).TotalMinutes < Patience); ) { Thread.Sleep(2000); if (Running(g, names)) { gone = 0; seen = DateTime.Now; p.Again = DateTime.MinValue; } else gone++; }
+      lock (gate) if (!p.Over && open.LastOrDefault() == p) PerfReport.End(g, seen - p.Front);
+      PlayHistory.Finished(g, seen - p.Started);        // record time played, even if the banner was closed early
+      Closed(p);
+      Discord.Announce(g, false);                       // post "Finished playing" to the Discord channel, if that's on
+      Saves.AfterPlaying(g);                            // back up its saves, when that's turned on
     } catch { }
   }
+  internal static double Patience = 3;                 // minutes to wait for a game to open
 }
 
 class NowPlayingBar : Control {
