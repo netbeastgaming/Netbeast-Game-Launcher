@@ -19,12 +19,12 @@ class WeatherCard : Control {
   public WeatherCard() {
     Size = new Size(192, 92); Cursor = Cursors.Hand; DoubleBuffered = true;
     timer.Tick += delegate { RefreshWeather(); };
-    timer.Start();
+    timer.Start(); OnAir.Changed += Render;
     Render();
   }
 
   protected override void Dispose(bool disposing) {
-    if (disposing) { timer.Dispose(); if (picture != null) picture.Dispose(); }
+    if (disposing) { OnAir.Changed -= Render; timer.Dispose(); if (picture != null) picture.Dispose(); }
     base.Dispose(disposing);
   }
 
@@ -124,9 +124,10 @@ class WeatherCard : Control {
     using (var bright = new SolidBrush(Color.FromArgb(220, 225, 235))) using (var dim = new SolidBrush(Color.FromArgb(190, 200, 215))) {
       g.DrawString(temp, Theme.Font(20, FontStyle.Bold), Brushes.White, x - 4, 6);
       float after = x + g.MeasureString(temp, Theme.Font(20, FontStyle.Bold)).Width;
-      if (place != "") g.DrawString(highLow, Theme.Font(8.5f, FontStyle.Bold), bright, new RectangleF(after, 20, Math.Max(1, Width - after - 6), 18), line);
+      var hl = highLow; if (after + g.MeasureString(hl, Theme.Font(8.5f, FontStyle.Bold)).Width > Width - 4) hl = hl.Replace("H ", "").Replace("   L ", "/");      // a narrow menu: 61/51
+      if (place != "") g.DrawString(hl, Theme.Font(8.5f, FontStyle.Bold), bright, new RectangleF(after, 20, Math.Max(1, Width - after - 6), 18), line);
       g.DrawString(sky + (wind != "" ? "  \u00B7  " + wind : ""), Theme.Font(9), Brushes.White, new RectangleF(x, 45, w, 18), line);
-      g.DrawString(place != "" ? place : highLow, Theme.Font(8.5f), dim, new RectangleF(x, 65, w, 18), line);
+      g.DrawString(place != "" ? (OnAir.Private ? OnAir.Instead : place) : highLow, Theme.Font(8.5f), dim, new RectangleF(x, 65, w, 18), line);
     }
   }
 

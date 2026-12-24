@@ -97,6 +97,7 @@ class MainForm : Form {
     monitor.SettingsHover += name => { if (name != null && name.IndexOf('\n') < 0) Sfx.Hover(); };
     grid.ControlAdded += (o, e) => { var tile = e.Control; tile.MouseEnter += delegate { Sfx.Hover(); }; };
     monitor.CpuTempClicked += () => { status.Text = "Starting the CPU temperature helper\u2026"; StartHelperNow(); };
+    if (!sampleMode && !Program.Linux) OnAir.Start(ui);
     if (!sampleMode && !Program.Linux) PlayTracker.FollowFront();             // with several games open: the one you're in
     // Streamer mode: notice games started outside Netbeast too, and show Just Chatting while nothing is running
     if (!sampleMode) new Thread(() => {
@@ -135,10 +136,9 @@ class MainForm : Form {
     var content = contentPanel = new Panel { Dock = DockStyle.Fill };
     // "Jump back in" strip: a short row of your most recently played games, above the full library
     recentWrap = new Panel { Dock = DockStyle.Top, Height = 0, Visible = false, BackColor = Theme.Bg };
-    var recentLbl = new Label { Text = "\u25B6  Jump back in", Dock = DockStyle.Top, Height = 26, ForeColor = Theme.Dim, Font = Theme.Font(10, FontStyle.Bold), Padding = new Padding(14, 4, 0, 0), UseMnemonic = false };
-    recentFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Padding = new Padding(8, 0, 0, 0), BackColor = Theme.Bg };
+    recentFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Padding = new Padding(16, 0, 0, 0), BackColor = Theme.Bg };
     recentFlow.Resize += delegate { FitRecent(); };
-    recentWrap.Controls.Add(recentFlow); recentWrap.Controls.Add(recentLbl);
+    recentWrap.Controls.Add(recentFlow);
     content.Controls.Add(grid); content.Controls.Add(recentWrap); content.Controls.Add(empty); content.Controls.Add(summaryBar); content.Controls.Add(nowPlaying);   // summaryBar under the games; the status line is in the bottom monitor bar
     content.Layout += delegate { CoverGames(); };
     // docked controls are laid out from the last added to the first
@@ -401,16 +401,21 @@ class MainForm : Form {
     streamBadge.Click += delegate { StreamerMode.Turn(!Settings.StreamerMode); StreamerSwitched(); };
     views.Controls.Add(streamBadge);
     views.Controls.Add(sortButton);
-    gridButton = ViewButton("\u25A6", "Grid view");
-    listButton = ViewButton("\u2630", "List view");
-    couchButton = ViewButton("\uD83D\uDCFA", "Couch mode: your games full screen, for a TV and a controller (F11)");
-    gridButton.Click += delegate { Docking.Hide(); SetView(false); };
-    listButton.Click += delegate { Docking.Hide(); SetView(true); };
-    couchButton.Click += delegate { OpenCouch(); };
-    views.Controls.Add(gridButton); views.Controls.Add(listButton); views.Controls.Add(couchButton);
+    // one View button instead of a row of them: grid or list, couch mode and minimal mode
+    viewButton = ViewButton("\u25A6  View", "How your games are shown"); viewButton.Width = 86; viewButton.Font = Theme.Font(10);
+    var viewMenu = new ContextMenuStrip { Renderer = new DarkMenu() };
+    viewMenu.Opening += delegate {
+      viewMenu.Items.Clear();
+      Action<string, bool, Action> item = (text, on, act) => { var i = new ToolStripMenuItem(text) { Checked = on, ForeColor = Color.White, BackColor = Theme.Panel }; i.Click += delegate { act(); }; viewMenu.Items.Add(i); };
+      item("Covers", !GameTile.ListMode, () => { Docking.Hide(); SetView(false); }); item("List", GameTile.ListMode, () => { Docking.Hide(); SetView(true); });
+      viewMenu.Items.Add(new ToolStripSeparator());
+      item("Couch mode (F11): full screen, for a TV", false, OpenCouch); item("Minimal mode: a small window with just your games", false, () => { Settings.Minimal = !Settings.Minimal; Settings.Save(); ApplyMinimal(); });
+    };
+    viewButton.Click += delegate { viewMenu.Show(viewButton, new Point(0, viewButton.Height)); };
+    views.Controls.Add(viewButton);
     // minimal mode: a small window with just your games
     minimalButton = ViewButton("\u25AD", "");
-    minimalButton.Click += delegate { Settings.Minimal = !Settings.Minimal; Settings.Save(); ApplyMinimal(); };
+    minimalButton.Click += delegate { Settings.Minimal = !Settings.Minimal; Settings.Save(); ApplyMinimal(); }; minimalButton.Visible = false;      // only in minimal mode, to leave it
     views.Controls.Add(minimalButton);
     // in minimal mode, Settings and Close-launchers move up here (and the Friends button is dropped)
     minSettingsButton = ViewButton("\u2699", "Settings");
@@ -449,7 +454,7 @@ class MainForm : Form {
   }
 
   // ---------- view: grid or list, and full screen ----------
-  Button gridButton, listButton, couchButton, playerButton, voiceButton, minimalButton, minSettingsButton, minCloseButton;
+  Button viewButton, playerButton, voiceButton, minimalButton, minSettingsButton, minCloseButton;
   bool minimalShown;
   Rectangle fullBounds;
   FormWindowState fullState;
@@ -462,7 +467,7 @@ class MainForm : Form {
     if (on) Docking.Hide();
     if (sidePanel != null) sidePanel.Visible = !on;
     if (streamBadge != null) streamBadge.Visible = !on;
-    foreach (var b in new[] { gridButton, listButton, couchButton, playerButton, voiceButton }) if (b != null) b.Visible = !on;
+    foreach (var b in new[] { viewButton, playerButton, voiceButton }) if (b != null) b.Visible = !on; if (minimalButton != null) minimalButton.Visible = on;
     if (minSettingsButton != null) minSettingsButton.Visible = on;      // Settings + Close-launchers show in the top bar only in minimal mode
     if (minCloseButton != null) minCloseButton.Visible = on;
     monitor.Compact = on;                                               // hide the bottom bar's buttons (incl. Friends) in minimal mode
@@ -638,13 +643,6 @@ class MainForm : Form {
   string lastStreamerMsg = "";
   bool badgeShown;
 
-  // the one-line status bar can't fit a long per-platform result (e.g. a YouTube error), which would push later platforms
-  // like TikTok off the end; cap each "Platform: result" segment so every platform stays visible. The STREAMER MODE badge's tip has the full text.
-  internal static string ShortStreamer(string msg) {
-    var parts = msg.Split(new[] { "  \u00B7  " }, StringSplitOptions.None);
-    for (int i = 0; i < parts.Length; i++) if (parts[i].Length > 46) parts[i] = parts[i].Substring(0, 45).TrimEnd() + "\u2026";
-    return string.Join("  \u00B7  ", parts);
-  }
   // ---------- a platform signed Netbeast out: ask to connect it again ----------
   readonly HashSet<string> toldLost = new HashSet<string>();
   bool askReconnect; ReconnectPrompt reconnectPrompt;
@@ -695,8 +693,7 @@ class MainForm : Form {
     streamBadge.FlatAppearance.MouseOverBackColor = Theme.Hover(streamBadge.BackColor);
     streamBadge.Visible = !Settings.Minimal;
     // the bottom bar's own row: always there while streamer mode is on
-    monitor.SetStreamer(!Settings.StreamerMode ? null : (lost.Count > 0 ? StreamHealth.Names(lost) + (lost.Count == 1 ? " needs" : " need") + " reconnecting" + (lastStreamerMsg != "" ? "  \u00B7  " : "") : "")
-      + (lastStreamerMsg != "" ? lastStreamerMsg : lost.Count > 0 ? "" : StreamerMode.NothingConnected ? "No platform connected yet \u2014 click here to connect one" : "On \u2014 your stream category follows your games"), lost.Count > 0);
+    if (!Settings.StreamerMode) monitor.SetStreams(null, null); else monitor.SetStreams(StreamState.Read(lastStreamerMsg, lost), StreamerMode.NothingConnected ? "No platform connected yet \u2014 click to connect one" : "On \u2014 your stream category follows your games");
     tips.SetToolTip(streamBadge, on ? "Streamer mode is on: your stream category follows your games. Click to turn it off." + (streamNote != "" ? "\n" + streamNote : "") : "Streamer mode is off. Click to turn it on.");
     FitViews();
   }
@@ -704,13 +701,13 @@ class MainForm : Form {
   // the top bar's button row sizes itself to the buttons showing
   void FitViews() {
     if (viewsPanel == null) return;
-    int w = 12 + 46 + 46;                                    // sort, minimal mode
+    int w = 12 + 46;                                         // sort
     if (!Settings.Minimal) {
-      w += 3 * 46;                                           // grid, list, couch mode
+      w += viewButton.Width + 6;                             // View
       if (playerButton != null) w += 46;                     // Spotify player
       if (voiceButton != null) w += 46;                      // voice commands
     } else {
-      w += 46;                                               // Settings (minimal)
+      w += 46 + 46;                                          // leave minimal mode, Settings (minimal)
       if (minCloseButton != null) w += 46;                   // Close launchers (minimal, Windows)
     }
     if (streamBadge != null && !Settings.Minimal) w += streamBadge.Width + 6;
@@ -726,8 +723,7 @@ class MainForm : Form {
   }
 
   void ShowViewButtons() {
-    gridButton.BackColor = GameTile.ListMode ? Theme.PanelHi : Theme.Accent;
-    listButton.BackColor = GameTile.ListMode ? Theme.Accent : Theme.PanelHi;
+    viewButton.Text = (GameTile.ListMode ? "\u2630" : "\u25A6") + "  View";
   }
 
   static readonly string[][] SortOptions = {
@@ -1223,7 +1219,7 @@ class MainForm : Form {
   // A game's cover has arrived: show it in the "Jump back in" strip too
   void RepaintRecent(Game g) {
     if (recentFlow == null || recentFlow.IsDisposed) return;
-    foreach (Control c in recentFlow.Controls) { var t = c as GameTile; if (t != null && t.Game == g) t.Invalidate(); }
+    foreach (Control c in recentFlow.Controls) { var t = c as GameTile; if (t != null && t.Game == g) t.Invalidate(); var h = c as HeroCard; if (h != null && h.Game == g) h.Invalidate(); }
   }
 
   // Populate the "Jump back in" strip with the most recently played games (only on the unfiltered grid view).
@@ -1231,21 +1227,30 @@ class MainForm : Form {
     if (recentWrap == null) return;
     while (recentFlow.Controls.Count > 0) recentFlow.Controls[0].Dispose();
     bool show = filter == "All" && search.Text.Trim() == "" && !GameTile.ListMode && !Settings.Minimal;
-    var recents = show ? games.Where(g => g.LastPlayed != null && !Settings.Hidden.Contains(g.Store) && !Settings.HiddenGames.Contains(g.Key)).OrderByDescending(g => g.LastPlayed).Take(6).ToList() : new List<Game>();
+    var recents = show ? games.Where(g => g.LastPlayed != null && !Settings.Hidden.Contains(g.Store) && !Settings.HiddenGames.Contains(g.Key)).OrderByDescending(g => g.LastPlayed).Take(12).ToList() : new List<Game>();
     if (recents.Count < 2) { recentWrap.Visible = false; recentWrap.Height = 0; return; }
-    foreach (var g in recents) {
-      var t = new GameTile(g) { Size = new Size(104, 150), Margin = new Padding(6, 2, 6, 2) };
+    // the last one played gets the wide card; the game that's running has its banner above already
+    var top = recents.FirstOrDefault(g => PlayTracker.Current == null || g.Key != PlayTracker.Current.Key) ?? recents[0]; heroSkips = PlayTracker.Current;
+    var hero = new HeroCard(top); hero.Play += Play; var hm = TileMenu(top); hero.ContextMenuStrip = hm; hero.Disposed += delegate { hm.Dispose(); }; recentFlow.Controls.Add(hero);
+    foreach (var g in recents.Where(x => x != top)) {
+      var t = new GameTile(g) { Size = new Size(112, 164), Margin = new Padding(6, 6, 6, 2) };
       t.Play += Play;
       recentFlow.Controls.Add(t);
     }
-    recentWrap.Height = 188; recentWrap.Visible = true;
+    recentWrap.Height = 180; recentWrap.Visible = true;
     FitRecent();
   }
 
   // Only whole tiles are shown: the older ones step aside when there's less room (the friends list is open, a small window)
   void FitRecent() {
-    int fit = Math.Max(1, (recentFlow.ClientSize.Width - recentFlow.Padding.Left) / 116);      // a tile and its margins
-    for (int i = 0; i < recentFlow.Controls.Count; i++) { var c = recentFlow.Controls[i]; if (c.Visible != i < fit || !recentWrap.Visible) c.Visible = i < fit; }
+    if (recentFlow.Controls.Count == 0) return;
+    const int tile = 124;                              // a tile and its margins; the wide card takes what the whole tiles leave over
+    int room = recentFlow.ClientSize.Width - 22 - 26 - SystemInformation.VerticalScrollBarWidth - 2, small =      // from the covers' left edge to their right one
+      Math.Max(0, Math.Min(recentFlow.Controls.Count - 1, (room - 380) / tile));
+    recentFlow.SuspendLayout();
+    recentFlow.Controls[0].Width = Math.Max(300, Math.Min(620, room - small * tile - (small > 0 ? 2 : 0)));
+    for (int i = 1; i < recentFlow.Controls.Count; i++) { var c = recentFlow.Controls[i]; bool on = i <= small; if (c.Visible != on || !recentWrap.Visible) c.Visible = on; }
+    recentFlow.ResumeLayout();
   }
 
   // Saved views: remember the current filter + sort + search under a name.
@@ -1659,6 +1664,7 @@ int updatesCount;
     foreach (var c in grid.Controls.Cast<Control>().Concat(recentFlow != null ? recentFlow.Controls.Cast<Control>() : new Control[0])) { var t = c as GameTile; if (t == null || t.Game == g || t.Game == PlayTracker.Pending || (w != null && t.Game == w.Game)) c.Invalidate(); }
   }
 
+  Game heroSkips;
   void PlayChanged() {
     if (IsDisposed) return;
     var g = PlayTracker.Current;
@@ -1667,6 +1673,7 @@ int updatesCount;
     var tip = g != null ? Program.AppName + " \u2014 playing " + g.Name : Program.AppName;
     tray.Text = tip.Length > 63 ? tip.Substring(0, 60) + "..." : tip;
     foreach (Control c in grid.Controls) { c.Invalidate(); var t = c as GameTile; if (t != null) tips.SetToolTip(t, TipFor(t.Game)); }
+    if (heroSkips != PlayTracker.Current && recentFlow != null) FillRecent();
     if (recentFlow != null) foreach (Control c in recentFlow.Controls) c.Invalidate();   // the "Jump back in" strip shows the same badge
   }
 
@@ -1739,7 +1746,7 @@ class GameGrid : FlowLayoutPanel {
     Dock = DockStyle.Fill; Padding = new Padding(13, 4, 13, 10); DoubleBuffered = true;
     HorizontalScroll.Maximum = 0; HorizontalScroll.Visible = false; HorizontalScroll.Enabled = false; AutoScroll = true;      // up and down only
     Resize += delegate { FitRows(); if (flakes != null) { int w = Math.Max(1, ClientSize.Width); for (int i = 0; i < flakes.Length; i++) if (flakes[i].X > w) flakes[i].X = (float)snowRnd.NextDouble() * w; } };   // keep snow within a resized grid
-    ControlAdded += (o, e) => { var t = e.Control as GameTile; if (t != null && t.Row) t.Width = RowWidth; };
+    ControlAdded += (o, e) => { var t = e.Control as GameTile; if (t != null) { if (t.Row) t.Width = RowWidth; else t.Size = CoverSize; } };
     snowTimer = new System.Windows.Forms.Timer { Interval = 40 };     // snow or fireworks behind the covers, in their season
     snowTimer.Tick += delegate {
       int show = Season(); if (show != shown) { shown = show; foreach (Control c in Controls) { var t = c as GameTile; if (t != null) t.SparkFrame(null); } Invalidate(); }      // (the last of the snow goes when its days are over)
@@ -1813,10 +1820,15 @@ class GameGrid : FlowLayoutPanel {
   }
   // list rows stretch across the whole width (leaving room for the scroll bar)
   int RowWidth { get { return Math.Max(300, Width - Padding.Horizontal - 18 - SystemInformation.VerticalScrollBarWidth); } }
+  // covers grow or shrink a little so a row of them always fills the width
+  Size CoverSize { get {
+    const int gap = 18; int room = Math.Max(Library.CoverW + gap, Width - Padding.Horizontal - SystemInformation.VerticalScrollBarWidth - 2);
+    int n = Math.Max(1, (int)Math.Round(room / (double)(Library.CoverW + gap))); int w = Math.Min(Library.CoverW + 60, room / n - gap); return new Size(w, w * Library.CoverH / Library.CoverW);
+  } }
   public void FitRows() {
-    int w = RowWidth;
+    int w = RowWidth; var cover = CoverSize;
     SuspendLayout();
-    foreach (Control c in Controls) { var t = c as GameTile; if (t != null && t.Row && t.Width != w) t.Width = w; }
+    foreach (Control c in Controls) { var t = c as GameTile; if (t == null) continue; if (t.Row) { if (t.Width != w) t.Width = w; } else if (t.Size != cover) t.Size = cover; }
     ResumeLayout();
   }
   public void Repaint(Game g) {

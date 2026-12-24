@@ -17,6 +17,7 @@ Get `Netbeast-Setup.exe`. Windows may warn that it doesn't recognize the app: [h
 - **Your category follows your game.** Start a game from Netbeast and your live category switches to it as soon as the game opens. With two games open, it goes with the one in front. Close the game and it goes back to the one you pick, such as Just Chatting. Works with Twitch, Kick, YouTube, Rumble and TikTok (TikTok needs StreamElements SE.Live).
 - **Your title can follow too**, if you turn that on.
 - **One button** in the top bar turns streamer mode on and off.
+- **Private things stay private.** While OBS or other streaming software is open, Netbeast hides your town and your friends' names.
 - **Chat without extra apps.** Discord, Steam chat and a Spotify player open inside Netbeast.
 - **Hands-free.** Say "Netbeast, open Fortnite" to start a game while you're live (Windows).
 - **See how it ran.** After you play, get a report with your average and slowest FPS and your highest temperatures.
@@ -86,8 +87,8 @@ Netbeast is new, and the best help is telling me what breaks. [Report a bug](../
 - **GOG without GOG Galaxy** (Windows): GOG games are DRM-free, so installed ones start straight from their own program. Sign in to GOG in Settings to see your whole owned library — games you haven't installed are marked, and Netbeast downloads and installs them itself, right in the app, with a progress bar, download speed and time remaining. No Galaxy needed. Your sign-in is stored encrypted for your Windows account only.
 - **Upcoming games**: the most-wanted games coming to Steam, soonest first, with countdowns. Refreshed in the background every 6 hours.
 - **IGDB game details** (optional): add free Twitch developer keys in Settings to get descriptions, release dates, ratings and cover art from IGDB.com.
-- **Grid or list view, sorting and favorites**: switch views from the top bar, sort by name, recently played, time played, store or size, and mark favorites.
-- **Couch mode**: your games full screen in big rows, for a TV and a controller (keyboard and mouse work too). Open it from the top bar, with F11, or with the View button on a controller.
+- **Grid or list view, sorting and favorites**: switch with **View** in the top bar, sort by name, recently played, time played, store or size, and mark favorites.
+- **Couch mode**: your games full screen in big rows, for a TV and a controller (keyboard and mouse work too). Open it with **View** in the top bar, F11, or the View button on a controller.
 - **Save backups**: back up your games' saves to a folder you choose (automatically after you play, or any time), keep the last 5 per game, and restore them. Save locations come from the [Ludusavi manifest](https://github.com/mtkennerly/ludusavi-manifest), compiled from [PCGamingWiki](https://www.pcgamingwiki.com/).
 - **Shader cache**: see how much space NVIDIA, AMD, Intel, DirectX and Steam shader caches use, and clear them to fix stutter after a driver update.
 - **See-through windows**: on at first. Turn them off or pick how see-through in Settings → Appearance.
