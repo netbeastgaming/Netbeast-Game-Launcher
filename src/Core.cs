@@ -79,11 +79,24 @@ static class Program {
     Themes.Apply();
     if (updated) Updater.CleanUp();
     bool playedIntro = !tray && !Settings.Minimal && oldPid == 0;
-    if (playedIntro) Application.Run(new Intro());
-    Application.Run(new MainForm(tray, wake) { JustUpdated = updated, FadeIn = playedIntro });
+    if (playedIntro) Application.Run(new Opening(() => new MainForm(tray, wake) { JustUpdated = updated }));
+    else Application.Run(new MainForm(tray, wake) { JustUpdated = updated });
     CloudSave.Finish();
     // The window (and its tray icon) is gone; end the process even if a download is still waiting on the network
     Environment.Exit(0);
+  }
+
+  // The intro, then the main window: it's made ready behind the intro's last picture, which then dissolves into it, with no gap in between
+  class Opening : ApplicationContext {
+    public Opening(Func<MainForm> make) {
+      var intro = new Intro();
+      intro.Over += delegate {
+        try {
+          var main = make(); main.Intro = intro; MainForm = main; main.Show();
+        } catch (Exception x) { intro.Finish(); CrashReport.Handle(x, "opening the main window"); ExitThread(); }
+      };
+      intro.Show();
+    }
   }
 
   public static void Report(Exception x) { CrashReport.Handle(x, "reported"); }
