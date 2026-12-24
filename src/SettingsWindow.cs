@@ -513,7 +513,7 @@ class SettingsWindow : Form {
     var title = new Label { Text = "Settings", Location = new Point(18, 18), AutoSize = true, Font = Theme.Font(14, FontStyle.Bold), ForeColor = Color.White };
     nav.Controls.Add(title);
     // search: shows only the settings that mention what you type
-    var searchBox = new Panel { Location = new Point(12, 56), Size = new Size(Nav - 24, 32), BackColor = Theme.PanelHi, Padding = new Padding(8, 6, 6, 2) };
+    var searchBox = new Card { Location = new Point(12, 56), Size = new Size(Nav - 24, 32), BackColor = Theme.PanelHi, Padding = new Padding(8, 6, 6, 2) };
     var search = new TextBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, BackColor = Theme.PanelHi, ForeColor = Color.White, Font = Theme.Font(10) };
     Theme.Placeholder(search, "Search settings");
     searchBox.Controls.Add(search);
@@ -524,7 +524,7 @@ class SettingsWindow : Form {
     foreach (var c in Categories) {
       if (!pages.ContainsKey(c[0])) continue;
       string name = c[0];
-      var b = Theme.FlatButton(c[1] + "   " + name, Nav - 24, 40);
+      var b = Theme.MenuButton(c[1] + "  " + name, Nav - 24, 40);
       b.Location = new Point(12, y); b.Font = Theme.Font(10.5f);
       b.Click += delegate { ShowPage(name); };
       nav.Controls.Add(b); navButtons[name] = b;
@@ -1069,7 +1069,7 @@ class SettingsWindow : Form {
     int y = 44;
     foreach (var m in mods) {
       string key = m[0];
-      var row = new Panel { Location = new Point(14, y), Size = new Size(452, 46), BackColor = Theme.PanelHi };
+      var row = new Card { Location = new Point(14, y), Size = new Size(452, 46), BackColor = Theme.PanelHi };
       row.Controls.Add(new Label { Text = m[1], Location = new Point(12, 6), AutoSize = true, ForeColor = Color.White, Font = Theme.Font(9.5f, FontStyle.Bold) });
       row.Controls.Add(new Label { Text = m[2], Location = new Point(12, 25), AutoSize = true, ForeColor = Theme.Dim, Font = Theme.Font(8) });
       bool on = get(key);
@@ -1111,7 +1111,7 @@ class SettingsWindow : Form {
   }
 
   static Panel Section(string title, int height) {
-    var p = new Panel { Width = 480, Height = height, BackColor = Theme.Panel, Margin = new Padding(0, 0, 0, 12) };
+    var p = new Card { Width = 480, Height = height, BackColor = Theme.Panel, Margin = new Padding(0, 0, 0, 12) };
     p.Controls.Add(new Label { Text = title, UseMnemonic = false, AutoSize = true, Location = new Point(14, 12), Font = Theme.Font(11, FontStyle.Bold), ForeColor = Color.White });
     return p;
   }

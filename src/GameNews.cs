@@ -149,7 +149,7 @@ class GameNewsWindow : Form {
     list.Dock = DockStyle.Fill; list.DrawMode = DrawMode.OwnerDrawFixed; list.ItemHeight = 66; list.BorderStyle = BorderStyle.None; list.IntegralHeight = false; list.BackColor = Theme.Bg; list.ForeColor = Color.White;
     list.DrawItem += (o, e) => Program.Try(() => DrawPost(e)); list.SelectedIndexChanged += delegate { ShowPost(); }; left.Controls.Add(list);
     state.Dock = DockStyle.Fill; state.TextAlign = ContentAlignment.MiddleCenter; state.ForeColor = Theme.Dim; state.Visible = false; left.Controls.Add(state);
-    var right = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 0, 16, 16) }; var card = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Panel, Padding = new Padding(20, 14, 6, 12) };
+    var right = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 0, 16, 16) }; var card = new Card { Dock = DockStyle.Fill, BackColor = Theme.Panel, Padding = new Padding(20, 14, 6, 12) };
     head.Dock = DockStyle.Top; head.Height = 54; head.Font = Theme.Font(14, FontStyle.Bold); head.UseMnemonic = false; head.AutoEllipsis = true; sub.Dock = DockStyle.Top; sub.Height = 26; sub.ForeColor = Theme.Dim; sub.Font = Theme.Font(9); sub.UseMnemonic = false;
     text.Dock = DockStyle.Fill; text.BorderStyle = BorderStyle.None; text.ReadOnly = true; text.BackColor = Theme.Panel; text.ForeColor = Color.FromArgb(222, 226, 236); text.Font = Theme.Font(10.5f); text.DetectUrls = true; text.ScrollBars = RichTextBoxScrollBars.Vertical; text.TabStop = false;
     text.LinkClicked += (o, e) => { Uri u; if (Uri.TryCreate(e.LinkText, UriKind.Absolute, out u) && (u.Scheme == "https" || u.Scheme == "http")) Program.Try(() => Program.Open(u.AbsoluteUri)); };

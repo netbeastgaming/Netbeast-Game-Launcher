@@ -126,7 +126,7 @@ class DealsWindow : Form {
   }
 
   Panel Row(Deal d) {
-    var row = new Panel { Size = new Size(524, 56), BackColor = Theme.Panel, Margin = new Padding(0, 0, 0, 8) };
+    var row = new Card { Size = new Size(524, 56), BackColor = Theme.Panel, Margin = new Padding(0, 0, 0, 8) };
     var chip = new Label { Text = d.Store, AutoSize = false, Size = new Size(56, 20), Location = new Point(12, 18), TextAlign = ContentAlignment.MiddleCenter, ForeColor = Color.White, BackColor = Theme.StoreColor(d.Store), Font = Theme.Font(8, FontStyle.Bold) };
     var name = new Label { Text = d.Title, Location = new Point(80, 9), AutoSize = true, ForeColor = Color.White, Font = Theme.Font(10, FontStyle.Bold) };
     var sub = new Label { Text = d.Label, Location = new Point(80, 31), AutoSize = true, ForeColor = d.IsFree ? Color.FromArgb(80, 230, 150) : Theme.Gold, Font = Theme.Font(8.75f, FontStyle.Bold) };

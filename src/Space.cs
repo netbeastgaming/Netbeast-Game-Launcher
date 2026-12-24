@@ -88,7 +88,7 @@ class SpaceWindow : Form {
   }
 
   Panel Row(Item i) {
-    var g = i.G; var row = new Panel { Size = new Size(654, 58), BackColor = Theme.Panel, Margin = new Padding(0, 0, 0, 6) };
+    var g = i.G; var row = new Card { Size = new Size(654, 58), BackColor = Theme.Panel, Margin = new Padding(0, 0, 0, 6) };
     var tick = new CheckBox { Location = new Point(12, 21), Size = new Size(18, 18), Checked = ticked.Contains(g.Key) }; tick.CheckedChanged += delegate { if (tick.Checked) ticked.Add(g.Key); else ticked.Remove(g.Key); int m = months[when.SelectedIndex]; var since = m == 0 ? DateTime.MaxValue : DateTime.Now.AddMonths(-m); Total(items.Where(x => x.Bytes > 0 && SpaceFinder.Unused(x.G, since, x.Installed)).OrderByDescending(x => x.Bytes).Take(60).ToList()); };
     var name = new Label { Text = g.Name, Location = new Point(38, 9), Size = new Size(380, 21), AutoEllipsis = true, UseMnemonic = false, Font = Theme.Font(10.5f, FontStyle.Bold) };
     var sub = new Label { Text = g.Store + (g.Drive != null ? "  \u00B7  " + Storage.Short(g.Drive) : "") + "  \u00B7  " + (g.LastPlayed.HasValue ? PlayHistory.Relative(g.LastPlayed.Value) : g.Store == "Steam" ? "Never played" : "Not played from Netbeast yet"), Location = new Point(39, 32), Size = new Size(380, 18), ForeColor = Theme.Dim, Font = Theme.Font(8.75f), AutoEllipsis = true, UseMnemonic = false };

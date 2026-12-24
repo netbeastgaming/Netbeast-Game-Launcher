@@ -87,7 +87,7 @@ class AchievementsWindow : Form {
     header.Resize += delegate { header.Invalidate(); };
 
     var bar = new Panel { Dock = DockStyle.Top, Height = 52, Padding = new Padding(18, 8, 18, 8) };
-    var searchBox = new Panel { Dock = DockStyle.Fill, BackColor = Theme.PanelHi, Padding = new Padding(10, 6, 10, 4) };
+    var searchBox = new Card { Dock = DockStyle.Fill, BackColor = Theme.PanelHi, Padding = new Padding(10, 6, 10, 4) };
     search.BackColor = Theme.PanelHi; search.ForeColor = Color.White;
     Theme.Placeholder(search, "Search achievements");
     search.TextChanged += delegate { Refill(); };
