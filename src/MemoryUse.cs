@@ -68,7 +68,14 @@ static class MemoryUse {
     var rows = Rows(); if (rows.Count == 0) return "";
     Func<Row, string> line = r => r.Name + "  \u2014  " + Storage.Size(r.Bytes);
     return "Using the most memory:\n" + string.Join("\n", rows.Where(r => !r.Ours).Take(5).Select(line).ToArray())
-      + "\n\nNetbeast:  " + Storage.Size(rows.Where(r => r.Ours).Sum(r => r.Bytes)) + " in all\n" + string.Join("\n", rows.Where(r => r.Ours).Select(line).ToArray());
+      + "\n\nNetbeast:  " + Storage.Size(rows.Where(r => r.Ours).Sum(r => r.Bytes)) + " in all\n" + string.Join("\n", Plain(rows).Select(line).ToArray());
+  }
+
+  // On screen, the pages (Spotify, Discord, Steam chat) are one row; memory.log says which ones they are
+  internal static List<Row> Plain(List<Row> rows) {
+    var app = rows.Where(r => r.Ours && r.Name == "Netbeast").ToList(); long rest = rows.Where(r => r.Ours && r.Name != "Netbeast").Sum(r => r.Bytes);
+    if (rest > 0) app.Add(new Row { Name = "External plugins", Bytes = rest, Ours = true });
+    return app;
   }
 
   static Timer note;
