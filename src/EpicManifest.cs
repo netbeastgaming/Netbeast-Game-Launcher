@@ -12,10 +12,10 @@ class EpicManifest {
 
   // Are the game's files really here, or was it removed and only leftovers stayed? A few small ones may be missing (you or a mod changed something)
   public bool Complete(string folder) {
-    if (Exe == "" || !File.Exists(Path.Combine(folder, Exe))) return false;
+    if (Exe != "" && !File.Exists(Path.Combine(folder, Exe))) return false;
     try {
       long all = 0, gone = 0; foreach (var f in Files(file)) { all += f.Value; if (!File.Exists(Path.Combine(folder, f.Key))) gone += f.Value; }
-      return all == 0 || gone <= all / 50;
+      return all == 0 ? Exe != "" : gone <= all / 50;
     } catch { return true; }                                 // a manifest it can't read any further: the program is there, so it's given a try
   }
   // Every file with its size. Optional parts (other languages) are left out
@@ -41,7 +41,7 @@ class EpicManifest {
   public static EpicManifest For(string folder) {
     try {
       var store = new DirectoryInfo(Path.Combine(folder, ".egstore")); if (!store.Exists) return null;
-      foreach (var f in store.GetFiles("*.manifest").OrderByDescending(f => f.LastWriteTimeUtc)) { var m = Read(f.FullName); if (m != null && m.Exe != "") { m.file = f.FullName; return m; } }
+      foreach (var f in store.GetFiles("*.manifest").OrderByDescending(f => f.LastWriteTimeUtc)) { var m = Read(f.FullName); if (m != null && (m.Exe != "" || m.Version != "")) { m.file = f.FullName; return m; } }
     } catch { }
     return null;
   }
