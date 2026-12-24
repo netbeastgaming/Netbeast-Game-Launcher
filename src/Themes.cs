@@ -56,7 +56,7 @@ static class Themes {
       new ThemePreset("4th of July", C(12, 14, 22), C(20, 24, 38), C(30, 36, 56), C(46, 54, 80), C(220, 50, 70), C(70, 130, 255))),
     new Holiday("Halloween", "Happy Halloween", "\uD83C\uDF83", 10, 24, 10, 31,
       new ThemePreset("Halloween", C(16, 12, 20), C(28, 20, 34), C(42, 30, 50), C(62, 46, 72), C(255, 120, 30), C(175, 95, 235))),
-    new Holiday("the holidays", "Happy Holidays", "\uD83C\uDF84", 12, 20, 12, 27,
+    new Holiday("the holidays", "Happy Holidays", "\uD83C\uDF84", 12, 20, 12, 25,
       new ThemePreset("Holiday (Christmas)", C(12, 18, 14), C(20, 30, 24), C(30, 44, 36), C(46, 64, 52), C(222, 52, 62), C(70, 200, 120))) };
 
   // the holiday looks, also pickable by name in the Theme manager (the auto dress-up above still applies during each date range)
