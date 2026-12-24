@@ -217,7 +217,10 @@ class GameTile : Control {
       if (PlayTracker.On(Game)) LaunchStop.Draw(g, cx, cy, 18, true);
       else {
         using (var b = new SolidBrush(Theme.Accent)) g.FillEllipse(b, cx - 18, cy - 18, 36, 36);
-        g.FillPolygon(Brushes.White, new[] { new PointF(cx - 5, cy - 9), new PointF(cx - 5, cy + 9), new PointF(cx + 10, cy) });
+        if (Game.NotInstalled) {                               // a download arrow, like on the covers
+          using (var pen = new Pen(Color.White, 3) { StartCap = LineCap.Round, EndCap = LineCap.Round }) { g.DrawLine(pen, cx, cy - 9, cx, cy + 3); g.DrawLine(pen, cx - 7, cy + 10, cx + 7, cy + 10); }
+          g.FillPolygon(Brushes.White, new[] { new PointF(cx - 7, cy - 1), new PointF(cx + 7, cy - 1), new PointF(cx, cy + 7) });
+        } else g.FillPolygon(Brushes.White, new[] { new PointF(cx - 5, cy - 9), new PointF(cx - 5, cy + 9), new PointF(cx + 10, cy) });
       }
       right -= 50;
     }
