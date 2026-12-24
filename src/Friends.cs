@@ -243,8 +243,7 @@ class FriendsPanel : Panel {
 
   // first time: how to get a Steam Web API key, and a box to paste it in
   void ShowSetup(string problem) {
-    header.Text = "Connect your Steam friends list";
-    list.Controls.Clear();
+    header.Text = "Connect your Steam friends list"; Empty();
     var note = new Label { Location = new Point(6, 8), Size = new Size(268, 214), ForeColor = Color.Gainsboro, Font = Theme.Font(9.5f),
       Text = "Steam shares your friends list with apps through a free Steam Web API key.\n\n1. Open Steam's key page below and sign in.\n2. For \u201CDomain\u201D type netbeast (any name works), tick the box, and click Register.\n3. Copy the key and paste it here.\n\nYour Steam profile's \u201CFriends List\u201D privacy must be Public." };
     var link = new LinkLabel { Text = "Open Steam's key page", AutoSize = true, Location = new Point(6, 226), LinkColor = Theme.Cyan, ActiveLinkColor = Color.White };
@@ -270,7 +269,7 @@ class FriendsPanel : Panel {
 
   void Reload() {
     int mine = ++round;
-    header.Text = "Loading your friends\u2026";
+    if (made.Count == 0) header.Text = "Loading your friends\u2026";          // (every minute after that: quietly)
     ThreadPool.QueueUserWorkItem(delegate {
       string problem = null; List<SteamFriend> got = null;
       try { got = SteamFriends.Fetch(out problem); } catch (Exception x) { problem = "Couldn't load your friends: " + x.Message; }
@@ -284,8 +283,7 @@ class FriendsPanel : Panel {
   }
 
   void ShowProblem(string problem) {
-    header.Text = "Couldn't load your friends";
-    list.Controls.Clear();
+    header.Text = "Couldn't load your friends"; Empty();
     list.Controls.Add(new Label { Location = new Point(6, 8), Size = new Size(268, 110), ForeColor = Color.Gainsboro, Font = Theme.Font(9.5f), Text = problem ?? "" });
     if ((problem ?? "").Contains("Privacy")) {
       var privacy = new LinkLabel { Text = "Open my Steam privacy settings", AutoSize = true, Location = new Point(6, 122), LinkColor = Theme.Cyan, ActiveLinkColor = Color.White };
@@ -294,12 +292,17 @@ class FriendsPanel : Panel {
     }
   }
 
+  Dictionary<string, FriendRow> made = new Dictionary<string, FriendRow>(); string shown;
+  void Empty() { made.Clear(); shown = null; foreach (var c in list.Controls.Cast<Control>().ToList()) { list.Controls.Remove(c); c.Dispose(); } }
   void ShowFriends(List<SteamFriend> all) {
     int on = all.Count(f => f.Online), playing = all.Count(f => f.InGame);
     header.Text = all.Count == 0 ? "No friends on your Steam friends list yet" : playing + " playing \u00B7 " + on + " online \u00B7 " + all.Count + " friends";
+    // The rows stay, and one is only drawn again when something about that friend changed: making them all again every minute flashes
+    var shape = Settings.FriendsOffline + " " + string.Join(" ", all.Select(f => (f.Order == 0 ? 0 : f.Online ? 1 : 2) + ":" + f.Id).ToArray());
+    if (made.Count > 0 && shape == shown) { foreach (var f in all) { FriendRow had; if (made.TryGetValue(f.Id, out had)) had.Set(f); } return; }
     list.SuspendLayout();
-    var scroll = list.AutoScrollPosition;
-    list.Controls.Clear();
+    var scroll = list.AutoScrollPosition; list.AutoScrollPosition = Point.Empty; var keep = made; made = new Dictionary<string, FriendRow>(); shown = shape;
+    foreach (var c in list.Controls.Cast<Control>().Where(c => !(c is FriendRow)).ToList()) { list.Controls.Remove(c); c.Dispose(); }
     int y = 4; int group = -1;
     foreach (var f in all) {
       int g = f.Order == 0 ? 0 : f.Online ? 1 : 2;
@@ -313,27 +316,31 @@ class FriendsPanel : Panel {
         list.Controls.Add(title); y += 28;
       }
       if (g == 2 && !Settings.FriendsOffline) continue;
-      var row = new FriendRow(f) { Location = new Point(0, y), Width = list.ClientSize.Width - 4, Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right };
+      FriendRow row; if (keep.TryGetValue(f.Id, out row)) { keep.Remove(f.Id); made[f.Id] = row; row.Set(f); row.Location = new Point(0, y); y += row.Height + 4; continue; }
+      made[f.Id] = row = new FriendRow(f) { Location = new Point(0, y), Width = list.ClientSize.Width - 4, Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right };
       tips.SetToolTip(row, "Double-click to chat. Right-click for more.");
-      row.DoubleClick += delegate { if (Settings.SteamAppChat) SteamChat.InSteam(f.Id); else SteamChat.Open(f.Id, f.Name); };
+      var mine = row; row.DoubleClick += delegate { if (Settings.SteamAppChat) SteamChat.InSteam(f.Id); else SteamChat.Open(f.Id, mine.Name1); };
       var menu = new ContextMenuStrip { Renderer = new DarkMenu() };
-      menu.Items.Add("Chat in Netbeast", null, delegate { SteamChat.Open(f.Id, f.Name); });
+      menu.Items.Add("Chat in Netbeast", null, delegate { SteamChat.Open(f.Id, mine.Name1); });
       menu.Items.Add("Chat in the Steam app", null, delegate { SteamChat.InSteam(f.Id); });
       menu.Items.Add("View Steam profile", null, delegate { Program.Try(() => Program.Open("https://steamcommunity.com/profiles/" + f.Id)); });
       var always = new ToolStripMenuItem("Double-click opens the Steam app"); always.Click += delegate { Settings.SteamAppChat = !Settings.SteamAppChat; Settings.Save(); }; menu.Items.Add(always); menu.Opening += delegate { always.Checked = Settings.SteamAppChat; };
       var signOut = new ToolStripMenuItem("Sign out of Steam chat"); signOut.Click += delegate { SteamChat.SignOut(FindForm()); };
       var quit = new ToolStripMenuItem("Close Steam chat completely"); quit.Click += delegate { SteamChat.Quit(); }; menu.Items.Add(quit);
       menu.Items.Add(signOut); menu.Opening += delegate { signOut.Visible = SteamChat.SignedInBefore; quit.Visible = SteamChat.Running; };
-      row.ContextMenuStrip = menu;
+      row.ContextMenuStrip = menu; row.Disposed += delegate { menu.Dispose(); };
       list.Controls.Add(row); y += row.Height + 4;
     }
+    foreach (var old in keep.Values) { list.Controls.Remove(old); old.Dispose(); }
     list.ResumeLayout();
     Program.Try(() => list.AutoScrollPosition = new Point(-scroll.X, -scroll.Y));
   }
 
   class FriendRow : Control {
-    readonly SteamFriend f; bool hover;
-    public FriendRow(SteamFriend friend) { f = friend; Height = 52; DoubleBuffered = true; Cursor = Cursors.Hand; SetStyle(ControlStyles.ResizeRedraw, true); }
+    SteamFriend f; bool hover; string look; public string Name1 { get { return f.Name; } }
+    static string Look(SteamFriend f) { return f.Name + "|" + f.Status + "|" + f.Online + f.InGame + "|" + f.AvatarUrl + "|" + (f.Avatar != null) + "|" + OnAir.Private; }
+    public void Set(SteamFriend friend) { f = friend; var now = Look(f); if (now == look) return; look = now; Invalidate(); }
+    public FriendRow(SteamFriend friend) { f = friend; look = Look(f); Height = 52; DoubleBuffered = true; Cursor = Cursors.Hand; SetStyle(ControlStyles.ResizeRedraw, true); }
     protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hover = true; Invalidate(); Sfx.Hover(); }
     protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = false; Invalidate(); }
     protected override void OnPaint(PaintEventArgs e) {
