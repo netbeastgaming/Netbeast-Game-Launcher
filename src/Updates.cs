@@ -27,7 +27,7 @@ static class GameUpdates {
       foreach (var g in games) {
         if (g.NotInstalled) continue;
         if (g.Store == "Epic" && Behind(g, epic)) Reread(g);                 // may have been updated since the library was read
-        var w = UpdateNow.Gog(g) ?? GameUpdate.Check(g); if (w == null && (Behind(g, epic) || (behind.Contains(g.Key) && !(g.Store == "Battle.net" && Caught(g))))) w = new LaunchWait { Game = g, What = LaunchWait.Kind.Queued };
+        var ours = Installs.For(g); var w = ours != null ? new LaunchWait { Game = g, What = LaunchWait.Kind.Updating, Percent = ours.Percent, Got = ours.Got, Total = ours.Total } : UpdateNow.Gog(g) ?? GameUpdate.Check(g); if (w == null && (Behind(g, epic) || (behind.Contains(g.Key) && !(g.Store == "Battle.net" && Caught(g))))) w = new LaunchWait { Game = g, What = LaunchWait.Kind.Queued };
         if (w != null) now[g.Key] = w;
       }
       var was = found; found = now;
@@ -106,15 +106,23 @@ class UpdatesWindow : Form {
     sub.Text = more && rows.Count == 0 ? "Checking\u2026" : rows.Count == 0 ? "Everything Netbeast can check is up to date." : rows.Count == 1 ? "1 game has an update." : rows.Count + " games have an update.";
     foot.Text = "Netbeast can see updates for Steam, Epic, GOG and Battle.net games. " + (games.Any(g => g.Store == "Xbox") ? "Xbox games update through the Microsoft Store." : "")
       + (GameUpdates.EpicNote != "" ? "\n" + GameUpdates.EpicNote : "") + (!Program.Linux && games.Any(g => g.Store == "GOG") && !GogAccount.SignedIn ? "\nSign in to GOG in Settings \u2192 Games to check and update GOG games." : "");
+    var jobs = Installs.List().Where(j => !j.Update).ToList(); if (jobs.Count > 0) sub.Text = jobs.Count + (jobs.Count == 1 ? " game is being installed.  " : " games are being installed.  ") + (rows.Count == 0 ? "" : sub.Text);
     var ls = launchers; HashSet<string> st; lock (starting) st = new HashSet<string>(starting); bool bad;
-    var now = string.Join("\n", rows.Select(k => k.Key.Key + k.Value.What + k.Value.Percent + k.Value.Got + UpdateNow.Said(k.Key, out bad)).Concat(order.Where(ls.ContainsKey).Select(l => l + ls[l] + st.Contains(l))).ToArray());
+    var now = string.Join("\n", rows.Select(k => k.Key.Key + k.Value.What + k.Value.Percent + k.Value.Got + UpdateNow.Said(k.Key, out bad)).Concat(jobs.Select(j => j.Game.Key + j.Word + j.Line)).Concat(order.Where(ls.ContainsKey).Select(l => l + ls[l] + st.Contains(l))).ToArray());
     if (now == shown) return; shown = now;
     all.Visible = rows.Any(k => k.Value.What == LaunchWait.Kind.Queued) || ls.Any(l => !l.Value);
     var at = flow.AutoScrollPosition; flow.SuspendLayout(); foreach (Control c in flow.Controls.Cast<Control>().ToList()) c.Dispose(); flow.Controls.Clear();
+    foreach (var j in jobs) flow.Controls.Add(InstallRow(j));
     foreach (var k in rows) flow.Controls.Add(Row(k.Key, k.Value));
     if (ls.Count > 0) flow.Controls.Add(new Label { Text = "Launchers", Size = new Size(570, 28), TextAlign = ContentAlignment.BottomLeft, ForeColor = Theme.Accent, Font = Theme.Font(11, FontStyle.Bold), Margin = new Padding(0, rows.Count > 0 ? 6 : 0, 0, 6) });
     foreach (var l in order.Where(ls.ContainsKey)) flow.Controls.Add(LauncherRow(l, ls[l], st.Contains(l)));
     flow.ResumeLayout(); flow.AutoScrollPosition = new Point(-at.X, -at.Y);
+  }
+  Control InstallRow(Install j) {
+    var row = new Card { Size = new Size(576, 54), BackColor = Theme.Panel, Margin = new Padding(0, 0, 0, 6) };
+    row.Controls.Add(new Label { Text = j.Game.Name + (j.Now == Install.State.Working && j.Percent >= 0 ? "  \u00B7  " + j.Percent + "%" : ""), Location = new Point(14, 8), Size = new Size(440, 21), AutoEllipsis = true, UseMnemonic = false, Font = Theme.Font(10.5f, FontStyle.Bold) });
+    row.Controls.Add(new Label { Text = j.Line, Location = new Point(14, 30), Size = new Size(440, 20), AutoEllipsis = true, UseMnemonic = false, ForeColor = j.Now == Install.State.Failed ? Color.FromArgb(255, 190, 70) : Theme.Dim, Font = Theme.Font(8.5f) });
+    var b = Small("Show", 96, Theme.PanelHi); b.Location = new Point(466, 12); b.Click += delegate { InstallWindow.Open(this, j.Game); BeginInvoke((Action)(() => Fill(false))); }; row.Controls.Add(b); return row;
   }
   Control Row(Game g, LaunchWait w) {
     var row = new Card { Size = new Size(576, 54), BackColor = Theme.Panel, Margin = new Padding(0, 0, 0, 6) }; bool bad; var said = UpdateNow.Said(g, out bad); bool on = w.What == LaunchWait.Kind.Updating;

@@ -31,7 +31,8 @@ static class UpdateNow {
     if (g.Store == "Steam") {
       Say(g, "Asking Steam\u2026", false, 4); lock (gate) { steam.Add(g); if (steamOn) return; steamOn = true; }
       Run(AskSteam);
-    } else if (g.Store == "Epic") { Say(g, "Asking Epic\u2026", false, 4); Run(() => AskEpic(g)); }
+    } else if (Installs.Ours(g) && EpicAccount.SignedIn) Installs.Renew(g);                       // Epic's launcher doesn't know it: Netbeast updates it itself
+    else if (g.Store == "Epic") { Say(g, "Asking Epic\u2026", false, 4); Run(() => AskEpic(g)); }
     else if (g.Store == "GOG") {
       if (g.GogAddOns) { Say(g, "It has add-ons, so update it on GOG's page or in GOG Galaxy, to keep them matching.", false, 2); Program.Try(() => { if (!LauncherOpened("GOG")) Program.Open("https://www.gog.com/account"); }); return; }
       Say(g, "Waiting its turn\u2026", false, 600); lock (gate) { gog.Add(g); if (gogOn) return; gogOn = true; }
