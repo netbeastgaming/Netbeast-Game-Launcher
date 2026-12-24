@@ -33,7 +33,7 @@ class HoverTips : IDisposable {
   // Is the mouse really on this control, with no other window over it there? Whichever window is the active one
   public static bool On(Control c) {
     if (c == null || c.IsDisposed || !c.IsHandleCreated || !c.Visible) return false; var p = Cursor.Position; if (!c.RectangleToScreen(c.ClientRectangle).Contains(p)) return false; if (Program.Linux) return true;
-    var at = Control.FromChildHandle(WindowFromPoint(p)); return at != null && (at == c || c.Contains(at) || at is TipWindow);
+    Control at; try { at = Control.FromChildHandle(WindowFromPoint(p)); } catch (EntryPointNotFoundException) { return true; } return at != null && (at == c || c.Contains(at) || at is TipWindow);
   }
   public void Dispose() { HideNow(); tick.Dispose(); if (window != null) window.Dispose(); }
 
