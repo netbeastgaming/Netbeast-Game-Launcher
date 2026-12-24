@@ -44,8 +44,10 @@ class HoverTips : IDisposable {
     protected override CreateParams CreateParams { get { var c = base.CreateParams; c.ExStyle |= 0x08000000 | 0x80 | 0x20 | 0x8; return c; } }        // never takes the keyboard or clicks, always on top
     public void Say(string t) { if (t == text) return; text = t; var s = TextRenderer.MeasureText(t, Font, new Size(440, 2000), F); BackColor = Theme.PanelHi; Size = new Size(s.Width + 18, s.Height + 14); if (Visible) { Keep(); Invalidate(); } }
     // Under the mouse. Near the bottom of the screen: above what it's about
-    public void At(Point p, Rectangle on) { var area = Screen.FromPoint(p).Bounds; int y = p.Y + 22; if (y + Height > area.Bottom - 4) y = Math.Min(p.Y, on.Top) - Height - 6; Location = new Point(p.X + 8, y); Keep(); }
-    void Keep() { var a = Screen.FromPoint(new Point(Left + Width / 2, Top + Height / 2)).Bounds; Location = new Point(Math.Max(a.Left + 4, Math.Min(Left, a.Right - Width - 4)), Math.Max(a.Top + 4, Math.Min(Top, a.Bottom - Height - 4))); }
+    Rectangle area;                                   // the monitor the mouse is on: it never leaves that one
+    public void At(Point p, Rectangle on) { At(p, on, Screen.FromPoint(p).Bounds); }
+    internal void At(Point p, Rectangle on, Rectangle screen) { area = screen; int y = p.Y + 22; if (y + Height > area.Bottom - 4) y = Math.Min(p.Y, on.Top) - Height - 6; Location = new Point(p.X + 8, y); Keep(); }
+    void Keep() { var a = area; if (a.Width == 0) return; Location = new Point(Math.Max(a.Left + 4, Math.Min(Left, a.Right - Width - 4)), Math.Max(a.Top + 4, Math.Min(Top, a.Bottom - Height - 4))); }
     protected override void OnPaint(PaintEventArgs e) { using (var p = new Pen(Theme.Line)) e.Graphics.DrawRectangle(p, 0, 0, Width - 1, Height - 1); TextRenderer.DrawText(e.Graphics, text, Font, new Rectangle(9, 7, Width - 14, Height - 10), ForeColor, F); }
   }
 }
