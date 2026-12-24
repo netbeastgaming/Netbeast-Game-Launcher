@@ -1556,7 +1556,7 @@ int updatesCount;
       }
       status.Text = "Started " + g.Name;
       PlayTracker.Begin(g);
-      LauncherCloser.Watch(g);
+      LauncherCloser.Watch(g); LauncherCloser.WatchUbisoft(g);
       LauncherCloser.Minimize(g);
     } catch (Exception x) {
       MessageBox.Show(this, x.Message, "Couldn't start " + g.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning);

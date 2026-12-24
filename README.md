@@ -67,7 +67,7 @@ Netbeast is new, and the best help is telling me what breaks. [Report a bug](../
 - **Emulators and ROMs**: set up your emulators (RetroArch, standalone emulators and so on) and ROM folders in Settings, and your ROMs appear in the library with clean names and the system on each tile.
 - **Cover art grid**: Steam covers, sharp program icons for everything else, store filters with counts, and instant search.
 - **Launcher-free hint**: a gold star marks games that show no sign of needing a launcher or anti-cheat (a best guess).
-- **Close launchers after playing** (Windows): about a minute after you quit a game started from Netbeast, its launcher is closed.
+- **Close launchers after playing** (Windows): about half a minute after you quit a game started from Netbeast, its launcher is closed.
 - **Live system bar**: CPU, RAM and GPU load, GPU temperature, and a system specs line.
 - **Weather card**: current conditions plus today's high and low, with a city picker.
 - **Game news ticker**: scrolling headlines from PC Gamer, GameSpot, Polygon and Rock Paper Shotgun; click one to read it. Off at first; turn it on in Settings.
