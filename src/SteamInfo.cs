@@ -20,14 +20,14 @@ static class SteamInfo {
   public static Dictionary<string, Launch> Read(string appinfoPath, ICollection<string> appIds) {
     var result = new Dictionary<string, Launch>();
     var wanted = new HashSet<uint>(appIds.Select(a => { uint v; return uint.TryParse(a, out v) ? v : 0; }).Where(v => v != 0));
-    if (wanted.Count == 0 || !File.Exists(appinfoPath)) return result;
+    if (wanted.Count == 0 || !Any(appinfoPath)) return result;
     try { ReadInto(appinfoPath, wanted, result); } catch { }   // a damaged or unknown file: keep whatever was read, Steam starts the rest
     return result;
   }
 
   // What Steam calls a game's folder, and about how big it is (0: it doesn't say)
   public static bool Install(string appinfoPath, string id, out string folder, out long size) {
-    string f = null; long s = 0; uint v; folder = null; size = 0; if (!uint.TryParse(id, out v) || !File.Exists(appinfoPath)) return false;
+    string f = null; long s = 0; uint v; folder = null; size = 0; if (!uint.TryParse(id, out v) || !Any(appinfoPath)) return false;
     try { Each(appinfoPath, new HashSet<uint> { v }, (app, info) => { f = info["config"] == null ? null : info["config"].Text("installdir"); s = Depots(info["depots"]); }); } catch { }
     folder = f; size = s; return !string.IsNullOrEmpty(f) && f.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && f.Trim('.', ' ') != "";
   }
@@ -41,7 +41,22 @@ static class SteamInfo {
     return all;
   }
   static void ReadInto(string appinfoPath, HashSet<uint> wanted, Dictionary<string, Launch> result) { Each(appinfoPath, wanted, (app, info) => { var l = Pick(info); if (l != null) result[app] = l; }); }
+  // Since late 2026 Steam keeps it in 256 small files instead (appcache/appinfo/appinfo_00.vdf ...): an index of the apps in it, the names used, then each app's details
+  static string Parts(string appinfoPath) { var d = Path.Combine(Path.GetDirectoryName(appinfoPath), "appinfo"); return Directory.Exists(d) && Directory.EnumerateFiles(d, "appinfo_*.vdf").Any() ? d : null; }
+  static bool Any(string appinfoPath) { return File.Exists(appinfoPath) || Parts(appinfoPath) != null; }
+  static void Part(string file, HashSet<uint> wanted, Action<string, Node> found) {
+    byte[] b; using (var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) { b = new byte[s.Length]; int n = 0, k; while (n < b.Length && (k = s.Read(b, n, b.Length - n)) > 0) n += k; }
+    if (b.Length < 44 || BitConverter.ToUInt32(b, 0) != 0x0756442A) return; int count = BitConverter.ToInt32(b, 16), index = BitConverter.ToInt32(b, 20), names = BitConverter.ToInt32(b, 24), length = BitConverter.ToInt32(b, 28);
+    if (count <= 0 || index != count * 80L || names < 0 || length < 0 || 44L + index + length > b.Length) return; string[] strings = null; long data = 44L + index + length;
+    using (var r = new BinaryReader(new MemoryStream(b))) for (int i = 0; i < count; i++) {
+      int at = 44 + i * 80; uint app = BitConverter.ToUInt32(b, at); if (!wanted.Contains(app)) continue;
+      if (strings == null) { r.BaseStream.Position = 44 + index; strings = new string[names]; for (int k = 0; k < names; k++) strings[k] = CString(r); }
+      long from = data + BitConverter.ToUInt32(b, at + 4), size = BitConverter.ToUInt32(b, at + 8); if (size <= 20 || from + size > b.Length) continue;
+      try { r.BaseStream.Position = from + 20; var root = ReadObject(r, strings, from + size); found(app.ToString(), root["appinfo"] ?? root); } catch { }        // (20: a checksum)
+    }
+  }
   static void Each(string appinfoPath, HashSet<uint> wanted, Action<string, Node> found) {
+    var parts = Parts(appinfoPath); if (parts != null && !File.Exists(appinfoPath)) { foreach (var f in Directory.GetFiles(parts, "appinfo_*.vdf")) try { Part(f, wanted, found); } catch { } return; }
     using (var f = new FileStream(appinfoPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
     using (var r = new BinaryReader(f)) {
       uint magic = r.ReadUInt32();
