@@ -325,9 +325,10 @@ class FriendsPanel : Panel {
       menu.Items.Add("Chat in the Steam app", null, delegate { SteamChat.InSteam(f.Id); });
       menu.Items.Add("View Steam profile", null, delegate { Program.Try(() => Program.Open("https://steamcommunity.com/profiles/" + f.Id)); });
       var always = new ToolStripMenuItem("Double-click opens the Steam app"); always.Click += delegate { Settings.SteamAppChat = !Settings.SteamAppChat; Settings.Save(); }; menu.Items.Add(always); menu.Opening += delegate { always.Checked = Settings.SteamAppChat; };
+      var same = new ToolStripMenuItem("Use the Steam app\u2019s sign-in for chat"); same.Click += delegate { Settings.SteamChatApp = !Settings.SteamChatApp; Settings.Save(); SteamChat.Quit(); }; menu.Items.Add(same); menu.Opening += delegate { same.Checked = Settings.SteamChatApp; same.Visible = !Program.Linux && !string.IsNullOrEmpty(StoreIcons.LauncherExe("Steam")); };
       var signOut = new ToolStripMenuItem("Sign out of Steam chat"); signOut.Click += delegate { SteamChat.SignOut(FindForm()); };
       var quit = new ToolStripMenuItem("Close Steam chat completely"); quit.Click += delegate { SteamChat.Quit(); }; menu.Items.Add(quit);
-      menu.Items.Add(signOut); menu.Opening += delegate { signOut.Visible = SteamChat.SignedInBefore; quit.Visible = SteamChat.Running; };
+      menu.Items.Add(signOut); menu.Opening += delegate { signOut.Visible = SteamChat.SignedInBefore && !SteamDock.Use; quit.Visible = SteamChat.Running; };
       row.ContextMenuStrip = menu; row.Disposed += delegate { menu.Dispose(); };
       list.Controls.Add(row); y += row.Height + 4;
     }

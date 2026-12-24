@@ -56,7 +56,7 @@ static class LauncherCloser {
   [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr p);
   [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr h, out int pid);
   [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
-  static List<KeyValuePair<IntPtr, string>> SteamWindows() {
+  internal static List<KeyValuePair<IntPtr, string>> SteamWindows() {
     var ids = new HashSet<int>(); var all = new List<KeyValuePair<IntPtr, string>>();
     foreach (var n in new[] { "steam", "steamwebhelper" }) foreach (var p in Process.GetProcessesByName(n)) { ids.Add(p.Id); p.Dispose(); }
     EnumWindows((h, x) => { int pid; GetWindowThreadProcessId(h, out pid); if (ids.Contains(pid) && IsWindowVisible(h)) { var t = new System.Text.StringBuilder(200); GetWindowText(h, t, 200); all.Add(new KeyValuePair<IntPtr, string>(h, t.ToString().Trim())); } return true; }, IntPtr.Zero);
@@ -182,7 +182,7 @@ static class LauncherCloser {
         // then wait until it has been closed for half a minute (some games close and start again; saves are uploaded)
         for (int gone = 0; gone < 10; gone++) { Thread.Sleep(3000); if (running()) gone = -1; }
         // Steam goes on updating other games after you stop playing: it's closed when that's done, not halfway
-        if (store == "Steam" && Settings.AutoClose) for (int i = 0; i < 1080 && (running() || GameUpdate.SteamWorking()); i++) Thread.Sleep(10000);
+        if (store == "Steam" && Settings.AutoClose) for (int i = 0; i < 1080 && (running() || GameUpdate.SteamWorking() || SteamDock.Running); i++) Thread.Sleep(10000);           // (nor in the middle of a chat)
         bool others;
         lock (watching) others = watching.Count(x => x == store) > 1;
         if (Settings.AutoClose && !others) { int n = Close(store); Thread.Sleep(8000); Log(store + " after " + g.Name + ": " + (n == 0 ? "nothing to close" : IsOpen(store) ? "asked to close, still open" : "closed")); }
