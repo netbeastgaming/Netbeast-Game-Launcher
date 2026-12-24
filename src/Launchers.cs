@@ -42,6 +42,28 @@ static class LauncherCloser {
     }
     if (g.Store == "Epic") Program.Try(() => Program.Open("com.epicgames.launcher://apps"));       // only its tray icon is showing
   }
+  // ---------- opening a launcher out of sight, so it can update its games ----------
+  static string[] Procs(string store) { return store == "Amazon" ? new[] { "Amazon Games UI", "Amazon Games" } : WindowProcs(store); }
+  static bool Mine(Process p, string store) { if (store != "Rockstar") return true; try { return p.MainModule.FileName.IndexOf("Rockstar", StringComparison.OrdinalIgnoreCase) >= 0; } catch { return false; } }
+  public static bool IsOpen(string store) {
+    if (Program.Linux) return false; bool on = false;
+    foreach (var n in Procs(store)) foreach (var p in Process.GetProcessesByName(n)) { if (!on && Mine(p, store)) on = true; p.Dispose(); }
+    return on;
+  }
+  // Background thread. True when it's open (now, or already). Steam, Epic and EA have an option for starting in the tray; the rest are minimized as their window appears.
+  public static bool OpenHidden(string store) {
+    if (IsOpen(store)) return true;
+    var exe = StoreIcons.LauncherExe(store); if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) return false;
+    var args = store == "Steam" || store == "Epic" ? "-silent" : store == "EA" ? "--silent" : "";
+    Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = true, WindowStyle = ProcessWindowStyle.Minimized, WorkingDirectory = Path.GetDirectoryName(exe) });
+    if (store != "Steam") new Thread(() => Program.Try(() => {
+      for (int i = 0; i < 40; i++) {                       // ~40 s: they often show a sign-in or "updating" window first
+        Thread.Sleep(1000); if (DateTime.UtcNow < leaveAlone) return;
+        foreach (var n in Procs(store)) foreach (var p in Process.GetProcessesByName(n)) { Program.Try(() => { if (Mine(p, store)) { var h = p.MainWindowHandle; if (h != IntPtr.Zero && IsWindowVisible(h) && !IsIconic(h)) ShowWindow(h, SW_MINIMIZE); } }); p.Dispose(); }
+      }
+    })) { IsBackground = true }.Start();
+    return true;
+  }
   [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
 
   // Keep a game's launcher out of the way: minimize its window to the taskbar when the game starts.

@@ -1,6 +1,6 @@
-// Netbeast - "Game updates": installed games that have an update waiting, before you press Play.
-// Steam: from the files Steam keeps beside each game. Epic: the installed version compared with the newest one, when signed in to Epic.
-// Read only: the update itself is done by the game's own launcher.
+// Netbeast - "Game updates": installed games that have an update waiting, before you press Play, and buttons to update them (UpdateNow.cs).
+// Steam: from the files Steam keeps beside each game. Epic, GOG and Battle.net: the installed version compared with the newest one.
+// EA, Ubisoft, Rockstar, Amazon and Xbox don't tell other programs, so for those there's only their launcher.
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -22,12 +22,12 @@ static class GameUpdates {
   // Background thread
   public static void Look(List<Game> games, bool askEpic) {
     lock (gate) {
-      if (askEpic) AskEpic(games);
+      if (askEpic) { AskEpic(games); AskOthers(games); }
       var now = new Dictionary<string, LaunchWait>();
       foreach (var g in games) {
         if (g.NotInstalled) continue;
         if (g.Store == "Epic" && Behind(g, epic)) Reread(g);                 // may have been updated since the library was read
-        var w = GameUpdate.Check(g); if (w == null && Behind(g, epic)) w = new LaunchWait { Game = g, What = LaunchWait.Kind.Queued };
+        var w = UpdateNow.Gog(g) ?? GameUpdate.Check(g); if (w == null && (Behind(g, epic) || (behind.Contains(g.Key) && !(g.Store == "Battle.net" && Caught(g))))) w = new LaunchWait { Game = g, What = LaunchWait.Kind.Queued };
         if (w != null) now[g.Key] = w;
       }
       var was = found; found = now;
@@ -38,6 +38,18 @@ static class GameUpdates {
   internal static bool Behind(Game g, Dictionary<string, string> newest) {
     string v; return newest != null && g.Store == "Epic" && !string.IsNullOrEmpty(g.EpicVersion) && !string.IsNullOrEmpty(g.AppId) && newest.TryGetValue(g.AppId, out v) && v != "" && v != g.EpicVersion;
   }
+  // GOG (needs its sign-in) and Battle.net games with something newer, looked up every 20 minutes at most
+  static readonly HashSet<string> behind = new HashSet<string>(); static readonly Dictionary<string, DateTime> buildAt = new Dictionary<string, DateTime>(); static DateTime othersAt = DateTime.MinValue;
+  static DateTime Built(Game g) { try { return File.GetLastWriteTimeUtc(Path.Combine(g.Folder, ".build.info")); } catch { return DateTime.MinValue; } }
+  static bool Caught(Game g) { DateTime d; return buildAt.TryGetValue(g.Key, out d) && d != Built(g); }          // Battle.net wrote a new version since: checked again next time round
+  static void AskOthers(List<Game> games) {
+    if (Program.Linux || (DateTime.UtcNow - othersAt < TimeSpan.FromMinutes(20) && !behind.Any(k => games.Any(g => g.Key == k && g.Store == "Battle.net" && Caught(g))))) return; othersAt = DateTime.UtcNow;
+    foreach (var g in games) {
+      if (g.NotInstalled || !(g.Store == "Battle.net" || (g.Store == "GOG" && GogAccount.SignedIn))) continue;
+      try { buildAt[g.Key] = Built(g); if (g.Store == "GOG" ? NewerVersion.Gog(g) : NewerVersion.BattleNet(g)) behind.Add(g.Key); else behind.Remove(g.Key); } catch (Exception x) { UpdateNow.Log("version of " + g.Name + ": " + x.Message); }
+    }
+  }
+  public static void Updated(Game g, string version) { lock (gate) { behind.Remove(g.Key); g.GogVersion = version; } }
   static void Reread(Game g) { Program.Try(() => { if (g.EpicFile != null && File.Exists(g.EpicFile)) { var v = Json.Text(File.ReadAllText(g.EpicFile), "AppVersionString"); if (v != "") g.EpicVersion = v; } }); }
   static void AskEpic(List<Game> games) {
     if (Program.Linux || !games.Any(g => g.Store == "Epic" && !string.IsNullOrEmpty(g.EpicVersion))) { EpicNote = ""; return; }
@@ -48,55 +60,76 @@ static class GameUpdates {
 }
 
 class UpdatesWindow : Form {
-  readonly List<Game> games; readonly FlowLayoutPanel flow; readonly Label sub = new Label(), foot = new Label(); bool closed, first = true; string shown = null;
-  readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer { Interval = 3000 }; int busy;
+  readonly List<Game> games; readonly FlowLayoutPanel flow; readonly Label sub = new Label(), foot = new Label(); readonly Button all; bool closed, first = true; string shown = null;
+  readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer { Interval = 2000 }; int busy;
+  static readonly string[] order = { "Steam", "Epic", "Battle.net", "EA", "Ubisoft", "Rockstar", "Amazon" };
+  volatile Dictionary<string, bool> launchers = new Dictionary<string, bool>();                       // the launchers here with games: open or not
+  static readonly HashSet<string> starting = new HashSet<string>();
 
   UpdatesWindow(List<Game> list) {
-    games = list.Where(g => !Settings.Hidden.Contains(g.Store)).ToList();
-    Text = "Game updates"; ClientSize = new Size(620, 560); FormBorderStyle = FormBorderStyle.FixedDialog; StartPosition = FormStartPosition.CenterParent; MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false;
+    games = list.Where(g => !Settings.Hidden.Contains(g.Store) && !g.NotInstalled).ToList();
+    Text = "Game updates"; ClientSize = new Size(640, 640); FormBorderStyle = FormBorderStyle.FixedDialog; StartPosition = FormStartPosition.CenterParent; MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false;
     BackColor = Theme.Bg; ForeColor = Color.White; Font = Theme.Font(10); Program.Try(() => Icon = Icon.ExtractAssociatedIcon(Updater.ExePath)); Native.BlackTitleBar(this);
     Controls.Add(new Label { Text = "\u2B07  Game updates", AutoSize = true, Location = new Point(20, 14), Font = Theme.Font(17, FontStyle.Bold), UseMnemonic = false });
-    sub.Location = new Point(22, 50); sub.Size = new Size(576, 20); sub.ForeColor = Theme.Dim; sub.Font = Theme.Font(9); sub.UseMnemonic = false; sub.Text = "Looking\u2026"; Controls.Add(sub);
-    var host = new Panel { Location = new Point(20, 82), Size = new Size(584, 366) }; flow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true }; host.Controls.Add(flow); Controls.Add(host);
-    foot.Location = new Point(22, 456); foot.Size = new Size(576, 36); foot.ForeColor = Theme.Dim; foot.Font = Theme.Font(8.5f); foot.UseMnemonic = false; Controls.Add(foot);
-    int x = 20;
-    Action<string, Game> open = (text, g) => {
-      if (g == null || !LauncherCloser.CanShow(g)) return;
-      var b = Theme.FlatButton(text, 190, 36); b.TextAlign = ContentAlignment.MiddleCenter; b.Padding = Padding.Empty; b.BackColor = Theme.Accent; b.Location = new Point(x, 506); x += 200;
-      b.Click += delegate { LauncherCloser.ShowIt(g); }; Controls.Add(b);
+    sub.Location = new Point(22, 50); sub.Size = new Size(596, 20); sub.ForeColor = Theme.Dim; sub.Font = Theme.Font(9); sub.UseMnemonic = false; sub.Text = "Looking\u2026"; Controls.Add(sub);
+    var host = new Panel { Location = new Point(20, 82), Size = new Size(604, 444) }; flow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true }; host.Controls.Add(flow); Controls.Add(host);
+    foot.Location = new Point(22, 534); foot.Size = new Size(596, 48); foot.ForeColor = Theme.Dim; foot.Font = Theme.Font(8.5f); foot.UseMnemonic = false; Controls.Add(foot);
+    all = Small("Update all", 150, Theme.Accent); all.Height = 36; all.Location = new Point(20, 590); all.Enabled = !Program.Linux; Controls.Add(all);
+    all.Click += delegate {
+      foreach (var g in games) { var w = GameUpdates.For(g); if (w != null && w.What == LaunchWait.Kind.Queued && !g.GogAddOns) UpdateNow.Start(g); }
+      foreach (var l in launchers.Where(k => !k.Value).Select(k => k.Key).ToList()) OpenLauncher(l);
+      Fill(false);
     };
-    open("Open Steam downloads", games.FirstOrDefault(g => g.Store == "Steam" && !g.NotInstalled)); open("Open Epic Games", games.FirstOrDefault(g => g.Store == "Epic" && !g.NotInstalled));
-    var close = Theme.FlatButton("Close", 100, 36); close.TextAlign = ContentAlignment.MiddleCenter; close.Padding = Padding.Empty; close.BackColor = Theme.PanelHi; close.Location = new Point(500, 506); close.DialogResult = DialogResult.OK; Controls.Add(close); AcceptButton = CancelButton = close;
+    var close = Small("Close", 100, Theme.PanelHi); close.Height = 36; close.Location = new Point(520, 590); close.DialogResult = DialogResult.OK; Controls.Add(close); AcceptButton = CancelButton = close;
     FormClosed += delegate { closed = true; tick.Dispose(); };
     Shown += delegate { Look(); tick.Start(); };
     tick.Tick += delegate { Look(); };                    // the progress, while it's open
   }
+  static Button Small(string text, int width, Color back) { var b = Theme.FlatButton(text, width, 30); b.TextAlign = ContentAlignment.MiddleCenter; b.Padding = Padding.Empty; b.BackColor = back; return b; }
   void Look() {
     if (Interlocked.Exchange(ref busy, 1) == 1) return; bool ask = first; first = false;
     ThreadPool.QueueUserWorkItem(delegate {
+      Program.Try(() => { var now = new Dictionary<string, bool>(); if (!Program.Linux) foreach (var s in order) if (games.Any(g => g.Store == s) && !string.IsNullOrEmpty(StoreIcons.LauncherExe(s))) now[s] = LauncherCloser.IsOpen(s); launchers = now; });
       Program.Try(() => GameUpdates.Look(games, false)); if (ask) { Post(() => Fill(true)); Program.Try(() => GameUpdates.Look(games, true)); }
       Post(() => Fill(false)); busy = 0;
     });
   }
   void Post(Action a) { Program.Try(() => { if (!closed && IsHandleCreated) BeginInvoke((Action)(() => { if (!closed) a(); })); }); }
+  void OpenLauncher(string store) {
+    lock (starting) if (!starting.Add(store)) return;
+    ThreadPool.QueueUserWorkItem(delegate { Program.Try(() => LauncherCloser.OpenHidden(store)); Thread.Sleep(5000); lock (starting) starting.Remove(store); });
+  }
 
   void Fill(bool more) {
     var rows = games.Select(g => new KeyValuePair<Game, LaunchWait>(g, GameUpdates.For(g))).Where(k => k.Value != null)
       .OrderBy(k => k.Value.What == LaunchWait.Kind.Updating ? 0 : 1).ThenBy(k => k.Key.Name, StringComparer.OrdinalIgnoreCase).ToList();
     sub.Text = more && rows.Count == 0 ? "Checking\u2026" : rows.Count == 0 ? "Everything Netbeast can check is up to date." : rows.Count == 1 ? "1 game has an update." : rows.Count + " games have an update.";
-    foot.Text = "Checks Steam and Epic games. Steam only notices new updates while it's running; other stores don't share this." + (GameUpdates.EpicNote != "" ? "\n" + GameUpdates.EpicNote : "");
-    var now = string.Join("\n", rows.Select(k => k.Key.Key + k.Value.What + k.Value.Percent + k.Value.Got).ToArray()); if (now == shown) return; shown = now;
+    foot.Text = "Netbeast can see updates for Steam, Epic, GOG and Battle.net games. " + (games.Any(g => g.Store == "Xbox") ? "Xbox games update through the Microsoft Store." : "")
+      + (GameUpdates.EpicNote != "" ? "\n" + GameUpdates.EpicNote : "") + (!Program.Linux && games.Any(g => g.Store == "GOG") && !GogAccount.SignedIn ? "\nSign in to GOG in Settings \u2192 Games to check and update GOG games." : "");
+    var ls = launchers; HashSet<string> st; lock (starting) st = new HashSet<string>(starting); bool bad;
+    var now = string.Join("\n", rows.Select(k => k.Key.Key + k.Value.What + k.Value.Percent + k.Value.Got + UpdateNow.Said(k.Key, out bad)).Concat(order.Where(ls.ContainsKey).Select(l => l + ls[l] + st.Contains(l))).ToArray());
+    if (now == shown) return; shown = now;
+    all.Visible = rows.Any(k => k.Value.What == LaunchWait.Kind.Queued) || ls.Any(l => !l.Value);
     var at = flow.AutoScrollPosition; flow.SuspendLayout(); foreach (Control c in flow.Controls.Cast<Control>().ToList()) c.Dispose(); flow.Controls.Clear();
     foreach (var k in rows) flow.Controls.Add(Row(k.Key, k.Value));
+    if (ls.Count > 0) flow.Controls.Add(new Label { Text = "Launchers", Size = new Size(570, 28), TextAlign = ContentAlignment.BottomLeft, ForeColor = Theme.Accent, Font = Theme.Font(11, FontStyle.Bold), Margin = new Padding(0, rows.Count > 0 ? 6 : 0, 0, 6) });
+    foreach (var l in order.Where(ls.ContainsKey)) flow.Controls.Add(LauncherRow(l, ls[l], st.Contains(l)));
     flow.ResumeLayout(); flow.AutoScrollPosition = new Point(-at.X, -at.Y);
   }
-  static Control Row(Game g, LaunchWait w) {
-    var row = new Panel { Size = new Size(554, 54), BackColor = Theme.Panel, Margin = new Padding(0, 0, 0, 6) };
+  Control Row(Game g, LaunchWait w) {
+    var row = new Panel { Size = new Size(576, 54), BackColor = Theme.Panel, Margin = new Padding(0, 0, 0, 6) }; bool bad; var said = UpdateNow.Said(g, out bad); bool on = w.What == LaunchWait.Kind.Updating;
     row.Controls.Add(new Label { Text = g.Name, Location = new Point(14, 8), Size = new Size(330, 21), AutoEllipsis = true, UseMnemonic = false, Font = Theme.Font(10.5f, FontStyle.Bold) });
-    row.Controls.Add(new Label { Text = g.Store + (g.Drive != null ? "  \u00B7  " + Storage.Short(g.Drive) : ""), Location = new Point(14, 30), AutoSize = true, ForeColor = Theme.Dim, Font = Theme.Font(9), UseMnemonic = false });
-    bool on = w.What == LaunchWait.Kind.Updating;
-    row.Controls.Add(new Label { Text = on ? "Updating" + (w.Percent >= 0 ? "  " + w.Percent + "%" : "\u2026") + (w.Total > 0 ? "\n" + Storage.Size(w.Got) + " of " + Storage.Size(w.Total) : "") : "Update waiting", Location = new Point(350, 6), Size = new Size(190, 42), TextAlign = ContentAlignment.MiddleRight, ForeColor = on ? Color.FromArgb(70, 230, 140) : Theme.Gold, Font = Theme.Font(9.5f, FontStyle.Bold) });
+    row.Controls.Add(new Label { Text = !string.IsNullOrEmpty(said) ? said : g.Store + (g.Drive != null ? "  \u00B7  " + Storage.Short(g.Drive) : ""), Location = new Point(14, 30), Size = new Size(on ? 330 : 440, 20), AutoEllipsis = true, ForeColor = bad ? Color.FromArgb(255, 150, 110) : !string.IsNullOrEmpty(said) ? Theme.Cyan : Theme.Dim, Font = Theme.Font(9), UseMnemonic = false });
+    if (on) row.Controls.Add(new Label { Text = "Updating" + (w.Percent >= 0 ? "  " + w.Percent + "%" : "\u2026") + (w.Total > 0 ? "\n" + Storage.Size(w.Got) + " of " + Storage.Size(w.Total) : ""), Location = new Point(352, 6), Size = new Size(210, 42), TextAlign = ContentAlignment.MiddleRight, ForeColor = Color.FromArgb(70, 230, 140), Font = Theme.Font(9.5f, FontStyle.Bold) });
+    else if (!Program.Linux && (said == null || said == "" || bad)) { var b = Small(bad ? "Try again" : "Update", 96, Theme.Accent); b.Location = new Point(466, 12); b.Click += delegate { UpdateNow.Start(g); BeginInvoke((Action)(() => Fill(false))); }; row.Controls.Add(b); }
     return row;
+  }
+  Control LauncherRow(string store, bool open, bool start) {
+    var row = new Panel { Size = new Size(576, 54), BackColor = Theme.Panel, Margin = new Padding(0, 0, 0, 6) }; var g = games.First(x => x.Store == store); int n = games.Count(x => x.Store == store); bool sees = store == "Steam" || store == "Epic" || store == "Battle.net";
+    row.Controls.Add(new Label { Text = store + "  \u00B7  " + n + (n == 1 ? " game" : " games"), Location = new Point(14, 8), Size = new Size(400, 21), UseMnemonic = false, Font = Theme.Font(10.5f, FontStyle.Bold) });
+    row.Controls.Add(new Label { Text = start ? "Opening it out of the way\u2026" : open ? "Open: it can update its games" : "Closed" + (sees ? "" : ": it updates its games while it's open"), Location = new Point(14, 30), Size = new Size(420, 20), ForeColor = open || start ? Color.FromArgb(70, 230, 140) : Theme.Dim, Font = Theme.Font(9), UseMnemonic = false });
+    if (start || (open && !LauncherCloser.CanShow(g))) return row;
+    var b = Small(open ? "Show" : "Open hidden", 116, Theme.PanelHi); b.Location = new Point(446, 12); b.Click += delegate { if (open) LauncherCloser.ShowIt(g); else { OpenLauncher(store); BeginInvoke((Action)(() => Fill(false))); } }; row.Controls.Add(b); return row;
   }
   public static void Open(IWin32Window owner, List<Game> games) { using (var w = new UpdatesWindow(games)) w.ShowDialog(owner); }
 }
