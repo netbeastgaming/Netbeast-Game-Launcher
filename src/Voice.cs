@@ -230,7 +230,7 @@ static class Voice {
       hook("AudioStateChanged", "AudioState");
       hook("RecognizeCompleted", "Completed");
       Log("listening with " + pick.GetType().GetProperty("Description").GetValue(pick, null) + " (" + culture(pick).Name + "), " + names.Count + " game names, "
-        + (needWake ? "\u201CNetbeast\u201D needed first" : "\u201CNetbeast\u201D optional") + "; microphone: Windows' default recording device");
+        + (needWake ? "\u201CNetbeast\u201D needed first" : "\u201CNetbeast\u201D optional") + "; microphone: " + (micStream != null ? Settings.VoiceDevice : "Windows' default recording device"));
       var mode = T("RecognizeMode");
       tEngine.GetMethod("RecognizeAsync", new[] { mode }).Invoke(e, new[] { Enum.Parse(mode, "Multiple") });
       engine = e; Listening = true; Problem = "";
@@ -256,6 +256,13 @@ static class Voice {
   const float MinWoke2 = 0.90f;       // launch/close a game, after the wake word (disruptive, so demand near-certainty)
   const float MinPlainMedia = 0.86f;  // music command, no wake word
   const float MinPlain = 0.93f;       // launch/close a game, no wake word
+
+  const float MinAsks = 0.78f;        // open a game, after the wake word, when a countdown asks first
+  static string lastHeard = ""; static float lastSure; static DateTime lastHeardAt;
+  internal static bool Twice(string text, float sure, float least) {
+    bool yes = text == lastHeard && (DateTime.UtcNow - lastHeardAt).TotalSeconds < 20 && sure >= least && lastSure >= least;
+    lastHeard = yes ? "" : text; lastSure = sure; lastHeardAt = DateTime.UtcNow; return yes;
+  }
 
   static void Note(string what) { var c = ui; if (c != null) c.Post(delegate { if (OnHeard != null) Program.Try(() => OnHeard(what)); }, null); }
 
@@ -324,10 +331,14 @@ static class Voice {
       float bias = Settings.VoiceStrictness == 2 ? 0.06f : Settings.VoiceStrictness == 0 ? -0.06f : 0f;   // Strict demands more certainty; Relaxed less
       float need = Math.Min(0.98f, Math.Max(0.30f, (media ? (woke ? MinWoke : MinPlainMedia) : (woke ? MinWoke2 : MinPlain)) + bias));
       bool gameCmd = what == "open" || what == "close";
+      // "Netbeast, open ..." shows a countdown with Cancel first, so it needn't be near-certain; and anything heard the same way twice in a row is meant
+      bool asks = woke && what == "open" && Settings.VoiceConfirmOpen; if (asks) need = MinAsks + bias;
+      bool twice = woke && gameCmd && Settings.VoiceStrictness != 2 && Twice(text, sure, what == "open" ? 0.65f : 0.80f); if (twice) need = Math.Min(need, sure);
       string skip = requireWake && !woke ? "\u201CNetbeast\u201D wasn't said first" : (gameCmd && !Settings.VoiceGames) ? "game commands are off" : sure < need ? "not sure enough" : what == null ? "not understood" : null;
-      if (skip == null && what == "open" && PlayTracker.Current != null) skip = "a game is already running";   // don't voice-launch while playing (game audio trips it)
+      if (skip == null && what == "open" && PlayTracker.Current != null && (!asks || (g != null && PlayTracker.Current.Key == g.Key))) skip = g != null && PlayTracker.Current.Key == g.Key ? "it's already running" : "a game is already running";   // don't voice-launch while playing (game audio trips it)
       Log("heard \u201C" + text + "\u201D, sure " + Math.Round(sure * 100) + "%" + (skip != null ? " \u2014 ignored: " + skip : " \u2014 " + what + (g != null ? " " + g.Name : "")));
       if (skip != null) {
+        if (skip == "it's already running" || skip == "a game is already running") Note("\uD83C\uDFA4 Heard \u201C" + text + "\u201D, but " + skip);
         if (skip == "not sure enough") Note("\uD83C\uDFA4 Heard \u201C" + text + "\u201D but wasn't sure: say it again a little slower");
         return;
       }

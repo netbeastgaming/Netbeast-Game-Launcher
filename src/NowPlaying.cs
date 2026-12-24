@@ -25,7 +25,7 @@ static class PlayTracker {
   static readonly string[] skip = { "setup", "crash", "redist", "unins", "prereq", "helper", "report", "anticheat", "launcher" };
 
   // One start of a game. Several can be open at once: the last one to open is the one being played, and when it closes it's the one before it again.
-  class Play { public Game G; public DateTime Started = DateTime.Now, Front, Again = DateTime.MinValue; public HashSet<string> Names = new HashSet<string>(); public bool Over; }
+  class Play { public Game G; public DateTime Started = DateTime.Now, Front, Again = DateTime.MinValue; public HashSet<string> Names = new HashSet<string>(); public bool Over, Quiet; }
   static readonly object gate = new object(); static readonly List<Play> open = new List<Play>(); static Play starting;
 
   public static void Begin(Game g) {
@@ -56,15 +56,16 @@ static class PlayTracker {
   }
   static void Tell(Game g) { if (Shown == g) return; Shown = g; if (g != null) { StreamerMode.GameStarted(g); Discord.Playing(g); } else { StreamerMode.GameEnded(); Discord.Clear(); } }      // stream title and category, and "Playing <game>" on Discord
   // This open game is the one being played now
-  static void Take(Play p) { Current = p.G; Started = p.Started; p.Front = DateTime.Now; Detected = true; GameNames = p.Names; PerfReport.Begin(p.G); Tell(p.G); }
+  static void Take(Play p) { if (starting != null) Pending = starting.G; Current = p.G; Started = p.Started; p.Front = DateTime.Now; Detected = true; GameNames = p.Names; PerfReport.Begin(p.G); Tell(p.G); }
   static void Leave(Play p) { PerfReport.End(p.G, DateTime.Now - p.Front); }
 
   // The game has really opened
   static bool Opened(Play p) {
     lock (gate) {
       if (p.Over) return false;
-      starting = null; Pending = null; SetWait(null); var was = open.LastOrDefault(); open.Add(p); if (was != null) { Leave(was); Swap(was.G, p.G); } Take(p);
-      Discord.Announce(p.G, true);                         // post "Now playing" to a Discord channel via webhook, if enabled (works without the Discord app)
+      if (starting == p) { starting = null; Pending = null; SetWait(null); } else if (starting != null) Pending = starting.G;
+      var was = open.LastOrDefault(); open.Add(p); if (was != null) { Leave(was); Swap(was.G, p.G); } Take(p);
+      if (!p.Quiet) Discord.Announce(p.G, true);                         // post "Now playing" to a Discord channel via webhook, if enabled (works without the Discord app)
       Raise(); return true;
     }
   }
@@ -79,6 +80,31 @@ static class PlayTracker {
       Raise();
     }
   }
+  // ---------- which of the open games you're really in: the one whose window is in front ----------
+  internal static Func<Game> InFront = FpsWatch.FrontGame; internal static int FrontSeconds = 10;                       // (swappable for tests)
+  public static void FollowFront() {
+    new Thread(() => {
+      Game last = null; var since = DateTime.UtcNow;
+      while (true) {
+        Thread.Sleep(2000);
+        Program.Try(() => {
+          bool any; lock (gate) any = open.Count > 0; if (!any && !Settings.StreamerMode) { last = null; return; }
+          var g = InFront(); if (g == null) return;                                   // a browser, Discord, the desktop: you're still playing the same game
+          if (last == null || last.Key != g.Key) { last = g; since = DateTime.UtcNow; return; }
+          if ((DateTime.UtcNow - since).TotalSeconds >= FrontSeconds) Front(g);
+        });
+      }
+    }) { IsBackground = true }.Start();
+  }
+  static void Front(Game g) {
+    lock (gate) {
+      var top = open.LastOrDefault(); if (top != null && top.G.Key == g.Key) return; if (starting != null && starting.G.Key == g.Key) return;      // (it's about to be seen anyway)
+      var p = open.FirstOrDefault(x => x.G.Key == g.Key);
+      if (p != null) { Leave(top); open.Remove(p); open.Add(p); Swap(top.G, p.G); Take(p); Raise(); return; }
+    }
+    Begin(g);                                            // opened some other way (Steam, a shortcut): taken on from here
+  }
+
   static void Nothing(Game was) { Interlocked.Increment(ref session); Current = null; Pending = null; Detected = false; SetWait(null); Swap(was, null); Tell(null); }
 
   // The banner was closed by hand
@@ -132,7 +158,7 @@ static class PlayTracker {
   // A process whose name matches a game exe only counts if it actually runs from that game's folder.
   // This stops an unrelated or background process that merely shares a name from leaving the "now playing"
   // badge stuck on after the game has closed. If the path can't be read (access denied), trust the name.
-  static bool FromGame(Process p, Game g) {
+  internal static bool FromGame(Process p, Game g) {
     if (Program.Linux) return true;
     try {
       string path = null;
@@ -180,16 +206,27 @@ static class PlayTracker {
       }
       if (updated) p.Started = DateTime.Now;           // the update isn't time played
       if (!Opened(p)) return;
-      // then until it has been closed for about 4 seconds (or 3 minutes, when Play was pressed again: it may be on its way back)
-      var seen = DateTime.Now;
+      Follow(p, names);
+    } catch { }
+  }
+  // An open game, until it has been closed for about 4 seconds (or 3 minutes, when Play was pressed again: it may be on its way back)
+  static void Follow(Play p, HashSet<string> names) {
+    try {
+      var g = p.G; var seen = DateTime.Now;
       for (int gone = 0; !p.Over && (gone < 2 || (DateTime.UtcNow - p.Again).TotalMinutes < Patience); ) { Thread.Sleep(2000); if (Running(g, names)) { gone = 0; seen = DateTime.Now; p.Again = DateTime.MinValue; } else gone++; }
       lock (gate) if (!p.Over && open.LastOrDefault() == p) PerfReport.End(g, seen - p.Front);
       PlayHistory.Finished(g, seen - p.Started);        // record time played, even if the banner was closed early
-      Closed(p);
+      bool byHand = p.Over; Closed(p);
+      // some games start, hand over to their launcher and start again: one that closed this soon is looked for a little longer
+      if (!byHand && (seen - p.Started).TotalMinutes < 2) for (int i = 0; i < Restart; i++) {
+        Thread.Sleep(2000); lock (gate) if (open.Any(x => x.G.Key == g.Key) || (starting != null && starting.G.Key == g.Key)) return;
+        if (Running(g, names)) { var back = new Play { G = g, Names = names, Quiet = true }; if (Opened(back)) Follow(back, names); return; }
+      }
       Discord.Announce(g, false);                       // post "Finished playing" to the Discord channel, if that's on
       Saves.AfterPlaying(g);                            // back up its saves, when that's turned on
     } catch { }
   }
+  internal static int Restart = 45;                    // how often to look for a game that closed right after opening, every 2 seconds
   internal static double Patience = 3;                 // minutes to wait for a game to open
 }
 

@@ -97,6 +97,7 @@ class MainForm : Form {
     monitor.SettingsHover += name => { if (name != null && name.IndexOf('\n') < 0) Sfx.Hover(); };
     grid.ControlAdded += (o, e) => { var tile = e.Control; tile.MouseEnter += delegate { Sfx.Hover(); }; };
     monitor.CpuTempClicked += () => { status.Text = "Starting the CPU temperature helper\u2026"; StartHelperNow(); };
+    if (!sampleMode && !Program.Linux) PlayTracker.FollowFront();             // with several games open: the one you're in
     // Streamer mode: notice games started outside Netbeast too, and show Just Chatting while nothing is running
     if (!sampleMode) new Thread(() => {
       Thread.Sleep(15000);                              // let the library load first
@@ -508,8 +509,9 @@ class MainForm : Form {
     Voice.OnOpen = g => {
       if (!Settings.VoiceConfirmOpen) { openNow(g); return; }
       status.Text = "\uD83C\uDFA4 Opening " + g.Name + " in a few seconds\u2026";
+      var playing = PlayTracker.Current;
       VoiceConfirm.Ask(g, () => {
-        if (PlayTracker.Current != null) { Voice.Log("countdown: a game was already running, didn't open " + g.Name); return; }   // one was started meanwhile
+        if (PlayTracker.Current != null && PlayTracker.Current != playing) { Voice.Log("countdown: a game was already running, didn't open " + g.Name); return; }   // one was started meanwhile
         Voice.Log("countdown: opened " + g.Name); openNow(g);
       }, () => { Voice.Log("countdown: cancelled " + g.Name); status.Text = "\uD83C\uDFA4 " + g.Name + " wasn\u2019t opened."; });
     };
