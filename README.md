@@ -33,18 +33,16 @@ Netbeast has no ads, no tracking and no account to make. [Privacy policy](PRIVAC
 
 ## Screenshots
 
-| Couch mode (sample games) | Spotify player |
+| Couch mode | Spotify player |
 |---|---|
 | ![Couch mode](media/couch-mode.png) | ![Built-in Spotify player](media/spotify-player.png) |
 | **Steam friends** | **Minimal mode** |
 | ![Steam friends list](media/steam-friends.png) | ![Minimal mode](media/minimal-mode.png) |
+| **Streaming settings** | **Game updates** |
+| ![Streaming settings](media/settings.png) | ![Game updates list](media/game-updates.png) |
 
 <details>
-<summary>More pictures: Settings and the intro</summary>
-
-| GOG without GOG Galaxy | Crash reports |
-|---|---|
-| ![GOG sign-in in Settings](media/settings.png) | ![Crash reports in Settings](media/settings-crash.png) |
+<summary>More: the Netbeast intro</summary>
 
 ### The Netbeast intro
 
