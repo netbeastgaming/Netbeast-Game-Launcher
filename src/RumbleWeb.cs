@@ -176,29 +176,33 @@ static class SpotifyHost {
 // for a minute. Pages keep running (messages, calls and music carry on). One that's in view and making sound, such as a call or a stream
 // you're watching, is left alone. All on the window thread.
 static class WebMemory {
-  internal class Page { public Func<CoreWebView2> Web; public Func<bool> Shown; public bool Low, Music; public DateTime Since, Opened, Heard; public bool Settled; }
+  internal class Page { public Func<CoreWebView2> Web; public Func<bool> Shown; public bool Low; public DateTime Since, Opened, Heard; public bool Settled; }
   static readonly List<Page> pages = new List<Page>(); static Timer timer; static DateTime used = DateTime.UtcNow;
-  // music: left alone while something plays and between songs, hidden or not, so the next song never has to wait for its memory
-  public static void Add(Func<CoreWebView2> web, Func<bool> shown, bool music = false) {
-    pages.Add(new Page { Web = web, Shown = shown, Music = music, Opened = DateTime.UtcNow });
+  // The Spotify player is never asked to give memory back (its songs stopped loading when it was). And because all pages share one browser,
+  // the others aren't asked either while music plays, or for 5 minutes after
+  static Func<CoreWebView2> music; static DateTime musicAt;
+  public static void Music(Func<CoreWebView2> web) { music = web; }
+  public static void Add(Func<CoreWebView2> web, Func<bool> shown) {
+    pages.Add(new Page { Web = web, Shown = shown, Opened = DateTime.UtcNow });
     if (timer == null) { timer = new Timer { Interval = 1000 }; timer.Tick += delegate { Look(); }; timer.Start(); }
     Look();
   }
   // Less memory for this page now? away: how long you haven't been in Netbeast
   // quiet: how long the page has been silent (a call has pauses, and there's a gap between songs)
   internal static bool WantLow(bool shown, bool music, TimeSpan quiet, TimeSpan away) {
-    if (music && quiet.TotalMinutes < 5) return false;
+    if (music) return false;
     return !shown || (quiet.TotalMinutes >= 2 && away.TotalSeconds >= 60);
   }
   public static void Look() {
     var now = DateTime.UtcNow; if (Form.ActiveForm != null) used = now;
+    Program.Try(() => { var m = music != null ? music() : null; if (m != null && m.IsDocumentPlayingAudio) musicAt = now; }); bool playing = (now - musicAt).TotalMinutes < 5;
     foreach (var p in pages.ToArray()) {
       CoreWebView2 web = null; Program.Try(() => web = p.Web()); if (web == null) { pages.Remove(p); continue; }
       Program.Try(() => {
         if (web.IsDocumentPlayingAudio) p.Heard = now;
-        bool low = WantLow(p.Shown(), p.Music, now - p.Heard, now - used);
+        bool low = WantLow(p.Shown(), playing, now - p.Heard, now - used);
         // a page leaves a lot behind while it loads: that's cleared out once, a minute after it opened. And it fills up again over time: once every 5 minutes
-        bool again = low && p.Low && (now - p.Since).TotalMinutes >= 5, settle = !low && !p.Settled && (now - p.Heard).TotalMinutes >= 5 && (now - p.Opened).TotalSeconds >= 60;
+        bool again = low && p.Low && (now - p.Since).TotalMinutes >= 5, settle = !low && !p.Settled && !playing && (now - p.Heard).TotalMinutes >= 5 && (now - p.Opened).TotalSeconds >= 60;
         if (settle || low) p.Settled = true;
         if (again) web.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal;
         if (again || settle || low != p.Low) { p.Since = now; p.Low = low || settle; web.MemoryUsageTargetLevel = p.Low ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal; }      // (after settling, the next look puts it back)
@@ -332,9 +336,23 @@ class SpotifyView : Panel {
         view.CoreWebView2.Settings.AreDevToolsEnabled = false;
         view.CoreWebView2.Settings.IsZoomControlEnabled = false;
         MemoryUse.PageOpened("Spotify player", view.CoreWebView2.BrowserProcessId);
-        host.VisibleChanged += delegate { WebMemory.Look(); }; WebMemory.Add(() => IsDisposed || host.IsDisposed ? null : view.CoreWebView2, () => host.Visible, true);
+        WebMemory.Music(() => IsDisposed || host.IsDisposed ? null : view.CoreWebView2);
         view.CoreWebView2.ProcessFailed += (o, e) => { if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) BeginInvoke((Action)(() => { SpotifyHost.Stopped(); Show("The Spotify player stopped. Restart Netbeast to bring it back."); })); };
         FitZoom();
+        // for finding out why a song doesn't play: answers from Spotify that went wrong (where and the number only), and what the player shows while it plays
+        view.CoreWebView2.WebResourceResponseReceived += (o, e) => Program.Try(() => {
+          int code = e.Response.StatusCode; Uri u; if (code < 400 || !Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out u)) return;
+          SpotifyHost.Log("answer " + code + " from " + u.Host + string.Join("/", u.AbsolutePath.Split('/').Take(4).Select(x => x.Length > 24 ? "..." : x).ToArray()));
+        });
+        var watch = new Timer { Interval = 5000 }; Disposed += delegate { watch.Dispose(); }; string before = ""; int lines = 0;
+        watch.Tick += async delegate {
+          try {
+            if (IsDisposed || view.CoreWebView2 == null || lines > 400) return;
+            var now = await view.CoreWebView2.ExecuteScriptAsync("(function(){var b=document.querySelector('[data-testid=\"play-pause-button\"]'),t=(document.body.innerText.match(/-?\\d\\d:\\d\\d/)||[''])[0],r=[].slice.call(document.querySelectorAll('[data-testid^=tracklist-row]')).findIndex(function(x){return x.getAttribute('aria-current')||x.getAttribute('aria-selected')=='true'});return (b?b.getAttribute('aria-label'):'no button')+' '+t+(r>=0?' row '+(r+1):'')+(/preview/i.test(document.body.innerText)?' PREVIEW':'')})()");
+            if (now == before) return; before = now; lines++; SpotifyHost.Log("player: " + now + (view.CoreWebView2.IsDocumentPlayingAudio ? " (sound)" : ""));
+          } catch { }
+        };
+        watch.Start();
         // links in the player (an artist, "Open in Spotify") open in the browser instead of inside Netbeast
         view.CoreWebView2.NewWindowRequested += (o, e) => { e.Handled = true; OpenOutside(e.Uri); };
         view.CoreWebView2.NavigationStarting += (o, e) => {
