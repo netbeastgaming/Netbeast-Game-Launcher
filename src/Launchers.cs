@@ -192,7 +192,7 @@ static class LauncherCloser {
     t.Start();
   }
 
-  static void Log(string s) { Program.Try(() => File.AppendAllText(Path.Combine(Program.DataDir, "launchers.log"), DateTime.Now.ToString("MM-dd HH:mm:ss") + "  " + s + Environment.NewLine)); }
+  static void Log(string s) { Program.Log("launchers.log", DateTime.Now.ToString("MM-dd HH:mm:ss") + "  " + s); }
   static int Close(string store) {
     int closed = 0;
     if (store == "Steam") {

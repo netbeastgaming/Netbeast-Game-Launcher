@@ -28,7 +28,7 @@ static class GameUpdates {
       foreach (var g in games) {
         if (g.NotInstalled) continue;
         if (g.Store == "Epic" && Behind(g, epic)) Reread(g);                 // may have been updated since the library was read
-        var ours = Installs.For(g); var w = ours != null ? new LaunchWait { Game = g, What = LaunchWait.Kind.Updating, Percent = ours.Percent, Got = ours.Got, Total = ours.Total } : UpdateNow.Gog(g) ?? GameUpdate.Check(g); if (w == null && (Behind(g, epic) || (behind.Contains(g.Key) && !(g.Store == "Battle.net" && Caught(g))))) w = new LaunchWait { Game = g, What = LaunchWait.Kind.Queued };
+        var ours = Installs.For(g); var w = ours != null ? new LaunchWait { Game = g, What = LaunchWait.Kind.Updating, Percent = ours.Now == Install.State.Waiting ? -1 : ours.Percent, Got = ours.Got, Total = ours.Now == Install.State.Waiting ? 0 : ours.Total } : UpdateNow.Gog(g) ?? GameUpdate.Check(g); if (w == null && (Behind(g, epic) || (behind.Contains(g.Key) && !(g.Store == "Battle.net" && Caught(g))))) w = new LaunchWait { Game = g, What = LaunchWait.Kind.Queued };
         // Steam stops for a second or two between steps: that isn't "waiting" yet
         if (w != null && w.What == LaunchWait.Kind.Updating) busyAt[g.Key] = DateTime.UtcNow; else { DateTime d; LaunchWait old; if (w != null && busyAt.TryGetValue(g.Key, out d) && DateTime.UtcNow - d < TimeSpan.FromSeconds(6) && found.TryGetValue(g.Key, out old) && old.What == LaunchWait.Kind.Updating) w = old; }
         if (w != null) now[g.Key] = w;
@@ -105,7 +105,7 @@ class UpdatesWindow : Form {
 
   void Fill(bool more) {
     var rows = games.Select(g => new KeyValuePair<Game, LaunchWait>(g, GameUpdates.For(g))).Where(k => k.Value != null)
-      .OrderBy(k => k.Value.What == LaunchWait.Kind.Updating ? 0 : 1).ThenBy(k => k.Key.Name, StringComparer.OrdinalIgnoreCase).ToList();
+      .OrderBy(k => k.Value.What != LaunchWait.Kind.Updating ? 2 : Stage(k.Key) != null ? 1 : 0).ThenBy(k => k.Key.Name, StringComparer.OrdinalIgnoreCase).ToList();
     sub.Text = more && rows.Count == 0 ? "Checking\u2026" : rows.Count == 0 ? "Everything Netbeast can check is up to date." : rows.Count == 1 ? "1 game has an update." : rows.Count + " games have an update.";
     foot.Text = "Netbeast can see updates for Steam, Epic, GOG and Battle.net games. " + (games.Any(g => g.Store == "Xbox") ? "Xbox games update through the Microsoft Store." : "")
       + (GameUpdates.EpicNote != "" ? "\n" + GameUpdates.EpicNote : "") + (!Program.Linux && games.Any(g => g.Store == "GOG") && !GogAccount.SignedIn ? "\nSign in to GOG in Settings \u2192 Games to check and update GOG games." : "");
@@ -131,8 +131,9 @@ class UpdatesWindow : Form {
   }
   List<Entry> made = new List<Entry>();
   static string[] InstallTexts(Install j) { return new[] { j.Game.Name + (j.Now == Install.State.Working && j.Percent >= 0 ? "  \u00B7  " + j.Percent + "%" : ""), j.Line }; }
+  static string Stage(Game g) { var j = Installs.For(g); return j == null || j.Now == Install.State.Working ? null : j.Now == Install.State.Waiting ? "Waiting its turn" : j.Now == Install.State.Paused ? "Paused" : "Needs you"; }
   static string[] RowTexts(Game g, LaunchWait w) {
-    bool bad; var said = UpdateNow.Said(g, out bad); return new[] { g.Name, !string.IsNullOrEmpty(said) ? said : g.Store + (g.Drive != null ? "  \u00B7  " + Storage.Short(g.Drive) : ""), "Updating" + (w.Percent >= 0 ? "  " + w.Percent + "%" : "\u2026") + (w.Total > 0 ? "\n" + Storage.Size(w.Got) + " of " + Storage.Size(w.Total) : "") };
+    bool bad; var said = UpdateNow.Said(g, out bad); return new[] { g.Name, !string.IsNullOrEmpty(said) ? said : g.Store + (g.Drive != null ? "  \u00B7  " + Storage.Short(g.Drive) : ""), Stage(g) ?? "Updating" + (w.Percent >= 0 ? "  " + w.Percent + "%" : "\u2026") + (w.Total > 0 ? "\n" + Storage.Size(w.Got) + " of " + Storage.Size(w.Total) : "") };
   }
   Control InstallRow(Install j) {
     var row = new Card { Size = new Size(576, 54), BackColor = Theme.Panel, Margin = new Padding(0, 0, 0, 6) };

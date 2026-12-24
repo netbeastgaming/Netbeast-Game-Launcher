@@ -54,7 +54,7 @@ static class CrashReport {
     Program.Try(() => Directory.CreateDirectory(Program.DataDir));
     // keep the log from growing without bound: trim to roughly the most recent 100 KB
     Program.Try(() => { if (File.Exists(LogFile) && new FileInfo(LogFile).Length > 200000) { var all = File.ReadAllText(LogFile); File.WriteAllText(LogFile, all.Substring(all.Length - 100000)); } });
-    File.AppendAllText(LogFile, report + Environment.NewLine + Environment.NewLine);
+    Program.Log(Path.GetFileName(LogFile), report + Environment.NewLine);
     Program.Try(() => File.AppendAllText(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Netbeast-error.txt"), report + Environment.NewLine + Environment.NewLine));
   }
 

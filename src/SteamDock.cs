@@ -16,14 +16,17 @@ static class SteamDock {
   public static bool Running { get { return dock != null && dock.Alive; } }
   public static void Quit() { if (!Running) return; place.Close(); Program.Try(dock.Quit); }
   public static void LetGo() { if (Running) { place.Release(); Program.Try(dock.Quit); } }       // stays open as Steam's own window
-  static void Log(string s) { Program.Try(() => File.AppendAllText(Path.Combine(Program.DataDir, "steam-chat.log"), DateTime.Now.ToString("MM-dd HH:mm:ss") + "  " + s + Environment.NewLine)); }      // (never who you talk to)
+  static void Log(string s) { Program.Log("steam-chat.log", DateTime.Now.ToString("MM-dd HH:mm:ss") + "  " + s); }      // (never who you talk to)
 
   // Window thread
   public static void Open(string id, string name) {
     if (!Running) {
       var back = Color.FromArgb(27, 28, 32); var p = place = new SteamPlace { Dock = DockStyle.Fill, BackColor = back, Visible = false };
       var d = dock = new WebDock("Steam chat", p, back, 560, new Size(900, 640), false, () => Settings.SteamChatDocked, on => Settings.SteamChatDocked = on);
-      d.FocusPage = p.Raise; d.Gone += delegate { p.Release(); if (dock == d) { dock = null; place = null; } }; p.Lost += delegate { Log("its window was closed"); Program.Try(d.Quit); };
+      d.FocusPage = p.Raise; d.Gone += delegate { p.Release(); if (dock == d) { dock = null; place = null; } }; p.Lost += age => {
+        var other = age < 10000 ? Chats().Select(w => w.Key).FirstOrDefault() : IntPtr.Zero; Log("its window went away after " + age / 1000 + " s" + (other != IntPtr.Zero ? ", Steam has another" : ""));
+        if (other != IntPtr.Zero) p.Take(other); else Program.Try(d.Quit);
+      };
     }
     var dk = dock; var pl = place; int mine = ++asked; dk.Caption = "Steam chat" + (string.IsNullOrEmpty(name) ? "" : " \u2014 " + name); dk.Pane.Title = "Steam chat"; if (pl.Window == IntPtr.Zero) dk.Pane.Note = LauncherCloser.IsOpen("Steam") ? "Opening Steam chat\u2026" : "Starting Steam out of sight\u2026"; dk.Show();
     new Thread(() => {
@@ -71,11 +74,11 @@ class SteamPlace : Control {
   const uint Quiet = 0x10 | 0x4000, Same = 0x1 | 0x2;                         // doesn't take the keyboard, doesn't wait for Steam. Same: size and place stay
   readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer { Interval = 60 };
   IntPtr window, lastFront; bool away; int settle, missing; Rectangle want, got, first; Form form;
-  public event Action Lost; public IntPtr Window { get { return window; } }
+  public event Action<int> Lost; int since; public IntPtr Window { get { return window; } }
   public SteamPlace() { tick.Tick += delegate { Follow(); int pace = away ? 500 : 60; if (tick.Interval != pace) tick.Interval = pace; }; }
 
   public void Take(IntPtr h) {
-    if (window != h) { Release(); window = h; var r = Now(); first = r; } away = false; want = got = Rectangle.Empty; settle = missing = 0; lastFront = IntPtr.Zero; if (IsZoomed(h) || IsIconic(h)) ShowWindowAsync(h, 9); tick.Start(); Follow();
+    if (window != h) { Release(); window = h; since = Environment.TickCount; var r = Now(); first = r; } away = false; want = got = Rectangle.Empty; settle = missing = 0; lastFront = IntPtr.Zero; if (IsZoomed(h) || IsIconic(h)) ShowWindowAsync(h, 9); tick.Start(); Follow();
   }
   Rectangle Now() { RECT r; return GetWindowRect(window, out r) ? Rectangle.FromLTRB(r.L, r.T, r.R, r.B) : Rectangle.Empty; }
   // Steam gets its window back the way it was
@@ -90,7 +93,7 @@ class SteamPlace : Control {
 
   void Follow() { if (window != IntPtr.Zero && !IsDisposed) Program.Try(Keep); }
   void Keep() {
-    if (!IsWindow(window) || (!IsWindowVisible(window) && !away)) { if (++missing < 8) return; window = IntPtr.Zero; tick.Stop(); var l = Lost; if (l != null) l(); return; } missing = 0;      // closed in Steam (or Steam was)
+    if (!IsWindow(window) || (!IsWindowVisible(window) && !away)) { if (++missing < 8) return; window = IntPtr.Zero; tick.Stop(); var l = Lost; if (l != null) l(Environment.TickCount - since); return; } missing = 0;      // closed in Steam (or Steam was)
     var f = FindForm(); Watch(f); bool showing = Visible && IsHandleCreated && f != null && f.Visible && f.WindowState != FormWindowState.Minimized && Width > 50 && Height > 50;
     if (!showing) { if (!away) { away = true; ShowWindowAsync(window, 7); } return; }                                      // out of sight, still connected
     if (away || IsIconic(window)) { if (away || settle == 0) ShowWindowAsync(window, 4); away = false; settle = 6; want = Rectangle.Empty; return; }

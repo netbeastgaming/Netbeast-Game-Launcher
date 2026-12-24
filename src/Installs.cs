@@ -53,6 +53,8 @@ static class Installs {
   public static void GoOn() { List<Install> l; lock (gate) l = All().ToList(); if (l.Count == 0) return; foreach (var j in l) if (j.Steam && j.Now == Install.State.Waiting && FindLib(j.Game.AppId) != null) Start(j); Pump(); }
 
   public static void Add(Install j) { lock (gate) { if (For(j.Game) != null) return; All().RemoveAll(x => x.Game.Key == j.Game.Key); All().Add(j); } j.Now = Install.State.Waiting; j.Note = "Waiting its turn"; Save(); Log("asked: " + j.Game.Store + " " + j.Game.Name + " to " + j.Folder); Tell(j); if (j.Steam) Start(j); else Pump(); }
+  // An update that hasn't touched the game yet: it can still be played
+  public static bool Untouched(Install j) { return j != null && j.Update && !j.Steam && j.Now != Install.State.Working && !File.Exists(Path.Combine(Dir(j.Game), "done.txt")); }
   public static void Pause(Install j) { if (j.Steam || (j.Now != Install.State.Working && j.Now != Install.State.Waiting)) return; j.Stop = true; if (j.Now == Install.State.Waiting) { j.Now = Install.State.Paused; Save(); } Tell(j); }
   public static void Resume(Install j) { if (j.Now != Install.State.Paused && j.Now != Install.State.Failed) return; j.Stop = false; j.Now = Install.State.Waiting; j.Note = "Waiting its turn"; Save(); Tell(j); if (j.Steam) Start(j); else Pump(); }
   // Gives up: what was downloaded is deleted. (Steam has to be closed for that, for a moment)
@@ -91,9 +93,14 @@ static class Installs {
   static void Pump() {
     lock (gate) { if (running || !All().Any(j => !j.Steam && j.Now == Install.State.Waiting)) return; running = true; }
     new Thread(() => {
-      while (true) { Install j; lock (gate) { j = All().FirstOrDefault(x => !x.Steam && x.Now == Install.State.Waiting); if (j == null) { running = false; return; } j.Now = Install.State.Working; j.Stop = j.Dropped; } Epic(j); }
+      while (true) {
+        List<Install> line; lock (gate) { line = All().Where(x => !x.Steam && x.Now == Install.State.Waiting).ToList(); if (line.Count == 0) { running = false; return; } }
+        var j = line.FirstOrDefault(x => !x.Update || !Playing(x.Game)); if (j == null) { foreach (var x in line) x.Note = "Waiting until you stop playing"; Thread.Sleep(15000); continue; }      // you're playing the one that's left
+        lock (gate) { if (j.Now != Install.State.Waiting) continue; j.Now = Install.State.Working; j.Stop = j.Dropped; } Epic(j);
+      }
     }) { IsBackground = true }.Start();
   }
+  static bool Playing(Game g) { try { return (PlayTracker.Current != null && PlayTracker.Current.Key == g.Key) || (PlayTracker.Pending != null && PlayTracker.Pending.Key == g.Key) || FpsWatch.Processes(g, null).Count > 0; } catch { return false; } }
   static void Epic(Install j) {
     EpicDownload d = null; var g = j.Game; var over = new ManualResetEvent(false);
     var watch = new Thread(() => {
@@ -106,7 +113,7 @@ static class Installs {
     }) { IsBackground = true };
     try {
       j.Note = "Asking Epic for the files"; j.Percent = -1; Tell(j); watch.Start();
-      if (j.Update && FpsWatch.Processes(g, null).Count > 0) throw new Exception("Close the game first, then press Resume.");
+      if (j.Update && Playing(g)) throw new Exception("Close the game first, then press Resume.");
       var p = Prepare(g); var was = EpicManifest.For(j.Folder); Directory.CreateDirectory(j.Folder);
       d = new EpicDownload(p, j.Folder, Path.Combine(Dir(g), "done.txt"), File.ReadAllLines(Path.Combine(Dir(g), "servers")).ToList(), j.Voices, () => j.Stop);
       if (!d.Run()) { j.Now = Install.State.Paused; return; }

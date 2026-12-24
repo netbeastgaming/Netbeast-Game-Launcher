@@ -40,7 +40,7 @@ static class GogAccount {
 
   public static bool SignedIn { get { lock (gate) { Load(); return refresh != null; } } }
 
-  static void Log(string s) { Program.Try(() => File.AppendAllText(Path.Combine(Program.DataDir, "gog.log"), DateTime.Now.ToString("HH:mm:ss") + "  " + s + Environment.NewLine)); }
+  static void Log(string s) { Program.Log("gog.log", DateTime.Now.ToString("HH:mm:ss") + "  " + s); }
 
   // The sign-in is stored encrypted for this Windows user only
   static void Load() {

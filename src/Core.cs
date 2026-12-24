@@ -101,6 +101,15 @@ static class Program {
 
   public static void Report(Exception x) { CrashReport.Handle(x, "reported"); }
 
+  // Adds a line to one of Netbeast's logs. Past 256 KB only the newer half is kept
+  static readonly object logGate = new object();
+  public static void Log(string file, string line) {
+    lock (logGate) Try(() => {
+      Directory.CreateDirectory(DataDir); var f = Path.Combine(DataDir, file); var i = new FileInfo(f);
+      if (i.Exists && i.Length > 262144) { var t = File.ReadAllText(f); t = t.Substring(t.Length / 2); File.WriteAllText(f, t.Substring(t.IndexOf('\n') + 1)); }
+      File.AppendAllText(f, line + Environment.NewLine);
+    });
+  }
   public static void Try(Action a) { try { a(); } catch { } }
   public static bool Try2(Action a) { try { a(); return true; } catch { return false; } }
 
