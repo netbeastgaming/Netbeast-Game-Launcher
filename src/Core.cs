@@ -392,8 +392,10 @@ static class Theme {
   }
 
   // A flat button that matches the dark theme
+  // A row in the side menu: like FlatButton, with its icon and name lined up with the others
+  public static Button MenuButton(string text, int width, int height) { var b = FlatButton(text, width, height); ((SoftButton)b).Menu = true; return b; }
   public static Button FlatButton(string text, int width, int height) {
-    var b = new Button { Text = text, Width = width, Height = height, FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand,
+    var b = new SoftButton { Text = text, Width = width, Height = height, FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand,
       BackColor = Panel, ForeColor = Color.White, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(12, 0, 0, 0), Font = Font(10) };
     b.FlatAppearance.BorderSize = 0;
     // hover brightens the button's current colour rather than forcing grey, so active (coloured) icons keep their colour on hover

@@ -24,7 +24,7 @@ class SetupWindow : Form {
     int y = 92;
     foreach (var step in steps) {
       var s = step;
-      var row = new Panel { Location = new Point(24, y), Size = new Size(512, 68), BackColor = Theme.Panel };
+      var row = new Card { Location = new Point(24, y), Size = new Size(512, 68), BackColor = Theme.Panel };
       var done = new Label { Text = "", Location = new Point(12, 10), Size = new Size(26, 48), Font = Theme.Font(16, FontStyle.Bold), ForeColor = Color.FromArgb(70, 210, 130), TextAlign = ContentAlignment.MiddleCenter };
       var name = new Label { Text = s.Icon + "  " + s.Title, Location = new Point(44, 10), AutoSize = true, Font = Theme.Font(11, FontStyle.Bold), UseMnemonic = false };
       var desc = new Label { Text = s.Desc, Location = new Point(46, 34), AutoSize = false, Size = new Size(308, 20), AutoEllipsis = true, ForeColor = Theme.Dim, Font = Theme.Font(8.5f) };

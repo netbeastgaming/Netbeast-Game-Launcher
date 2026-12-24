@@ -117,7 +117,7 @@ class UpdatesWindow : Form {
     flow.ResumeLayout(); flow.AutoScrollPosition = new Point(-at.X, -at.Y);
   }
   Control Row(Game g, LaunchWait w) {
-    var row = new Panel { Size = new Size(576, 54), BackColor = Theme.Panel, Margin = new Padding(0, 0, 0, 6) }; bool bad; var said = UpdateNow.Said(g, out bad); bool on = w.What == LaunchWait.Kind.Updating;
+    var row = new Card { Size = new Size(576, 54), BackColor = Theme.Panel, Margin = new Padding(0, 0, 0, 6) }; bool bad; var said = UpdateNow.Said(g, out bad); bool on = w.What == LaunchWait.Kind.Updating;
     row.Controls.Add(new Label { Text = g.Name, Location = new Point(14, 8), Size = new Size(330, 21), AutoEllipsis = true, UseMnemonic = false, Font = Theme.Font(10.5f, FontStyle.Bold) });
     row.Controls.Add(new Label { Text = !string.IsNullOrEmpty(said) ? said : g.Store + (g.Drive != null ? "  \u00B7  " + Storage.Short(g.Drive) : ""), Location = new Point(14, 30), Size = new Size(on ? 330 : 440, 20), AutoEllipsis = true, ForeColor = bad ? Color.FromArgb(255, 150, 110) : !string.IsNullOrEmpty(said) ? Theme.Cyan : Theme.Dim, Font = Theme.Font(9), UseMnemonic = false });
     if (on) row.Controls.Add(new Label { Text = "Updating" + (w.Percent >= 0 ? "  " + w.Percent + "%" : "\u2026") + (w.Total > 0 ? "\n" + Storage.Size(w.Got) + " of " + Storage.Size(w.Total) : ""), Location = new Point(352, 6), Size = new Size(210, 42), TextAlign = ContentAlignment.MiddleRight, ForeColor = Color.FromArgb(70, 230, 140), Font = Theme.Font(9.5f, FontStyle.Bold) });
@@ -125,7 +125,7 @@ class UpdatesWindow : Form {
     return row;
   }
   Control LauncherRow(string store, bool open, bool start) {
-    var row = new Panel { Size = new Size(576, 54), BackColor = Theme.Panel, Margin = new Padding(0, 0, 0, 6) }; var g = games.First(x => x.Store == store); int n = games.Count(x => x.Store == store); bool sees = store == "Steam" || store == "Epic" || store == "Battle.net";
+    var row = new Card { Size = new Size(576, 54), BackColor = Theme.Panel, Margin = new Padding(0, 0, 0, 6) }; var g = games.First(x => x.Store == store); int n = games.Count(x => x.Store == store); bool sees = store == "Steam" || store == "Epic" || store == "Battle.net";
     row.Controls.Add(new Label { Text = store + "  \u00B7  " + n + (n == 1 ? " game" : " games"), Location = new Point(14, 8), Size = new Size(400, 21), UseMnemonic = false, Font = Theme.Font(10.5f, FontStyle.Bold) });
     row.Controls.Add(new Label { Text = start ? "Opening it out of the way\u2026" : open ? "Open: it can update its games" : "Closed" + (sees ? "" : ": it updates its games while it's open"), Location = new Point(14, 30), Size = new Size(420, 20), ForeColor = open || start ? Color.FromArgb(70, 230, 140) : Theme.Dim, Font = Theme.Font(9), UseMnemonic = false });
     if (start || (open && !LauncherCloser.CanShow(g))) return row;

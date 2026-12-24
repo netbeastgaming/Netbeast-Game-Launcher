@@ -343,7 +343,7 @@ class UpcomingWindow : Form {
     header.Resize += delegate { refresh.Left = header.Width - 144; };
 
     var bar = new Panel { Dock = DockStyle.Top, Height = 52, Padding = new Padding(22, 6, 22, 10) };
-    var searchBox = new Panel { Dock = DockStyle.Fill, BackColor = Theme.PanelHi, Padding = new Padding(10, 7, 10, 4) };
+    var searchBox = new Card { Dock = DockStyle.Fill, BackColor = Theme.PanelHi, Padding = new Padding(10, 7, 10, 4) };
     search.BackColor = Theme.PanelHi; search.ForeColor = Color.White;
     Theme.Placeholder(search, "Search upcoming games");
     search.TextChanged += delegate { Fill(); };

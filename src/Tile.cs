@@ -77,7 +77,10 @@ class GameTile : Control {
         g.FillRectangle(shade, 0, Height - 116, Width, 116);
       if (Game.LastPlayed.HasValue)
         using (var dim = new SolidBrush(Color.FromArgb(200, 205, 215)))
-          g.DrawString("\u25F7 " + PlayHistory.Relative(Game.LastPlayed.Value), Theme.Font(8, FontStyle.Bold), dim, 10, Height - 72);
+        using (var fmt = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap }) {
+          var when = PlayHistory.Relative(Game.LastPlayed.Value); if (Width < 150 && when.StartsWith("Played ")) when = char.ToUpper(when[7]) + when.Substring(8);      // little room in the "Jump back in" strip
+          g.DrawString(Width < 150 ? when : "\u25F7 " + when, Theme.Font(8, FontStyle.Bold), dim, new RectangleF(10, Height - 72, Width - 14, 16), fmt);
+        }
       using (var fmt = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
 {
         bool news = GameNews.IsNew(Game);                              // updated lately and not looked at: a dot before the name
@@ -95,8 +98,10 @@ class GameTile : Control {
       if (StatusChip(out stLbl, out stCol)) {
         var ss = g.MeasureString(stLbl, Theme.Font(7.5f, FontStyle.Bold));
         var sp = new RectangleF(chip.Right + 6, Height - 29, ss.Width + 10, 18);
-        using (var p = Theme.Round(sp, 9)) using (var b = new SolidBrush(Color.FromArgb(235, stCol))) g.FillPath(b, p);
-        g.DrawString(stLbl, Theme.Font(7.5f, FontStyle.Bold), Brushes.White, sp.X + 5, sp.Y + 2);
+        if (sp.Right <= Width - 6) {                       // left off when the cover has no room for it
+          using (var p = Theme.Round(sp, 9)) using (var b = new SolidBrush(Color.FromArgb(235, stCol))) g.FillPath(b, p);
+          g.DrawString(stLbl, Theme.Font(7.5f, FontStyle.Bold), Brushes.White, sp.X + 5, sp.Y + 2);
+        }
       }
 
       // owned but not installed: dim the tile and badge it

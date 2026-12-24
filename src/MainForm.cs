@@ -236,9 +236,9 @@ class MainForm : Form {
       tabs[s] = b; storeGrid.Controls.Add(b);
     }
     flow.Controls.Add(storeGrid);
-    var add = Theme.FlatButton("+  Add a game", 186, 30); add.Margin = new Padding(0, 6, 0, 2); add.Click += delegate { AddGame(); };
-    var rescan = Theme.FlatButton("\u21BB  Rescan library", 186, 30); rescan.Margin = new Padding(0, 0, 0, 2); rescan.Click += delegate { Rescan(); };
-    updatesMenu = Theme.FlatButton("\u2B07  Game updates", 186, 30); updatesMenu.Margin = new Padding(0, 0, 0, 2); updatesMenu.Click += delegate { UpdatesWindow.Open(this, games); };
+    var add = Theme.MenuButton("+  Add a game", 186, 30); add.Margin = new Padding(0, 6, 0, 2); add.Click += delegate { AddGame(); };
+    var rescan = Theme.MenuButton("\u21BB  Rescan library", 186, 30); rescan.Margin = new Padding(0, 0, 0, 2); rescan.Click += delegate { Rescan(); };
+    updatesMenu = Theme.MenuButton("\u2B07  Game updates", 186, 30); updatesMenu.Margin = new Padding(0, 0, 0, 2); updatesMenu.Click += delegate { UpdatesWindow.Open(this, games); };
     updatesMenu.Paint += (o, e) => {                        // how many are waiting, in a small gold pill
       if (updatesCount == 0) return;
       var t = updatesCount > 99 ? "99+" : updatesCount.ToString(); var font = Theme.Font(8.5f, FontStyle.Bold); int w = Math.Max(20, TextRenderer.MeasureText(t, font).Width + 6), h = 18;
@@ -246,9 +246,9 @@ class MainForm : Form {
       using (var p = new System.Drawing.Drawing2D.GraphicsPath()) using (var b = new SolidBrush(Theme.Gold)) { p.AddArc(box.X, box.Y, h, h, 90, 180); p.AddArc(box.Right - h, box.Y, h, h, 270, 180); p.CloseFigure(); e.Graphics.FillPath(b, p); }
       TextRenderer.DrawText(e.Graphics, t, font, box, Color.FromArgb(25, 20, 5), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
     };
-    var upcoming = Theme.FlatButton("\uD83D\uDCC5  Upcoming games", 186, 30); upcoming.Margin = new Padding(0, 0, 0, 2);
+    var upcoming = Theme.MenuButton("\uD83D\uDCC5  Upcoming games", 186, 30); upcoming.Margin = new Padding(0, 0, 0, 2);
     upcoming.Click += delegate { UpcomingWindow.Open(this); };
-    var deals = Theme.FlatButton("\uD83C\uDF81  Free games && deals", 186, 30); deals.Margin = new Padding(0, 0, 0, 2);
+    var deals = Theme.MenuButton("\uD83C\uDF81  Free games & deals", 186, 30); deals.Margin = new Padding(0, 0, 0, 2);
     deals.Click += delegate { DealsWindow.Open(this, AllOwned().Where(g => Settings.Wishlist.Contains(g.Key)).ToList()); };
 
     // Inline, click-to-expand sections: Library and Tools open in place and stay open until collapsed (no pop-up menus).
@@ -259,7 +259,7 @@ class MainForm : Form {
 
     // a child row: full-width, indented, hidden until its section is opened (a FlowLayoutPanel skips hidden controls, so it collapses cleanly)
     Func<string, int, Action, Button> child = (text, indent, act) => {
-      var b = Theme.FlatButton(text, 190, 28); b.Margin = new Padding(0, 0, 0, 1); b.UseMnemonic = false;
+      var b = Theme.MenuButton(text, 190, 28); b.Margin = new Padding(0, 0, 0, 1); b.UseMnemonic = false;
       b.Padding = new Padding(indent, 0, 0, 0); b.Font = Theme.Font(9.5f); b.ForeColor = Color.FromArgb(214, 216, 226); b.Visible = false;
       if (act != null) b.Click += delegate { act(); };
       return b;
@@ -296,7 +296,7 @@ class MainForm : Form {
     };
     cColl.Click += delegate { collOpen = !collOpen; rebuildColls(); };
 
-    var libHeader = Theme.FlatButton("\uD83D\uDCDA  Library", 190, 30); libHeader.Margin = new Padding(0, 6, 0, 2); libHeader.UseMnemonic = false; setArrow(libHeader, "\uD83D\uDCDA  Library", false);
+    var libHeader = Theme.MenuButton("\uD83D\uDCDA  Library", 190, 30); libHeader.Margin = new Padding(0, 6, 0, 2); libHeader.UseMnemonic = false; setArrow(libHeader, "\uD83D\uDCDA  Library", false);
     libHeader.Click += delegate {
       libOpen = !libOpen; setArrow(libHeader, "\uD83D\uDCDA  Library", libOpen);
       foreach (var c in libChildren) c.Visible = libOpen;
@@ -316,7 +316,7 @@ class MainForm : Form {
       if (Program.IsAdmin()) { var adm = child("\u2714  Running as administrator", 30, null); adm.Enabled = false; toolChildren.Add(adm); }
       else toolChildren.Add(child("\uD83D\uDEE1  Restart as administrator\u2026", 30, () => { if (MessageBox.Show(this, "Restart Netbeast with administrator rights?\n\nThis lets controller mapping (AntiMicroX) run as administrator for games that need it \u2014 and lets Netbeast close it again when you finish playing.", "Restart as administrator", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK) Program.RestartAsAdmin(); }));
     }
-    var toolHeader = Theme.FlatButton("\uD83D\uDEE0\uFE0F  Tools", 190, 30); toolHeader.Margin = new Padding(0, 2, 0, 2); toolHeader.UseMnemonic = false; setArrow(toolHeader, "\uD83D\uDEE0\uFE0F  Tools", false);
+    var toolHeader = Theme.MenuButton("\uD83D\uDEE0\uFE0F  Tools", 190, 30); toolHeader.Margin = new Padding(0, 2, 0, 2); toolHeader.UseMnemonic = false; setArrow(toolHeader, "\uD83D\uDEE0\uFE0F  Tools", false);
     toolHeader.Click += delegate { toolOpen = !toolOpen; setArrow(toolHeader, "\uD83D\uDEE0\uFE0F  Tools", toolOpen); foreach (var c in toolChildren) c.Visible = toolOpen; };
 
     // legend for the star badge on game tiles (shown here now that the status line clears when idle)
@@ -326,9 +326,12 @@ class MainForm : Form {
     flow.Controls.Add(toolHeader); foreach (var c in toolChildren) flow.Controls.Add(c);
     flow.Controls.Add(starNote);    // Settings is on the bar at the bottom, beside CPU TEMP; the FPS line is docked below the menu
     // a reliable way to fully quit (so closing never depends on the tray icon)
-    var quit = Theme.FlatButton("\u23FB  Quit Netbeast", 186, 30); quit.Margin = new Padding(0, 6, 0, 2);
+    var quit = Theme.MenuButton("\u23FB  Quit Netbeast", 186, 30); quit.Margin = new Padding(0, 6, 0, 2);
     quit.Click += delegate { exiting = true; Close(); };
     flow.Controls.Add(quit);
+    // the rows reach the edge of the menu, less room for its scroll bar
+    Action fit = () => { int w = Math.Max(186, side.Width - side.Padding.Horizontal - SystemInformation.VerticalScrollBarWidth - 4); foreach (Control c in flow.Controls) { var m = c as SoftButton; if (m != null && m.Menu && m.Width != w) { m.Width = w; m.Invalidate(); } } };
+    side.SizeChanged += delegate { fit(); }; flow.ControlAdded += delegate { fit(); }; fit();
     weather.Dock = DockStyle.Bottom;
     tips.SetToolTip(weather, "Click to open settings");
     string monitorTip = Program.Linux ? "" : "For your CPU\u2019s own temperature, turn on CPU temperature in Settings. While a game is open, its FPS shows here too.";
@@ -347,7 +350,8 @@ class MainForm : Form {
 
   Control BuildTopBar() {
     var top = new Panel { Dock = DockStyle.Top, Height = 74, Padding = new Padding(22, 18, 22, 14) };
-    var box = new Panel { Dock = DockStyle.Fill, BackColor = Theme.PanelHi, Padding = new Padding(14, 9, 10, 4) };
+    var box = new Card { Dock = DockStyle.Fill, BackColor = Theme.PanelHi, Padding = new Padding(40, 9, 12, 4), Cursor = Cursors.IBeam }; box.Click += delegate { search.Focus(); };
+    box.Paint += (o, e) => { e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias; float cy = box.Height / 2f; using (var pen = new Pen(Theme.Dim, 1.8f) { EndCap = System.Drawing.Drawing2D.LineCap.Round }) { e.Graphics.DrawEllipse(pen, 15, cy - 7, 10, 10); e.Graphics.DrawLine(pen, 24, cy + 2, 29, cy + 7); } };
     search.BackColor = Theme.PanelHi; search.ForeColor = Color.White;
     Theme.Placeholder(search, "Search your games");
     search.TextChanged += delegate { if (search.Text.Trim() != "") Docking.Hide(); ShowGames(); };      // looking for a game: back to the games
