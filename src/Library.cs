@@ -14,7 +14,7 @@ class Game {
   public string Drive;                 // drive or mount point the game is on
   public long Size;                    // bytes, when the launcher records it
   public List<Game> Copies;            // all installs of this game, when there is more than one
-  public string EpicExe, EpicCommand, EpicNs, EpicItem, EpicVersion, EpicFile;   // Epic: program file and launch options from its install record
+  public string EpicExe, EpicCommand, EpicNs, EpicItem, EpicVersion, EpicFile; public string GogVersion; public bool GogAddOns;   // Epic: program file and launch options from its install record
   public bool EpicOffline, EpicOwnership;
   public DateTime? LastPlayed;         // from Netbeast's own record or the launcher's
   public double OwnMinutes, SteamMinutes;      // time played: counted by Netbeast, and by Steam itself
@@ -391,15 +391,16 @@ static class Library {
 
   static void Gog(List<Game> games) {
     using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\WOW6432Node\GOG.com\Games")) {
-      if (k == null) return;
+      if (k == null) return; var parents = new HashSet<string>();
       foreach (var id in k.GetSubKeyNames()) Program.Try(() => {
         using (var g = k.OpenSubKey(id)) {
           var name = g.GetValue("gameName") as string; var exe = g.GetValue("exe") as string;
           if (name == null || exe == null || !File.Exists(exe)) return;
-          if (!string.IsNullOrEmpty(g.GetValue("dependsOn") as string)) return; // add-ons
-          games.Add(new Game { Name = name, Store = "GOG", AppId = id, Target = exe, Args = g.GetValue("launchParam") as string ?? "", Folder = g.GetValue("path") as string });
+          var parent = g.GetValue("dependsOn") as string; if (!string.IsNullOrEmpty(parent)) { parents.Add(parent); return; } // add-ons
+          games.Add(new Game { Name = name, Store = "GOG", AppId = id, Target = exe, Args = g.GetValue("launchParam") as string ?? "", Folder = g.GetValue("path") as string, GogVersion = g.GetValue("ver") as string });
         }
       });
+      foreach (var g in games) if (g.Store == "GOG" && g.AppId != null && parents.Contains(g.AppId)) g.GogAddOns = true;
     }
   }
 

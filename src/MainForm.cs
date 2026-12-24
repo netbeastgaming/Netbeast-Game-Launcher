@@ -192,6 +192,7 @@ class MainForm : Form {
     var driveTimer = new System.Windows.Forms.Timer { Interval = 8000 };
     driveTimer.Tick += delegate { WatchDrives(); LookAround(false); };
     SteamFriends.KeyChanged += () => ui.Post(delegate { if (IsDisposed) return; OwnedChanged(); if (!SteamFriends.Ready) ShowGames(); LookAround(true); }, null);
+    UpdateNow.Installed += () => ui.Post(delegate { if (!IsDisposed && !UpdateNow.Busy) Rescan(); }, null);
     GameUpdates.Changed += () => ui.Post(delegate { UpdatesChanged(); }, null);
     PerfReport.Finished += (s, usual) => ui.Post(delegate { if (!IsDisposed) PerfNotice.Show(s, usual, this, () => { ShowFromTray(); StatsWindow.Open(this, AllOwned(), true); }); }, null);
     driveTimer.Start();
@@ -1309,7 +1310,7 @@ int updatesCount;
     }
     lookAt = Environment.TickCount; var list = games.ToList();
     ThreadPool.QueueUserWorkItem(delegate {
-      Program.Try(() => GameUpdates.Look(list, PlayTracker.Current == null));
+      Program.Try(() => GameUpdates.Look(list, PlayTracker.Current == null)); Program.Try(UpdateNow.Tidy);
       bool changed = false; Program.Try(() => changed = SteamOwned.Refresh(false));
       if (changed) ui.Post(delegate { if (IsDisposed) return; OwnedChanged(); if (PlayTracker.Current == null) ShowGames(); }, null);
     });

@@ -225,11 +225,11 @@ static class GogDownload {
   static string Clean(string n) { foreach (var c in Path.GetInvalidFileNameChars()) n = n.Replace(c, '_'); return n; }
 
   // GOG offline installers are InnoSetup: install silently to the chosen folder (DRM-free, no Galaxy)
-  public static void Install(string exe, string dir) {
+  public static int Install(string exe, string dir) {
     Directory.CreateDirectory(dir);
     var psi = new ProcessStartInfo(exe, "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /DIR=\"" + dir + "\"") { UseShellExecute = true };
     var p = Process.Start(psi);
-    if (p != null) p.WaitForExit();
+    if (p == null) return -1; p.WaitForExit(); return p.ExitCode;
   }
 }
 
