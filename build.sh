@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Part of Netbeast Gaming Launcher: https://github.com/netbeastgaming/Netbeast-Game-Launcher
 # Builds Netbeast on Linux with Mono's C# compiler (sudo apt install mono-complete)
 set -e
 cd "$(dirname "$0")"

@@ -1,1 +1,2 @@
+# Line endings, so the build scripts work on both Windows and Linux
 *.bat text eol=crlf

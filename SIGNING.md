@@ -6,6 +6,8 @@ who made Netbeast.exe; signed releases build up a good reputation, and the warni
 You need a certificate (it proves who you are, so a company checks your ID), then you sign each release with it.
 Netbeast's build does the signing for you once it's set up.
 
+Releases aren't signed yet. What Windows shows until then, and how to get past it, is in the [README](README.md#windows).
+
 ## 1. Get a certificate (pick one)
 
 **Microsoft Artifact Signing** (formerly *Trusted Signing*): Microsoft's own service, a monthly Azure subscription.
@@ -33,5 +35,6 @@ certificates for open-source developers.
 
 ## 3. Each release
 
-Build, check that `sign.bat` printed **Signed and verified**, then upload the signed Netbeast.exe.
+Build, check that `sign.bat` printed **Signed and verified**, then upload the signed Netbeast.exe and
+Netbeast-Setup.exe (sign the installer too, with `sign.bat bin\Netbeast-Setup.exe`).
 Every release has to be signed: an unsigned build starts from no reputation again.

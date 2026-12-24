@@ -1,4 +1,5 @@
 @echo off
+rem Part of Netbeast Gaming Launcher: https://github.com/netbeastgaming/Netbeast-Game-Launcher
 rem Builds Netbeast with the C# compiler that ships with Windows (.NET Framework 4.x)
 setlocal
 set CSC=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe
