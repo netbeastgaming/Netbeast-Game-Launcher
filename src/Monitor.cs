@@ -229,12 +229,29 @@ static class SystemInfo {
 }
 
 // The bar along the bottom: gauges on top, specs underneath
+// One streaming platform's dot on the bottom bar. Green: following your games. Gold: needs a look. Grey: not live
+class StreamState {
+  public string Name, Says; public int Kind;        // 0 fine, 1 needs a look, 2 not live
+  // From what streamer mode reports: "Twitch: Fortnite  ·  Kick: Fortnite  ·  YouTube: stream is not live"
+  public static List<StreamState> Read(string message, ICollection<string> lost) {
+    var o = new List<StreamState>();
+    foreach (var part in (message ?? "").Split(new[] { "  \u00B7  " }, StringSplitOptions.RemoveEmptyEntries)) {
+      int c = part.IndexOf(": "); if (c <= 0) { if (o.Count > 0) o[o.Count - 1].Says += "  \u00B7  " + part; continue; }
+      var name = part.Substring(0, c).Trim(); var says = part.Substring(c + 2).Trim(); if (name.Contains(" ") || o.Any(x => x.Name == name)) continue;
+      int kind = says.Contains("not live") ? 2 : says.Contains("couldn't update") || says.Contains("reconnecting") || says.StartsWith("no category") || says.StartsWith("title only") || says.Contains("doesn't know") ? 1 : 0;
+      o.Add(new StreamState { Name = name, Says = says, Kind = kind });
+    }
+    if (lost != null) foreach (var n in lost) { var s = o.FirstOrDefault(x => x.Name == n); if (s == null) o.Add(s = new StreamState { Name = n }); s.Says = "needs reconnecting \u2014 click to connect it again"; s.Kind = 1; }
+    return o;
+  }
+}
+
 class MonitorBar : Control {
   Snapshot snap = new Snapshot();
   string specs = "Reading system info...";
 
   public MonitorBar() {
-    Dock = DockStyle.Bottom; Height = 66; DoubleBuffered = true;
+    Dock = DockStyle.Bottom; Height = OneRow; DoubleBuffered = true;
     SetStyle(ControlStyles.ResizeRedraw, true);
   }
 
@@ -251,36 +268,54 @@ class MonitorBar : Control {
   string statusLine = "";
   public void SetStatus(string text) { text = text ?? ""; if (statusLine == text) return; if (InvokeRequired) { BeginInvoke((Action)(() => SetStatus(text))); return; } statusLine = text; Invalidate(); }
 
-  // Streamer mode has a row of its own under the specs: there for as long as it's on, whatever else the bar has to say. null = off
-  string streamer; bool streamerWarn;
-  const int Rows = 66, StreamerRow = 24;
-  public void SetStreamer(string text, bool warn) {
-    if (InvokeRequired) { BeginInvoke((Action)(() => SetStreamer(text, warn))); return; }
-    if (streamer == text && streamerWarn == warn) return;
-    streamer = text; streamerWarn = warn; int h = Rows + (text == null ? 0 : StreamerRow); if (Height != h) Height = h; Invalidate();
+  // Streamer mode: a dot for each platform at the right end, what it says when you point at it. null = off
+  List<StreamState> streams; string streamsNone; RectangleF[] dots = new RectangleF[0]; RectangleF streamArea; int overDot = -1;
+  const int OneRow = 42, TwoRows = 68;
+  public void SetStreams(List<StreamState> list, string ifNone) {
+    if (InvokeRequired) { BeginInvoke((Action)(() => SetStreams(list, ifNone))); return; }
+    streams = list; streamsNone = ifNone; overDot = -1; Invalidate();
   }
-  void DrawStreamer(Graphics g) {
-    var row = new RectangleF(24, Rows - 3, Math.Max(40, Width - 48), 20); var col = streamerWarn ? Color.FromArgb(255, 180, 90) : Color.FromArgb(255, 80, 105);
+  // The dots and the status line share the room beside the buttons; a small window gives them a row of their own
+  bool Narrow { get { return Width < 1180; } }
+  protected override void OnSizeChanged(EventArgs e) { base.OnSizeChanged(e); int h = Narrow ? TwoRows : OneRow; if (Width > 0 && Height != h) Height = h; }
+  static readonly Color[] dotColors = { Color.FromArgb(70, 220, 140), Color.FromArgb(255, 190, 80), Color.FromArgb(120, 128, 145) };
+  void DrawRest(Graphics g, float left) {
+    float y = Narrow ? 38 : 9, right = Width - 24; if (Narrow) left = 24; dots = new RectangleF[0]; streamArea = RectangleF.Empty;
     using (var fmt = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap }) {
-      var head = (streamerWarn ? "\u26A0" : "\u25CF") + "  STREAMER MODE"; var bold = Theme.Font(8.5f, FontStyle.Bold);
-      using (var b = new SolidBrush(col)) g.DrawString(head, bold, b, row, fmt);
-      float used = g.MeasureString(head, bold).Width + 10;
-      var room = new RectangleF(row.X + used, row.Y, Math.Max(0, row.Width - used), row.Height);
-      var text = g.MeasureString(streamer, Theme.Font(9)).Width <= room.Width ? streamer : MainForm.ShortStreamer(streamer);      // every platform stays visible on a small window
-      using (var b = new SolidBrush(overStreamer ? Color.White : Color.FromArgb(205, 212, 228))) g.DrawString(text, Theme.Font(9), b, room, fmt);
+      float wantStatus = statusLine == "" ? 0 : Math.Min(360, g.MeasureString(statusLine, Theme.Font(9)).Width + 4) + 18;
+      if (streams != null) {
+        if (streams.Count == 0) {
+          float w = Math.Min(right - left - wantStatus, g.MeasureString(streamsNone ?? "", Theme.Font(9)).Width + 24); streamArea = new RectangleF(right - w, y, w, 22);
+          using (var b = new SolidBrush(Color.FromArgb(255, 80, 105))) g.FillEllipse(b, streamArea.X, y + 7, 8, 8);
+          using (var b = new SolidBrush(overDot >= 0 ? Color.White : Color.FromArgb(205, 212, 228))) g.DrawString(streamsNone, Theme.Font(9), b, new RectangleF(streamArea.X + 14, y, w - 14, 22), fmt);
+        } else {
+          var f = Theme.Font(9); var w = streams.Select(s => 14 + g.MeasureString(s.Name, f).Width + 8).ToArray(); bool names = w.Sum() <= right - left - wantStatus;      // no room for the names: just the dots
+          if (!names) w = streams.Select(s => 20f).ToArray();
+          float x = right - w.Sum(); streamArea = new RectangleF(x, y - 3, right - x, 28); dots = new RectangleF[streams.Count];
+          for (int i = 0; i < streams.Count; i++) {
+            dots[i] = new RectangleF(x, y - 3, w[i], 28); if (overDot == i && names) using (var p = Theme.Round(new RectangleF(x - 2, y - 1, w[i] - 2, 24), 6)) using (var b = new SolidBrush(Theme.PanelHi)) g.FillPath(b, p);
+            using (var b = new SolidBrush(dotColors[streams[i].Kind])) g.FillEllipse(b, x + 3, y + 7, 8, 8);
+            if (names) using (var b = new SolidBrush(overDot == i ? Color.White : streams[i].Kind == 2 ? Theme.Dim : Color.FromArgb(205, 212, 228))) g.DrawString(streams[i].Name, f, b, new RectangleF(x + 14, y, w[i] - 10, 22), fmt);
+            x += w[i];
+          }
+        }
+        right = streamArea.X - 18;
+      }
+      if (statusLine != "" && right - left > 60) { fmt.Alignment = Narrow ? StringAlignment.Near : StringAlignment.Far; using (var b = new SolidBrush(Color.FromArgb(205, 212, 228))) g.DrawString(statusLine, Theme.Font(9), b, new RectangleF(left, y, right - left, 22), fmt); }
     }
   }
+  int DotAt(Point p) { if (streams == null || !streamArea.Contains(p)) return -1; for (int i = 0; i < dots.Length; i++) if (dots[i].Contains(p)) return i; return 0; }
+  string DotTip(int i) { return i < 0 || streams == null ? null : streams.Count == 0 ? "Streaming settings" : streams[Math.Min(i, streams.Count - 1)].Name + "\n" + streams[Math.Min(i, streams.Count - 1)].Says; }
 
   // Clicking CPU TEMP when the helper isn't running starts it (Windows asks permission)
   public event Action CpuTempClicked;
   public event Action SettingsClicked;      // the Settings button beside CPU TEMP
   public event Action FriendsClicked;       // the Steam friends button beside it
   public event Action StreamerClicked;      // the streamer mode row: its settings, or reconnecting
-  bool OverStreamer(Point p) { return streamer != null && p.Y >= Rows - 5; }
   public event Action DiscordClicked; public event Action<Point> DiscordMenu;      // Discord beside it: click, right-click
   public string DiscordUnread = ""; public bool DiscordOn;
   public event Action CloseLaunchersClicked; // the "Close game launchers" button on the bottom row
-  RectangleF ramArea; bool overRam; int ramAsk;
+  RectangleF ramArea, cpuArea, gpuArea; bool overRam, overSpecs; int ramAsk;      // CPU and GPU: the PC's parts
   // the mouse is over RAM: what's using it (looked up in the background)
   void RamHover(bool on) {
     if (on == overRam) return;
@@ -292,7 +327,7 @@ class MonitorBar : Control {
     });
   }
   RectangleF cpuTempArea, settingsArea, friendsArea, discordArea, closeArea;
-  bool overSettings, overFriends, overDiscord, overClose, overStreamer;
+  bool overSettings, overFriends, overDiscord, overClose;
   public bool FriendsOn;                    // the friends list is showing (the button is lit)
   public bool Compact;                      // minimal mode: hide the Settings/Friends/Close buttons (they move up to the top bar)
   protected override void OnMouseMove(MouseEventArgs e) {
@@ -304,19 +339,20 @@ class MonitorBar : Control {
     if (overC != overClose) { overClose = overC; Invalidate(Rectangle.Ceiling(closeArea)); var h = SettingsHover; if (h != null) h(overC ? "Close game launchers" : null); }
     if (overD != overDiscord) { overDiscord = overD; Invalidate(Rectangle.Ceiling(discordArea)); var h = SettingsHover; if (h != null) h(overD ? "Discord" : null); }
     over |= overF || overC || overD;
-    bool overS = OverStreamer(e.Location); if (overS != overStreamer) { overStreamer = overS; Invalidate(new Rectangle(0, Rows - 6, Width, Height - Rows + 6)); var h = SettingsHover; if (h != null) h(overS ? (streamerWarn ? "Reconnect" : "Streaming settings") : null); }
-    over |= overS;
+    int dot = DotAt(e.Location); if (dot != overDot) { overDot = dot; Invalidate(); var h = SettingsHover; if (h != null) h(DotTip(dot)); }
+    over |= dot >= 0;
+    bool sp = cpuArea.Contains(e.Location) || gpuArea.Contains(e.Location); if (sp != overSpecs) { overSpecs = sp; var h = SettingsHover; if (h != null) h(sp ? "This PC\n" + string.Join("\n", specs.Split('|').Select(x => x.Trim()).Where(x => x != "").ToArray()) : null); }
     Cursor = over || (cpuTempArea.Contains(e.Location) && !Program.Linux && Settings.CpuTemp && !Sensor.Running) ? Cursors.Hand : Cursors.Default;
   }
   protected override void OnMouseLeave(EventArgs e) {
     base.OnMouseLeave(e); RamHover(false);
-    if (overSettings || overFriends || overDiscord || overClose || overStreamer) { overStreamer = overSettings = overFriends = overDiscord = overClose = false; Invalidate(); var h = SettingsHover; if (h != null) h(null); }
+    if (overSettings || overFriends || overDiscord || overClose || overSpecs || overDot >= 0) { overDot = -1; overSpecs = overSettings = overFriends = overDiscord = overClose = false; Invalidate(); var h = SettingsHover; if (h != null) h(null); }
   }
   public event Action<string> SettingsHover;      // the name of the button under the mouse, or null
   protected override void OnMouseClick(MouseEventArgs e) {
     base.OnMouseClick(e);
     if (e.Button == MouseButtons.Right) { if (discordArea.Contains(e.Location)) { var dm = DiscordMenu; if (dm != null) dm(e.Location); } return; }
-    if (OverStreamer(e.Location)) { var sc = StreamerClicked; if (sc != null) sc(); return; }
+    if (DotAt(e.Location) >= 0) { var sc = StreamerClicked; if (sc != null) sc(); return; }
     if (discordArea.Contains(e.Location)) { var dc = DiscordClicked; if (dc != null) dc(); return; }
     if (settingsArea.Contains(e.Location)) { var s = SettingsClicked; if (s != null) s(); return; }
     if (friendsArea.Contains(e.Location)) { var fc = FriendsClicked; if (fc != null) fc(); return; }
@@ -333,9 +369,9 @@ class MonitorBar : Control {
     g.Clear(Theme.Panel);
     using (var line = new Pen(Theme.Line)) g.DrawLine(line, 0, 0, Width, 0);
     float x = 24;
-    x = Gauge(g, x, "CPU", snap.Cpu);
+    cpuArea = new RectangleF(x, 0, 200, 36); x = Gauge(g, x, "CPU", snap.Cpu);
     float ramAt = x; x = Gauge(g, x, "RAM", snap.Ram); ramArea = new RectangleF(ramAt, 0, x - ramAt - 10, 36);
-    x = Gauge(g, x, "GPU", snap.Gpu);
+    gpuArea = new RectangleF(x, 0, 200, 36); x = Gauge(g, x, "GPU", snap.Gpu);
     bool offerStart = !Program.Linux && snap.CpuTemp < 0 && Settings.CpuTemp && !Sensor.Running;
     bool roomy = x + 146 + 260 + 50 <= Width;          // a small window (minimal mode): the temperatures make room for the Settings button
     cpuTempArea = roomy ? new RectangleF(x + 146, 0, 150, 36) : RectangleF.Empty;
@@ -392,23 +428,7 @@ var dicon = StoreIcons.Discord();
     x = Math.Max(x, (Program.Linux ? discordArea.Right : closeArea.Right) + 16 - 290);       // keeps spacing after the buttons
     }
     // (the running game's FPS now shows in the sidebar, under the star legend, instead of here)
-    if (streamer != null) DrawStreamer(g);
-    // the bottom row: PC specs on the left, the status line filling to the right edge (Close-launchers now sits up top by the friends button)
-    float specsRight = Width - 48;
-    float rowRight = (float)Width - 24;
-    if (statusLine != "") {
-      var sfont = Theme.Font(9);
-      float maxW = Math.Max(0, (rowRight - 24) * 0.66f);
-      float sw = Math.Min(g.MeasureString(statusLine, sfont).Width + 2, maxW);
-      var srect = new RectangleF(rowRight - sw, 39, sw, 20);
-      using (var b = new SolidBrush(Color.FromArgb(205, 212, 228)))
-      using (var fmt = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
-        g.DrawString(statusLine, sfont, b, srect, fmt);
-      specsRight = srect.X - 16;
-    }
-    using (var b = new SolidBrush(Theme.Dim))
-    using (var fmt = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
-      g.DrawString(specs, Theme.Font(9), b, new RectangleF(24, 39, Math.Max(40, specsRight - 24), 20), fmt);
+    DrawRest(g, Compact ? 24 + 3 * 210 : (Program.Linux ? discordArea.Right : closeArea.Right) + 24);
   }
 
   static void Temperature(Graphics g, float x, string label, int t, int warm, int hot, string missing) {

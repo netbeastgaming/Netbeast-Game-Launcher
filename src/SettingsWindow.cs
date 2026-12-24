@@ -725,6 +725,10 @@ class SettingsWindow : Form {
     var live = Check("Twitch: only change it while I'm live", Settings.StreamOnlyLive, y);
     live.CheckedChanged += delegate { Settings.StreamOnlyLive = live.Checked; Settings.Save(); };
     box.Controls.Add(live);
+    y += 28;
+    var hide = Check("Hide my town and friends' names while OBS is open", Settings.StreamPrivate, y); new ToolTip().SetToolTip(hide, "Also Streamlabs, XSplit, TikTok LIVE Studio and others. Only while streamer mode is on.");
+    hide.CheckedChanged += delegate { Settings.StreamPrivate = hide.Checked; Settings.Save(); OnAir.Tell(); };
+    box.Controls.Add(hide);
     var now = Theme.FlatButton("Switch category now", 180, 32);
     now.TextAlign = ContentAlignment.MiddleCenter; now.Padding = Padding.Empty; now.BackColor = Theme.PanelHi; now.Location = new Point(16, y + 34);
     now.Click += delegate {
@@ -1108,6 +1112,7 @@ class SettingsWindow : Form {
 
   void ShowCity() {
     if (string.IsNullOrEmpty(Settings.City)) { city.Text = "No city chosen yet"; return; }
+    if (OnAir.Private) { city.Text = OnAir.Instead; return; }
     var c = Settings.City;
     int bar = c.IndexOf('|');
     city.Text = bar > 0 ? c.Substring(0, bar) : c;

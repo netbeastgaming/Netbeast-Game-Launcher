@@ -221,6 +221,7 @@ class FriendsPanel : Panel {
       if (SteamFriends.Ready) { Reload(); refresh.Start(); } else if (!started) ShowSetup(null);
       started = true;
     };
+    Action air = () => { if (!IsDisposed && friends.Count > 0) ShowFriends(friends); }; OnAir.Changed += air; Disposed += delegate { OnAir.Changed -= air; };
     Sfx.Hook(this);
   }
 
@@ -305,8 +306,13 @@ class FriendsPanel : Panel {
       if (g != group) {
         group = g;
         var title = new Label { Text = g == 0 ? "IN GAME" : g == 1 ? "ONLINE" : "OFFLINE", Location = new Point(6, y + 6), AutoSize = true, ForeColor = Theme.Dim, Font = Theme.Font(8.5f, FontStyle.Bold) };
+        if (g == 2) {                                         // folded away: click to see them
+          title.Text = (Settings.FriendsOffline ? "\u25BE" : "\u25B8") + "  OFFLINE   " + all.Count(x => !x.Online); title.Cursor = Cursors.Hand; title.Padding = new Padding(0, 2, 60, 4); title.ForeColor = Color.FromArgb(175, 182, 198);
+          title.Click += delegate { Settings.FriendsOffline = !Settings.FriendsOffline; Settings.Save(); BeginInvoke((Action)(() => ShowFriends(friends))); }; tips.SetToolTip(title, Settings.FriendsOffline ? "Hide offline friends" : "Show offline friends");
+        }
         list.Controls.Add(title); y += 28;
       }
+      if (g == 2 && !Settings.FriendsOffline) continue;
       var row = new FriendRow(f) { Location = new Point(0, y), Width = list.ClientSize.Width - 4, Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right };
       tips.SetToolTip(row, "Double-click to chat. Right-click for more.");
       row.DoubleClick += delegate { SteamChat.Open(f.Id, f.Name); };
@@ -336,13 +342,15 @@ class FriendsPanel : Panel {
       using (var p = Theme.Round(box, 8)) using (var b = new SolidBrush(hover ? Theme.PanelHi : Color.FromArgb(Math.Min(255, Theme.Panel.R + 8), Math.Min(255, Theme.Panel.G + 8), Math.Min(255, Theme.Panel.B + 10)))) g.FillPath(b, p);
       var col = f.InGame ? Color.FromArgb(140, 210, 90) : f.Online ? Theme.Cyan : Theme.Dim;
       var pic = new Rectangle(8, 6, 40, 40);
-      if (f.Avatar != null) {
+      bool cover = OnAir.Private;
+      if (cover) { using (var b = new SolidBrush(Theme.PanelHi)) g.FillRectangle(b, pic); using (var b = new SolidBrush(Theme.Dim)) { g.FillEllipse(b, pic.X + 13, pic.Y + 8, 14, 14); g.FillPie(b, pic.X + 7, pic.Y + 24, 26, 26, 180, 180); } }
+      else if (f.Avatar != null) {
         if (!f.Online) using (var dim = new ImageAttributes()) { dim.SetColorMatrix(new ColorMatrix { Matrix33 = 0.45f }); g.DrawImage(f.Avatar, pic, 0, 0, f.Avatar.Width, f.Avatar.Height, GraphicsUnit.Pixel, dim); }
         else g.DrawImage(f.Avatar, pic);
       } else using (var b = new SolidBrush(Theme.PanelHi)) g.FillRectangle(b, pic);
       using (var pen = new Pen(col, 2)) g.DrawRectangle(pen, pic);
       using (var fmt = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap }) {
-        using (var b = new SolidBrush(f.Online ? Color.White : Color.FromArgb(170, 175, 190))) g.DrawString(f.Name, Theme.Font(10, FontStyle.Bold), b, new RectangleF(58, 7, Width - 66, 20), fmt);
+        using (var b = new SolidBrush(f.Online ? Color.White : Color.FromArgb(170, 175, 190))) g.DrawString(cover ? "Friend" : f.Name, Theme.Font(10, FontStyle.Bold), b, new RectangleF(58, 7, Width - 66, 20), fmt);
         using (var b = new SolidBrush(col)) g.DrawString(f.Status, Theme.Font(9), b, new RectangleF(58, 27, Width - 66, 18), fmt);
       }
     }
