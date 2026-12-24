@@ -170,7 +170,7 @@ static class Settings {
   public static string CrashWebhook = "";          // where to send it (a Discord webhook URL); empty = use the one built into this copy
   public static bool Minimal;
   public static bool FriendsOpen;
-  public static bool DiscordDocked = true;     // Discord opens over the games in the main window, not in its own one
+  public static bool DiscordDocked = true, SteamChatDocked = true;     // Discord and Steam chat open over the games in the main window, not in their own one
   public static bool DefenderAsked;
   public static bool UseAntiMicro = true;
   public static bool HolidayThemes = true;        // dress Netbeast up for holidays, then go back to your theme after         // load AntiMicroX controller profiles when games start              // the one-time "add a Defender exclusion?" offer has been shown                // the Steam friends list on the right of the main window                    // minimal mode: a small, light window with only the basics          // sound effects when choosing things in menus
@@ -276,6 +276,7 @@ static class Settings {
         else if (k == "minimalMode") Minimal = v == "1";
         else if (k == "friendsOpen") FriendsOpen = v == "1";
         else if (k == "discordDocked") DiscordDocked = v == "1";
+        else if (k == "steamChatDocked") SteamChatDocked = v == "1";
         else if (k == "defenderAsked") DefenderAsked = v == "1";
         else if (k == "useAntiMicro") UseAntiMicro = v != "0";
         else if (k == "holidayThemes") HolidayThemes = v != "0";
@@ -313,7 +314,7 @@ static class Settings {
     if (Frozen) return;
     try {
       var lines = new List<string> { "city=" + City, "autoClose=" + (AutoClose ? "1" : "0"), "checkUpdates=" + (CheckUpdates ? "1" : "0"), "showNews=" + (ShowNews ? "1" : "0"), "driveRescan=" + (DriveRescan ? "1" : "0"), "controller=" + (Controller ? "1" : "0"), "epicDirect=" + (EpicDirect ? "1" : "0"), "steamDirect=" + (SteamDirect ? "1" : "0"), "listView=" + (ListView ? "1" : "0"), "cpuTemp=" + (CpuTemp ? "1" : "0"), "fullScreen=" + (FullScreen ? "1" : "0"), "theme=" + Theme, "accent=" + Accent, "priority=" + Priority, "monitor=" + Monitor, "lastBounds=" + LastBounds, "hidden=" + string.Join(",", Hidden.ToArray()), "favorites=" + string.Join("|", Favorites.ToArray()), "wishlist=" + string.Join("|", Wishlist.ToArray()), "hiddenGames=" + string.Join("|", HiddenGames.ToArray()), "subscriptions=" + string.Join("|", Subscriptions.ToArray()), "discordRpc=" + (DiscordRpc ? "1" : "0"), "discordAppId=" + DiscordAppId, "discordAnnounce=" + (DiscordAnnounce ? "1" : "0"), "discordAnnounceWebhook=" + DiscordAnnounceWebhook, "completion=" + string.Join("|", Completion.Select(kv => kv.Key + ">" + kv.Value).ToArray()), "ratings=" + string.Join("|", Ratings.Select(kv => kv.Key + ">" + kv.Value).ToArray()), "sort=" + Sort, "backupDir=" + BackupDir, "autoBackup=" + (AutoBackup ? "1" : "0"), "hoverCard=" + (HoverCard ? "1" : "0"), "transparent=" + (Transparent ? "1" : "0"), "opacity=" + OpacityLevel, "hidusbf=" + HidusbfSetup, "streamerMode=" + (StreamerMode ? "1" : "0"), "helperAtStartup=" + (HelperAtStartup ? "1" : "0"), "perfGroup=" + (PerfGroupJoined ? "1" : "0"), "overlay=" + (Overlay ? "1" : "0"), "overlayCorner=" + OverlayCorner, "minimizeLaunchers=" + (MinimizeLaunchers ? "1" : "0"), "streamTwitch=" + (StreamTwitch ? "1" : "0"), "streamOnlyLive=" + (StreamOnlyLive ? "1" : "0"),
-      "streamPlaying=" + StreamPlayingTitle, "streamIdle=" + StreamIdleTitle, "streamKick=" + (StreamKick ? "1" : "0"), "streamYouTube=" + (StreamYouTube ? "1" : "0"), "streamRumble=" + (StreamRumble ? "1" : "0"), "streamTikTok=" + (StreamTikTok ? "1" : "0"), "tiktokCategories=" + TikTokCategories, "playerSpotify=" + PlayerSpotify, "playerOpen=" + (PlayerOpen ? "1" : "0"), "miniPlayer=" + (MiniPlayer ? "1" : "0"), "menuSounds=" + (MenuSounds ? "1" : "0"), "sendCrashReports=" + (SendCrashReports ? "1" : "0"), "crashWebhook=" + CrashWebhook, "minimalMode=" + (Minimal ? "1" : "0"), "friendsOpen=" + (FriendsOpen ? "1" : "0"), "discordDocked=" + (DiscordDocked ? "1" : "0"), "defenderAsked=" + (DefenderAsked ? "1" : "0"), "useAntiMicro=" + (UseAntiMicro ? "1" : "0"), "holidayThemes=" + (HolidayThemes ? "1" : "0"), "voiceCommands=" + (VoiceCommands ? "1" : "0"), "voiceWake=" + (VoiceWake ? "1" : "0"),
+      "streamPlaying=" + StreamPlayingTitle, "streamIdle=" + StreamIdleTitle, "streamKick=" + (StreamKick ? "1" : "0"), "streamYouTube=" + (StreamYouTube ? "1" : "0"), "streamRumble=" + (StreamRumble ? "1" : "0"), "streamTikTok=" + (StreamTikTok ? "1" : "0"), "tiktokCategories=" + TikTokCategories, "playerSpotify=" + PlayerSpotify, "playerOpen=" + (PlayerOpen ? "1" : "0"), "miniPlayer=" + (MiniPlayer ? "1" : "0"), "menuSounds=" + (MenuSounds ? "1" : "0"), "sendCrashReports=" + (SendCrashReports ? "1" : "0"), "crashWebhook=" + CrashWebhook, "minimalMode=" + (Minimal ? "1" : "0"), "friendsOpen=" + (FriendsOpen ? "1" : "0"), "discordDocked=" + (DiscordDocked ? "1" : "0"), "steamChatDocked=" + (SteamChatDocked ? "1" : "0"), "defenderAsked=" + (DefenderAsked ? "1" : "0"), "useAntiMicro=" + (UseAntiMicro ? "1" : "0"), "holidayThemes=" + (HolidayThemes ? "1" : "0"), "voiceCommands=" + (VoiceCommands ? "1" : "0"), "voiceWake=" + (VoiceWake ? "1" : "0"),
       "streamChangeTitle=" + (StreamChangeTitle ? "1" : "0"), "streamIdleCategory=" + StreamIdleCategory, "profiles=" + string.Join("\t", Profiles.Select(kv => kv.Key + "|" + kv.Value).ToArray()),
       "wrappedShown=" + WrappedShown, "voiceDevice=" + VoiceDevice, "voiceStrictness=" + VoiceStrictness, "voiceGames=" + (VoiceGames ? "1" : "0"), "voiceConfirmOpen=" + (VoiceConfirmOpen ? "1" : "0"), "displayProfilesOn=" + (DisplayProfilesOn ? "1" : "0"), "displayProfiles=" + string.Join("\t", DisplayProfiles.Select(kv => kv.Key + "|" + kv.Value).ToArray()) };
       lines.AddRange(Added.Distinct(StringComparer.OrdinalIgnoreCase).Select(a => "added=" + a));
@@ -543,7 +544,7 @@ static class Native {
   // Black title bar with white text (Windows 11); dark title bar on Windows 10
   // See-through windows (Settings > Appearance): every Netbeast window passes through here
   // Windows with a web page inside stay solid: in a see-through window, web pages show but don't take clicks
-  public static void ApplyOpacity(Form f) { if (f is IWebWindow) return; Program.Try(() => f.Opacity = Settings.Transparent && !(f is MainForm && DiscordChat.Docked) ? Math.Max(50, Math.Min(100, Settings.OpacityLevel)) / 100.0 : 1.0); }
+  public static void ApplyOpacity(Form f) { if (f is IWebWindow) return; Program.Try(() => f.Opacity = Settings.Transparent && !(f is MainForm && Docking.Any) ? Math.Max(50, Math.Min(100, Settings.OpacityLevel)) / 100.0 : 1.0); }
   public static void ApplyOpacityToAll() { foreach (Form f in Application.OpenForms) if (!(f is Intro)) ApplyOpacity(f); }
 
   public static void BlackTitleBar(Form f) {
