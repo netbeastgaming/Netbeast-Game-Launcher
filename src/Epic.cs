@@ -113,6 +113,17 @@ static class EpicAccount {
     }
   }
 
+  // The newest version of everything in the person's library: app name -> version
+  public static Dictionary<string, string> Newest() {
+    lock (gate) {
+      Load(); var o = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); if (refresh == null) return o;
+      string json; using (var w = Client(Token("refresh_token", "refresh_token", refresh))) json = w.DownloadString("https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/public/assets/Windows?label=Live");
+      var list = Json.Parse(json) as List<object>;
+      if (list != null) foreach (var a in list) { var app = Json.At(a, "appName") as string; var v = Json.At(a, "buildVersion") as string; if (!string.IsNullOrEmpty(app) && !string.IsNullOrEmpty(v)) o[app] = v; }
+      return o;
+    }
+  }
+
   // A one-time code that tells the game who's playing, and the ownership token file if the game needs one
   public static string LaunchCode(string ns, string item, bool needsOwnership, out string ownershipFile) {
     ownershipFile = null;

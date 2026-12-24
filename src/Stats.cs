@@ -7,7 +7,7 @@ using System.Linq;
 using System.Windows.Forms;
 
 class StatsWindow : Form {
-  StatsWindow(List<Game> all) {
+  StatsWindow(List<Game> all, bool perf) {
     Text = "Playtime stats"; ClientSize = new Size(560, 640); StartPosition = FormStartPosition.CenterParent;
     MinimumSize = new Size(460, 480); BackColor = Theme.Bg; ForeColor = Color.White; Font = Theme.Font(10); ShowInTaskbar = false;
     Program.Try(() => Icon = Icon.ExtractAssociatedIcon(Updater.ExePath));
@@ -16,6 +16,7 @@ class StatsWindow : Form {
     var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(0) };
     var canvas = new StatsCanvas(all);
     scroll.Controls.Add(canvas);
+    if (perf) Shown += delegate { scroll.AutoScrollPosition = new Point(0, canvas.PerfAt); };
     Controls.Add(scroll);
 
     var bar = new Panel { Dock = DockStyle.Bottom, Height = 52, BackColor = Theme.Panel };
@@ -24,13 +25,14 @@ class StatsWindow : Form {
     close.Click += delegate { Close(); }; CancelButton = close;
     bar.Controls.Add(close); Controls.Add(bar);
   }
-  public static void Open(IWin32Window owner, List<Game> games) { using (var w = new StatsWindow(games)) w.ShowDialog(owner); }
+  public static void Open(IWin32Window owner, List<Game> games, bool perf = false) { using (var w = new StatsWindow(games, perf)) w.ShowDialog(owner); }
 }
 
 class StatsCanvas : Panel {
   readonly List<Game> played, top, recent;
   readonly List<KeyValuePair<string, double>> byStore;
-  readonly double totalMin; readonly int playedCount;
+  readonly double totalMin; readonly int playedCount; readonly bool steam;
+  readonly List<KeyValuePair<PlaySession, string>> runs; public readonly int PerfAt;       // how games ran, newest first, and where on the page that is
 
   public StatsCanvas(List<Game> all) {
     DoubleBuffered = true; BackColor = Theme.Bg; Dock = DockStyle.Top; Width = 560;
@@ -41,7 +43,10 @@ class StatsCanvas : Panel {
     top = played.OrderByDescending(g => g.MinutesPlayed).Take(8).ToList();
     byStore = played.GroupBy(g => g.Store ?? "?").Select(gr => new KeyValuePair<string, double>(gr.Key, gr.Sum(x => x.MinutesPlayed))).OrderByDescending(x => x.Value).ToList();
     recent = games.Where(g => g != null && g.LastPlayed.HasValue).OrderByDescending(g => g.LastPlayed.Value).Take(6).ToList();
-    Height = 150 + (top.Count + 1) * 34 + 40 + (byStore.Count + 1) * 30 + 40 + (recent.Count + 1) * 26 + 60;
+steam = played.Any(g => g.SteamMinutes > 0);
+    runs = PerfReport.Sessions.Take(15).Select(r => new KeyValuePair<PlaySession, string>(r, PerfReport.Against(r, PerfReport.Usual(r)))).ToList();
+    PerfAt = played.Count == 0 ? 160 : 144 + (steam ? 20 : 0) + 28 + top.Count * 34 + 16 + 28 + byStore.Count * 34 + 16 + 28 + recent.Count * 26 + 16;
+    Height = PerfAt + 28 + (runs.Count == 0 ? 50 : runs.Count * 62) + 24;
   }
 
   static string Hrs(double min) {
@@ -58,8 +63,9 @@ class StatsCanvas : Panel {
     DrawTile(g, x, y, (w - 16) / 2, 64, Hrs(totalMin), "total playtime");
     DrawTile(g, x + (w - 16) / 2 + 16, y, (w - 16) / 2, 64, playedCount.ToString(), playedCount == 1 ? "game played" : "games played");
     y += 84;
+    if (steam) { using (var b = new SolidBrush(Theme.Dim)) g.DrawString("Steam games show Steam's own hours, including time played before Netbeast.", Theme.Font(8.5f), b, x, y - 12); y += 20; }
 
-    if (played.Count == 0) { using (var b = new SolidBrush(Theme.Dim)) g.DrawString("No playtime recorded yet \u2014 launch a game from Netbeast and it'll show up here.", Theme.Font(10), b, x, y); return; }
+    if (played.Count == 0) { using (var b = new SolidBrush(Theme.Dim)) g.DrawString("No playtime recorded yet \u2014 launch a game from Netbeast and it'll show up here.", Theme.Font(10), b, x, y); Perf(g, x, w); return; }
 
     double maxTop = top.Count > 0 ? top[0].MinutesPlayed : 1;
     y = Section(g, "Most played", x, y, w);
@@ -79,6 +85,25 @@ class StatsCanvas : Panel {
         g.DrawString(gm.Name, Theme.Font(10), Brushes.White, new RectangleF(x, y, w - 150, 20), left);
         g.DrawString(PlayHistory.Relative(gm.LastPlayed.Value), Theme.Font(9), dim, new RectangleF(x + w - 150, y, 150, 20), right);
         y += 26;
+      }
+    }
+    Perf(g, x, w);
+  }
+
+  // How each session ran: what you played, its frame rate against your usual, and how hot things got
+  void Perf(Graphics g, int x, int w) {
+    int y = Section(g, "How your games ran", x, PerfAt, w);
+    using (var dim = new SolidBrush(Theme.Dim)) using (var good = new SolidBrush(Color.FromArgb(70, 230, 140))) using (var bad = new SolidBrush(Color.FromArgb(255, 180, 90)))
+    using (var right = new StringFormat { Alignment = StringAlignment.Far, FormatFlags = StringFormatFlags.NoWrap }) using (var one = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap }) {
+      if (runs.Count == 0) { g.DrawString("Nothing yet. Play a game for a few minutes with game FPS on (Settings \u2192 Performance)\nand its frame rate and temperatures will be kept here.", Theme.Font(9.5f), dim, x, y); return; }
+      foreach (var kv in runs) {
+        var s = kv.Key;
+        g.DrawString(s.Name, Theme.Font(10, FontStyle.Bold), Brushes.White, new RectangleF(x, y, w - 170, 20), one);
+        g.DrawString(s.When.ToString("MMM d, h:mm tt") + "  \u00B7  " + PlayHistory.Duration(s.Minutes), Theme.Font(8.5f), dim, new RectangleF(x + w - 200, y + 1, 200, 18), right);
+        g.DrawString(s.Line, Theme.Font(9.5f), Brushes.Gainsboro, new RectangleF(x, y + 19, w - 160, 18), one);
+        if (kv.Value != "") g.DrawString(kv.Value, Theme.Font(9, FontStyle.Bold), kv.Value.Contains("less") ? bad : good, new RectangleF(x + w - 200, y + 19, 200, 18), right);
+        g.DrawString(s.Heat, Theme.Font(9), dim, new RectangleF(x, y + 37, w, 18), one);
+        y += 62;
       }
     }
   }

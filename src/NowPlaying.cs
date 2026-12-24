@@ -129,11 +129,12 @@ static class PlayTracker {
       }
       if (updated) Started = DateTime.Now;             // the update isn't time played
       SetWait(null);
-      Detected = true; Raise();
+      Detected = true; PerfReport.Begin(g); Raise();
       // then until it has been closed for about 4 seconds
       var seen = DateTime.Now;
       // poll every 2s and clear after 2 misses (~4s) so the app reflects a closed game quickly, with a small buffer against brief gaps
       for (int gone = 0; session == mine && gone < 2; ) { Thread.Sleep(2000); if (Running(g, names)) { gone = 0; seen = DateTime.Now; } else gone++; }
+      PerfReport.End(g, seen - Started);
       PlayHistory.Finished(g, seen - Started);          // record time played, even if the banner was closed early
       Discord.Clear();                                   // remove the Discord presence now the game has closed
       Discord.Announce(g, false);                         // post "Finished playing" to the Discord channel, if that's on
