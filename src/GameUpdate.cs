@@ -18,6 +18,7 @@ class LaunchWait {
   public bool Busy { get { return What == Kind.Updating || What == Kind.Queued || What == Kind.Asking; } }
 
   string Launcher { get { return GameUpdate.Launcher(Game); } }
+  public bool Ubisoft { get { return (What == Kind.Slow || What == Kind.GaveUp || What == Kind.Done) && LauncherCloser.ViaUbisoft(Game); } }        // waiting for Ubisoft Connect rather than for Steam
   string Mid { get { return Launcher.StartsWith("The ") ? "the " + Launcher.Substring(4) : Launcher; } }      // inside a sentence
   // the word on the cover and in the banner
   public string Word { get { return What == Kind.Updating ? "UPDATING" + (Percent >= 0 ? " " + Percent + "%" : "") : What == Kind.Queued ? "UPDATE WAITING" : What == Kind.Asking ? "NEEDS YOU" : "STARTING"; } }
@@ -42,8 +43,8 @@ class LaunchWait {
         case Kind.Done: return "Waiting for the game to open.";
         case Kind.Asking: return "Answer it in Steam's window, like a license to agree to. The game opens after that.";
         case Kind.Quit: return "Steam started it, but it quit " + (Code != 0 ? "with an error" : "right away") + ". Checking its files may fix it.";
-        case Kind.GaveUp: return Launcher != null ? "Check " + Mid + ": it may need you to click something." : "Try opening it again.";
-        default: return Launcher != null ? Launcher + " may be signing in, syncing saves or checking for updates." : "Some games take a while to open.";
+        case Kind.GaveUp: return Ubisoft ? "Check Ubisoft Connect: it may need you to sign in." : Launcher != null ? "Check " + Mid + ": it may need you to click something." : "Try opening it again.";
+        default: return Ubisoft ? "Ubisoft Connect has to open first. It may need you to sign in." : Launcher != null ? Launcher + " may be signing in, syncing saves or checking for updates." : "Some games take a while to open.";
       }
     }
   }
@@ -163,12 +164,12 @@ class LaunchNotice : Form {
     Location = new Point(area.Right - Width - 18, area.Bottom - Height - 18);
     until = w.Busy ? DateTime.MaxValue : DateTime.UtcNow.AddSeconds(w.What == LaunchWait.Kind.GaveUp || w.What == LaunchWait.Kind.Quit ? 25 : 12);
     hide = Theme.FlatButton("Hide", 90, 30); show = Theme.FlatButton("Show " + (LauncherCloser.CanShow(w.Game) ? GameUpdate.Launcher(w.Game).Replace("The ", "") : ""), 176, 30);
-    stop = Theme.FlatButton("Stop", 90, 30); bool files = w.What == LaunchWait.Kind.Quit && !string.IsNullOrEmpty(w.Game.AppId); if (files) show.Text = "Check its files";
+    stop = Theme.FlatButton("Stop", 90, 30); bool files = w.What == LaunchWait.Kind.Quit && !string.IsNullOrEmpty(w.Game.AppId); if (files) show.Text = "Check its files"; else if (w.Ubisoft) show.Text = "Show Ubisoft Connect";
     foreach (var b in new[] { hide, show, stop }) { b.TextAlign = ContentAlignment.MiddleCenter; b.Padding = Padding.Empty; b.TabStop = false; b.BackColor = Theme.PanelHi; Controls.Add(b); }
     hide.Location = new Point(Width - 106, 114); show.Location = new Point(Width - 106 - 184, 114); show.Visible = LauncherCloser.CanShow(w.Game);
     stop.Location = new Point(16, 114); stop.Visible = PlayTracker.Starting(w.Game); stop.Click += delegate { var f = owner as MainForm; if (f != null) f.StopLaunch(wait.Game); };
     hide.Click += delegate { hidden = launch; Close(); };
-    show.Click += delegate { if (files) { Program.Try(() => Program.Open("steam://validate/" + wait.Game.AppId)); Close(); } else if (wait.What == LaunchWait.Kind.Asking) LauncherCloser.RaiseSteam(true); else LauncherCloser.ShowIt(wait.Game); };
+    show.Click += delegate { if (files) { Program.Try(() => Program.Open("steam://validate/" + wait.Game.AppId)); Close(); } else if (wait.What == LaunchWait.Kind.Asking) LauncherCloser.RaiseSteam(true); else LauncherCloser.ShowIt(wait.Game, wait.Ubisoft ? "Ubisoft" : wait.Game.Store); };
     tick.Tick += delegate {
       if (DateTime.UtcNow > until) { Close(); return; }
       if (wait.What == LaunchWait.Kind.Updating && wait.Percent < 0) Invalidate(new Rectangle(0, 98, Width, 10));      // the moving bar
