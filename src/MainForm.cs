@@ -1670,19 +1670,27 @@ class GameGrid : FlowLayoutPanel {
     HorizontalScroll.Maximum = 0; HorizontalScroll.Visible = false; HorizontalScroll.Enabled = false; AutoScroll = true;      // up and down only
     Resize += delegate { FitRows(); if (flakes != null) { int w = Math.Max(1, ClientSize.Width); for (int i = 0; i < flakes.Length; i++) if (flakes[i].X > w) flakes[i].X = (float)snowRnd.NextDouble() * w; } };   // keep snow within a resized grid
     ControlAdded += (o, e) => { var t = e.Control as GameTile; if (t != null && t.Row) t.Width = RowWidth; };
-    snowTimer = new System.Windows.Forms.Timer { Interval = 40 };     // snow behind the covers during the December holidays
+    snowTimer = new System.Windows.Forms.Timer { Interval = 40 };     // snow or fireworks behind the covers, in their season
     snowTimer.Tick += delegate {
-      bool falling = Showing() && SnowOn();                            // rests while nobody can see it (tray, minimized, a game over it) and outside the holidays
+      int show = Season(); if (show != shown) { shown = show; if (show != 2) foreach (Control c in Controls) { var t = c as GameTile; if (t != null) t.SparkFrame(null); } Invalidate(); }      // (the last of the snow goes when its days are over)
+      bool falling = show != 0 && Showing();                            // rests while nobody can see it (tray, minimized, a game over it) and outside the holidays
       // moved by the clock, so it falls evenly however busy the PC is; drawn a little less often beside a running game
       int want = !falling ? 500 : PlayTracker.Current != null ? 46 : 31; if (snowTimer.Interval != want) snowTimer.Interval = want;
       double now = snowClock.Elapsed.TotalSeconds, gone = snowAt > 0 ? Math.Min(0.15, now - snowAt) : 0.04; snowAt = falling ? now : 0;
-      if (falling) { Step((float)(gone / 0.04 * SnowSpeed)); Invalidate(); }
+      if (!falling) return;
+      if (show == 1) Step((float)(gone / 0.04 * SnowSpeed));
+      else {
+        if (fireworks == null) fireworks = new Fireworks();
+        fireworks.Step((float)gone, ClientSize.Width, ClientSize.Height, NewYearJustBegan);
+        foreach (Control c in Controls) { var t = c as GameTile; if (t != null && t.Visible && t.Bottom > 0 && t.Top < ClientSize.Height) t.SparkFrame(fireworks); }
+      }
+      Invalidate();
     };
     snowTimer.Start();
-    Disposed += delegate { snowTimer.Dispose(); };
+    Disposed += delegate { snowTimer.Dispose(); if (fireworks != null) fireworks.Dispose(); };
   }
 
-  // ---------- holiday snow (Dec 20-27, only while holiday themes are on) ----------
+  // ---------- holiday snow and New Year's fireworks ----------
   public bool Covered;                                                  // Discord or Steam chat is over the games
   bool Showing() {
     if (Covered) return false;
@@ -1700,10 +1708,14 @@ class GameGrid : FlowLayoutPanel {
   Flake[] flakes;
   readonly System.Windows.Forms.Timer snowTimer;
   static readonly Random snowRnd = new Random();
-  static bool SnowOn() {
-    if (Environment.GetEnvironmentVariable("NB_SNOW") == "1") return true;   // test hook
-    var h = Themes.ActiveHoliday(); return h != null && h.Emoji == "\uD83C\uDF84";   // the December holidays (tree emoji)
+  Fireworks fireworks; int shown;
+  // 1: snow, December 20th to Christmas Day. 2: fireworks, New Year's Eve and New Year's Day. 0: neither. Only while holiday themes are on.
+  static int Season() {
+    var test = Environment.GetEnvironmentVariable("NB_SNOW"); if (test == "1") return 1; if (test == "2") return 2;
+    return Settings.HolidayThemes ? SeasonOn(DateTime.Today) : 0;
   }
+  internal static int SeasonOn(DateTime d) { return d.Month == 12 && d.Day >= 20 && d.Day <= 25 ? 1 : (d.Month == 12 && d.Day == 31) || (d.Month == 1 && d.Day == 1) ? 2 : 0; }
+  static bool NewYearJustBegan { get { var n = DateTime.Now; return n.Month == 1 && n.Day == 1 && n.Hour == 0 && n.Minute < 3; } }      // midnight: a lot more of them
   Flake NewFlake(bool anywhere) {
     int w = Math.Max(1, ClientSize.Width), ht = Math.Max(1, ClientSize.Height);
     return new Flake { X = (float)snowRnd.NextDouble() * w, Y = anywhere ? (float)snowRnd.NextDouble() * ht : -6,
@@ -1722,8 +1734,9 @@ class GameGrid : FlowLayoutPanel {
   }
   protected override void OnPaintBackground(PaintEventArgs e) {
     base.OnPaintBackground(e);
-    if (!SnowOn() || flakes == null) return;
-    var g = e.Graphics;
+    int show = Season(); var g = e.Graphics;
+    if (show == 2 && fireworks != null) { fireworks.Draw(g, e.ClipRectangle); return; }
+    if (show != 1 || flakes == null) return;
     g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
     using (var b = new SolidBrush(Color.FromArgb(235, 255, 255, 255)))
       foreach (var f in flakes) g.FillEllipse(b, f.X - f.R, f.Y - f.R, f.R * 2, f.R * 2);
