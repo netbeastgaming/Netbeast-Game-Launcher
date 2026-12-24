@@ -18,7 +18,7 @@ class MainForm : Form {
   readonly bool startHidden;
   bool firstShow = true, exiting, toldAboutTray;
   public bool JustUpdated;
-  public bool FadeIn;            // fade the window up from black when it opens right after the intro
+  public Intro Intro;            // still on screen, over this window, when it opens right after the intro
 
   List<Game> games = new List<Game>();
   string filter = "All";
@@ -800,7 +800,7 @@ class MainForm : Form {
 
   protected override void OnShown(EventArgs e) {
     base.OnShown(e);
-    if (FadeIn && !Program.Linux && !startHidden) FadeUp();     // fade the window up from black as the intro fades out
+    if (Intro != null) BeginInvoke((Action)TakeOver);            // once everything below is in place
     Sfx.Hook(this);               // menu sounds for the buttons (game tiles get theirs as they're added)
     if (Settings.PlayerOpen && !Settings.Minimal) ShowPlayer(true);
     bool friendsStart = Settings.FriendsOpen;             // the friends list always opens with Netbeast
@@ -951,17 +951,19 @@ class MainForm : Form {
     tray.Visible = true;
   }
 
-  // Fades the window up from black (0 -> its normal opacity) over about 0.45s, matching the intro's fade to black
-  void FadeUp() {
+  // The window appears behind the intro and the intro dissolves into it: 0.3 seconds by the clock, however busy the PC is
+  void TakeOver() {
+    var intro = Intro; Intro = null;
+    if (Program.Linux) { Program.Try(intro.Finish); Activate(); return; }
     double target = Settings.Transparent ? Math.Max(50, Math.Min(100, Settings.OpacityLevel)) / 100.0 : 1.0;
-    Program.Try(() => Opacity = 0);
-    int step = 0;
-    var fade = new System.Windows.Forms.Timer { Interval = 16 };
-    fade.Tick += delegate {
-      step++;
-      double k = step / 28.0;
-      if (k >= 1) { Program.Try(() => Opacity = target); fade.Stop(); fade.Dispose(); }
-      else Program.Try(() => Opacity = target * k);
+    Stopwatch clock = null;
+    var fade = new System.Windows.Forms.Timer { Interval = 15 };
+    fade.Tick += delegate {                        // (ticks come only after the window has been drawn)
+      if (clock == null) clock = Stopwatch.StartNew();
+      double t = clock.Elapsed.TotalSeconds, up = Math.Min(1, t / 0.14), away = Math.Min(1, Math.Max(0, (t - 0.1) / 0.2));
+      Program.Try(() => { Opacity = target * up; if (!intro.IsDisposed) intro.Opacity = 1 - away; });
+      if (away < 1) return;
+      fade.Stop(); fade.Dispose(); Program.Try(intro.Finish); Program.Try(() => Native.ApplyOpacity(this)); Activate();
     };
     fade.Start();
   }
@@ -971,7 +973,7 @@ class MainForm : Form {
     if (firstShow) {
       firstShow = false;
       if (startHidden) { if (!IsHandleCreated) CreateHandle(); value = false; }
-      else if (FadeIn && !Program.Linux && value) Program.Try(() => Opacity = 0);   // start invisible, then fade up in OnShown
+      else if (Intro != null && !Program.Linux && value) Program.Try(() => Opacity = 0);   // start invisible, until TakeOver
     }
     base.SetVisibleCore(value);
   }

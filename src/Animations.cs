@@ -10,8 +10,9 @@ using System.Windows.Forms;
 class Intro : Form {
   readonly Stopwatch clock = Stopwatch.StartNew();
   readonly Timer timer = new Timer { Interval = 16 };
-  public const float Length = 7f;
-  bool finished;
+  public const float Length = 5.6f;        // the last thing in it ("Powered by") is in place by then
+  bool finished, over;
+  public event Action Over;                // the movie has played: its last picture stays up while the main window loads behind it
   double movie, lastTick;        // how far into the movie (seconds), and when the timer last ticked
 
   public Intro() {
@@ -22,13 +23,20 @@ class Intro : Form {
     timer.Tick += delegate {
       double now = clock.Elapsed.TotalSeconds, dt = Math.Max(0, Math.Min(0.1, now - lastTick)); lastTick = now;
       movie += dt;
-      if (movie > Length) { finished = true; Close(); } else Invalidate();
+      if (movie <= Length) { Invalidate(); return; }
+      if (over) return;
+      over = true; timer.Stop(); movie = Length; Invalidate(); Update();
+      if (Over == null) { Finish(); return; }
+      if (!Program.Linux) TopMost = true;
+      Over();
     };
     // the intro always plays to the end: Alt+F4 doesn't cut it short (Windows shutting down still closes it)
     FormClosing += (o, e) => { if (!finished && e.CloseReason == CloseReason.UserClosing) e.Cancel = true; };
     Shown += delegate { clock.Restart(); lastTick = 0; movie = 0; timer.Start(); };
     FormClosed += delegate { timer.Dispose(); };
   }
+
+  public void Finish() { finished = true; if (!IsDisposed) Close(); }
 
   protected override void OnPaint(PaintEventArgs e) {
     float t = (float)movie;
@@ -128,13 +136,13 @@ class Intro : Form {
     g.ResetTransform();
     // white flash as the logo locks in
     if (t >= Hit && t < Hit + 0.35f) using (var b = new SolidBrush(A((int)(235 * (1 - (t - Hit) / 0.35f)), HotWhite))) g.FillRectangle(b, 0, 0, 800, 450);
-    // soft vignette, cinematic letterbox bars, and the fades (black at the very start and end -> fades out to the main window)
+    // soft vignette, cinematic letterbox bars, and the fade in from black (at the end it dissolves into the main window)
     using (var path = new GraphicsPath()) {
       path.AddEllipse(-180, -130, 1160, 710);
       using (var pg = new PathGradientBrush(path) { CenterColor = Color.FromArgb(0, 0, 0, 0), SurroundColors = new[] { Color.FromArgb(150, 0, 0, 0) } }) g.FillPath(pg, path);
     }
     using (var bars = new SolidBrush(Color.Black)) { g.FillRectangle(bars, 0, 0, 800, 24); g.FillRectangle(bars, 0, 426, 800, 24); }
-    float dark = Math.Max(Clamp(1 - t / 0.3f), Clamp((t - (Length - 0.6f)) / 0.6f));
+    float dark = Clamp(1 - t / 0.3f);
     if (dark > 0) using (var b = new SolidBrush(A((int)(255 * dark), Color.Black))) g.FillRectangle(b, 0, 0, 800, 450);
   }
 
