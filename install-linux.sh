@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs Netbeast for the current user on Linux (needs Mono).
+# Installs Netbeast for the current user on Linux (needs Mono: see the Linux part of README.md).
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 EXE="$HERE/Netbeast.exe"; [ -f "$EXE" ] || EXE="$HERE/bin/Netbeast.exe"

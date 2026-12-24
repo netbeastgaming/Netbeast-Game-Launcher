@@ -2,7 +2,7 @@
 rem Signs Netbeast.exe with your code-signing certificate, so Windows (SmartScreen and Defender) knows who made it.
 rem Set it up once: copy signing\settings.example.bat to signing\settings.bat and fill it in (see SIGNING.md).
 rem   sign.bat                -> signs bin\Netbeast.exe
-rem   sign.bat path\to\file   -> signs that file
+rem   sign.bat path\to\file   -> signs that file, for example bin\Netbeast-Setup.exe
 setlocal
 set "FILE=%~1"
 if "%FILE%"=="" set "FILE=bin\Netbeast.exe"

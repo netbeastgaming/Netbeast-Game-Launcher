@@ -1,4 +1,5 @@
 @echo off
+rem Settings for sign.bat. The full steps are in SIGNING.md.
 rem Copy this file to signing\settings.bat and fill it in. signing\settings.bat stays on your PC (it's not uploaded to GitHub).
 
 rem How to sign: artifact = Microsoft Artifact Signing (formerly Trusted Signing); certificate = a certificate on a USB token / in Windows
