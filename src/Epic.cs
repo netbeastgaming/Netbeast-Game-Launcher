@@ -139,6 +139,20 @@ static class EpicAccount {
     }
   }
 
+  // Does it need a proof of ownership, and may it start offline? From Epic's own details of the game, for one without an install record. False: couldn't ask
+  static readonly Dictionary<string, bool[]> rules = new Dictionary<string, bool[]>();
+  public static bool Rules(Game g) {
+    if (string.IsNullOrEmpty(g.EpicNs) || string.IsNullOrEmpty(g.EpicItem)) return false; bool[] r; lock (rules) rules.TryGetValue(g.EpicItem, out r);
+    if (r == null) {
+      Catalog(new List<string[]> { new[] { g.EpicNs, g.EpicItem } }, (id, item) => r = Rules(item)); if (r == null) return false; lock (rules) rules[g.EpicItem] = r;
+    }
+    g.EpicOwnership = r[0]; g.EpicOffline = r[1]; return true;
+  }
+  internal static bool[] Rules(object item) {
+    Func<string, string> at = k => Convert.ToString(Json.At(item, "customAttributes." + k + ".value"), CultureInfo.InvariantCulture);
+    return new[] { at("OwnershipToken").Equals("true", StringComparison.OrdinalIgnoreCase), !at("CanRunOffline").Equals("false", StringComparison.OrdinalIgnoreCase) };
+  }
+
   // A one-time code that tells the game who's playing, and the ownership token file if the game needs one
   public static string LaunchCode(string ns, string item, bool needsOwnership, out string ownershipFile) {
     ownershipFile = null;
@@ -183,6 +197,7 @@ static class EpicLaunch {
     reason = null;
     string code = "", ownershipFile = null;
     bool online = false;
+    if (EpicAccount.SignedIn && string.IsNullOrEmpty(g.EpicFile)) EpicAccount.Rules(g);
     if (EpicAccount.SignedIn) {
       try { code = EpicAccount.LaunchCode(g.EpicNs, g.EpicItem, g.EpicOwnership, out ownershipFile); online = true; }
       catch (Exception x) { reason = x.Message; }

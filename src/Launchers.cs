@@ -32,6 +32,8 @@ static class LauncherCloser {
 
   // "Show Steam": brings the launcher's window up, to see what it's doing. Steam: its downloads page.
   static DateTime leaveAlone;                       // asked for, so don't minimize it again
+  // It has something to ask (where to install a game): its window stays up
+  public static void LetItShow(int minutes) { leaveAlone = DateTime.UtcNow.AddMinutes(minutes); }
   public static bool CanShow(Game g) { return !Program.Linux && GameUpdate.Launcher(g) != null && WindowProcs(g.Store).Length > 0; }
   public static void ShowIt(Game g) { ShowIt(g, g.Store); }
   public static void ShowIt(Game g, string store) {

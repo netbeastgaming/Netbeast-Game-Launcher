@@ -1515,7 +1515,7 @@ int updatesCount;
     if (g.NotInstalled && g.Store != "GOG") {    // owned but not installed: its launcher's own install window
       Sfx.Select(); var by = g.Store == "Steam" ? "Steam" : g.Store == "Epic" ? "Epic Games" : g.Store == "EA" ? "the EA app" : "Ubisoft Connect";
       if (!Program.Linux && StoreIcons.LauncherExe(g.Store) == null) { status.Text = g.Name + " installs with " + by + ", which isn\u2019t on this PC."; return; }
-      Program.Try(() => Program.Open(g.Target)); status.Text = g.Target == "uplay://" ? "Opening Ubisoft Connect: install " + g.Name + " from your games there" : "Asking " + by + " to install " + g.Name + "\u2026"; return;
+      LauncherCloser.LetItShow(15); Program.Try(() => Program.Open(g.Target)); status.Text = g.Target == "uplay://" ? "Opening Ubisoft Connect: install " + g.Name + " from your games there" : "Asking " + by + " to install " + g.Name + "\u2026"; return;
     }
     if (g.NotInstalled) {    // owned on GOG but not installed here: download and install it right inside Netbeast (DRM-free, no Galaxy)
       Sfx.Select();
@@ -1764,6 +1764,11 @@ int updatesCount;
           } catch (Exception x) { reason = x.Message; }
         }
         try {
+          // Epic has no record of this game, so it opens its install window: nothing is starting, and that window has to stay up
+          if (!g.Target.StartsWith("heroic://") && string.IsNullOrEmpty(g.EpicFile) && !g.AppId.Equals("Fortnite", StringComparison.OrdinalIgnoreCase)) {
+            LauncherCloser.LetItShow(15); Process.Start(new ProcessStartInfo(g.Target) { UseShellExecute = true });
+            status.Text = "Epic doesn\u2019t know " + g.Name + " is on this PC. To keep its files, choose " + (Path.GetDirectoryName((g.Folder ?? "").TrimEnd('\\')) ?? "its folder") + " as the place to install." + (reason != null ? " (" + reason + ")" : ""); return;
+          }
           Process.Start(new ProcessStartInfo(g.Target) { UseShellExecute = true });
           status.Text = "Started " + g.Name + (g.Target.StartsWith("heroic://") ? " through Heroic" : " with the Epic launcher") + (reason != null ? " \u2014 " + reason : "");
           PlayTracker.Begin(g);

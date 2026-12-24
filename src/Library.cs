@@ -204,6 +204,8 @@ static class Library {
       if (string.IsNullOrEmpty(e.Name)) e.Name = info != null ? info.Title : EpicArt.FromFolder(Path.GetFileName(e.Folder.TrimEnd('\\')));
       EpicArt.Log(e.Name + "  (" + e.App + "): title from " + from + ", " + (info == null ? "not in Epic's list" : info.Tall != "" ? "has a cover" : info.Wide != "" ? "has a wide picture only" : "has no pictures"));
       bool fortnite = e.App.Equals("Fortnite", StringComparison.OrdinalIgnoreCase);
+      // its files are here but the launcher has no record of it: the manifest beside them says how it starts
+      if (!fortnite && string.IsNullOrEmpty(e.Exe)) { var m = EpicManifest.For(e.Folder); if (m != null) { e.Exe = m.Exe; e.Command = m.Command; EpicArt.Log(e.Name + ": the launcher doesn't know it, starts with " + m.Exe); } }
       games.Add(new Game {
         Name = fortnite ? "Fortnite" : e.Name,
         Store = "Epic", AppId = e.App, Folder = e.Folder, Size = e.Size,
