@@ -89,17 +89,20 @@ class InstallWindow : Form {
     if (chosen == null) return; job = new Install { Game = game, Folder = chosen.Folder, Voices = voices.Checked }; Installs.Add(job); Sfx.Select(); Look();
   }
   void PauseOrOpen() {
-    if (job == null) return; if (job.Now == Install.State.Failed && job.Launcher) { Installs.Drop(job); DialogResult = DialogResult.Retry; return; }
+    if (job == null) return; if (job.Now == Install.State.Failed && job.Launcher) { if (steam) Installs.Forget(game); else Installs.Drop(job); DialogResult = DialogResult.Retry; return; }
     if (job.Now == Install.State.Paused || job.Now == Install.State.Failed) Installs.Resume(job); else if (steam) LauncherCloser.ShowIt(game); else Installs.Pause(job); Look();
   }
-  void Drop() {
-    if (job == null || job.Update) return;
-    if (!steam && MessageBox.Show(this, "Stop installing " + game.Name + "?\n\nWhat\u2019s been downloaded so far is deleted.", "Cancel install", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
-    Installs.Drop(job); Close();
+  void Drop() { if (job != null && AskCancel(this, job)) Close(); }
+  // "Cancel install", from here, a cover's menu or Game updates. True: it's being cancelled
+  public static bool AskCancel(IWin32Window owner, Install j) {
+    if (j == null || !j.CanDrop) return false;
+    if (Installs.SteamBusy(j)) { MessageBox.Show(owner, "Close the Steam game you\u2019re playing first. Steam has to restart to cancel this.", "Cancel install", MessageBoxButtons.OK, MessageBoxIcon.Information); return false; }
+    if (MessageBox.Show(owner, "Stop installing " + j.Game.Name + "?\n\nWhat\u2019s been downloaded so far is deleted." + (j.Steam && LauncherCloser.IsOpen("Steam") ? " Steam restarts once, out of sight." : ""), "Cancel install", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return false;
+    Installs.Drop(j); return true;
   }
   void Look() {
     bool on = job != null; list.Visible = !on && problem == null;       // (never greyed out: Windows writes that in black)
-    other.Visible = !on && !steam && !launcher; go.Visible = !on; voices.Visible = !on && problem == null && extra > 0; bar.Visible = line.Visible = pause.Visible = on; drop.Visible = on && !steam && !job.Update && job.Now != Install.State.Done;
+    other.Visible = !on && !steam && !launcher; go.Visible = !on; voices.Visible = !on && problem == null && extra > 0; bar.Visible = line.Visible = pause.Visible = on; drop.Visible = on && job.CanDrop;
     if (!on) {
       long all = need + (voices.Checked ? extra : 0); go.Text = launcher ? "Open " + (steam ? "Steam" : "launcher") : problem != null ? "Try again" : "Install"; go.Enabled = launcher || problem != null || (need >= 0 && chosen != null && (need == 0 || chosen.Free > all + 500000000L || !asked || chosen.Show != chosen.Folder));
       sub.Text = problem ?? (need < 0 ? "Finding out how big it is\u2026" : (need > 0 ? (steam ? "About " : "") + Storage.Size(all) + ".  " : "") + (steam ? "Steam downloads it, out of sight." + (LauncherCloser.IsOpen("Steam") ? " It restarts once." : "") + " You can go on using Netbeast." : "Netbeast downloads it from Epic itself, without the Epic launcher. You can go on playing meanwhile."));
@@ -108,7 +111,7 @@ class InstallWindow : Form {
     bool done = job.Now == Install.State.Done; sub.ForeColor = Color.Gainsboro; sub.Text = done ? "" : (steam ? "Steam downloads it, out of sight. " : "") + "You can close this window: it goes on, and the game\u2019s cover shows how far it is.";
     if (bar.Percent != (done ? 100 : job.Percent)) { bar.Percent = done ? 100 : job.Percent; bar.Invalidate(); }
     line.ForeColor = job.Now == Install.State.Failed ? Color.FromArgb(255, 190, 70) : Color.Gainsboro; line.Text = done ? (job.Dropped ? "Cancelled." : "Ready to play.") : (job.Now == Install.State.Working && job.Percent >= 0 ? job.Percent + "%  \u00B7  " : "") + job.Line;
-    pause.Visible = !done; pause.Text = job.Now == Install.State.Failed && job.Launcher ? "Open " + (steam ? "Steam" : "launcher") : job.Now == Install.State.Paused || job.Now == Install.State.Failed ? "Resume" : steam ? "Show Steam" : "Pause";
+    pause.Visible = !done && !job.Dropped; pause.Text = job.Now == Install.State.Failed && job.Launcher ? "Open " + (steam ? "Steam" : "launcher") : job.Now == Install.State.Paused || job.Now == Install.State.Failed ? "Resume" : steam ? "Show Steam" : "Pause";
   }
   // True: this game has to be installed from its own launcher's window
   public static bool Open(IWin32Window owner, Game g) { using (var f = new InstallWindow(g)) return f.ShowDialog(owner) == DialogResult.Retry; }

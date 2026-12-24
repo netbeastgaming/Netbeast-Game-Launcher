@@ -1370,6 +1370,10 @@ int updatesCount;
     m.Items.Add(g.NotInstalled ? "\u2B07  Install" : "\u25B6  Play", null, delegate { BeginInvoke((Action)(() => Play(g))); });
     var stopIt = new ToolStripMenuItem("\u25A0  Stop") { Visible = false }; stopIt.Click += delegate { BeginInvoke((Action)(() => { if (PlayTracker.On(g)) PlayOrStop(g, true); })); }; m.Items.Add(stopIt);
     m.Opening += delegate { stopIt.Visible = PlayTracker.On(g); stopIt.Text = PlayTracker.Starting(g) ? "\u25A0  Stop starting it" : "\u25A0  Close game\u2026"; };
+    // while it installs: made visible as the menu opens
+    var hold = new ToolStripMenuItem("\u23F8  Pause") { Visible = false }; hold.Click += delegate { var j = Installs.For(g); if (j == null) return; if (j.Now == Install.State.Paused || j.Now == Install.State.Failed) Installs.Resume(j); else Installs.Pause(j); }; m.Items.Add(hold);
+    var end = new ToolStripMenuItem("\u2715  Cancel install\u2026") { Visible = false }; end.Click += delegate { BeginInvoke((Action)(() => InstallWindow.AskCancel(this, Installs.For(g)))); }; m.Items.Add(end); var firstItem = m.Items[0];
+    m.Opening += delegate { var j = Installs.For(g); if (g.NotInstalled) firstItem.Text = j != null ? "\u2B07  Show the download" : "\u2B07  Install"; hold.Visible = j != null && !j.Steam && !j.Dropped; hold.Text = j != null && (j.Now == Install.State.Paused || j.Now == Install.State.Failed) ? "\u25B6  Resume download" : "\u23F8  Pause download"; end.Visible = j != null && j.CanDrop; };
     bool fav = Settings.Favorites.Contains(g.Key);
     m.Items.Add(fav ? "\u2661  Remove from favorites" : "\u2665  Add to favorites", null, delegate {
       BeginInvoke((Action)(() => {
@@ -1530,7 +1534,7 @@ int updatesCount;
   void InstallChanged(Install j) {
     if (IsDisposed) return; bool done = j.Now == Install.State.Done;
     foreach (var c in grid.Controls) { var t = c as GameTile; if (t != null && t.Game.Key == j.Game.Key) t.Invalidate(); }
-    if (j.Now == Install.State.Failed) status.Text = j.Game.Name + ": " + j.Note; if (!done || j.Dropped) { if (done) Rescan(true); return; }
+    if (j.Now == Install.State.Failed) status.Text = j.Game.Name + ": " + j.Note; if (!done || j.Dropped) { if (done) { status.Text = "Cancelled installing " + j.Game.Name + "."; Rescan(true); } return; }
     if (j.Percent != 100) { Rescan(true); return; } var what = j.Game.Name + (j.Update ? " is up to date" : " is installed"); status.Text = what + "."; if (!Visible || WindowState == FormWindowState.Minimized || LaunchNotice.Hidden(this)) Program.Try(() => tray.ShowBalloonTip(6000, what, "You can play it from Netbeast.", ToolTipIcon.Info)); Rescan(true);
   }
 

@@ -120,9 +120,11 @@ class UpdatesWindow : Form {
   }
   Control InstallRow(Install j) {
     var row = new Card { Size = new Size(576, 54), BackColor = Theme.Panel, Margin = new Padding(0, 0, 0, 6) };
-    row.Controls.Add(new Label { Text = j.Game.Name + (j.Now == Install.State.Working && j.Percent >= 0 ? "  \u00B7  " + j.Percent + "%" : ""), Location = new Point(14, 8), Size = new Size(440, 21), AutoEllipsis = true, UseMnemonic = false, Font = Theme.Font(10.5f, FontStyle.Bold) });
-    row.Controls.Add(new Label { Text = j.Line, Location = new Point(14, 30), Size = new Size(440, 20), AutoEllipsis = true, UseMnemonic = false, ForeColor = j.Now == Install.State.Failed ? Color.FromArgb(255, 190, 70) : Theme.Dim, Font = Theme.Font(8.5f) });
-    var b = Small("Show", 96, Theme.PanelHi); b.Location = new Point(466, 12); b.Click += delegate { InstallWindow.Open(this, j.Game); BeginInvoke((Action)(() => Fill(false))); }; row.Controls.Add(b); return row;
+    row.Controls.Add(new Label { Text = j.Game.Name + (j.Now == Install.State.Working && j.Percent >= 0 ? "  \u00B7  " + j.Percent + "%" : ""), Location = new Point(14, 8), Size = new Size(356, 21), AutoEllipsis = true, UseMnemonic = false, Font = Theme.Font(10.5f, FontStyle.Bold) });
+    row.Controls.Add(new Label { Text = j.Line, Location = new Point(14, 30), Size = new Size(360, 20), AutoEllipsis = true, UseMnemonic = false, ForeColor = j.Now == Install.State.Failed ? Color.FromArgb(255, 190, 70) : Theme.Dim, Font = Theme.Font(8.5f) });
+    var b = Small("Show", 96, Theme.PanelHi); b.Location = new Point(466, 12); b.Click += delegate { InstallWindow.Open(this, j.Game); BeginInvoke((Action)(() => Fill(false))); }; row.Controls.Add(b);
+    if (j.CanDrop) { var c = Small("Cancel", 84, Theme.PanelHi); c.Location = new Point(376, 12); c.Click += delegate { InstallWindow.AskCancel(this, j); BeginInvoke((Action)(() => Fill(false))); }; row.Controls.Add(c); }
+    return row;
   }
   Control Row(Game g, LaunchWait w) {
     var row = new Card { Size = new Size(576, 54), BackColor = Theme.Panel, Margin = new Padding(0, 0, 0, 6) }; bool bad; var said = UpdateNow.Said(g, out bad); bool on = w.What == LaunchWait.Kind.Updating;
