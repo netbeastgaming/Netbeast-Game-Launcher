@@ -1124,7 +1124,8 @@ class MainForm : Form {
         if (games.Count == 0 || filter == "owned" || search.Text.Trim() != "" || Remembered.Look(games) != before) ShowGames(); else SummaryText();
         NewsChanged(); if (Settings.VoiceCommands) ApplyVoice(false);
         var now = games.ToList(); if (list != null) ThreadPool.QueueUserWorkItem(delegate { Remembered.Save(now); });
-        ThreadPool.QueueUserWorkItem(delegate { Program.Try(() => FpsWatch.Build(now)); });                 // (reads every game's folder: the covers don't wait for it)
+        ThreadPool.QueueUserWorkItem(delegate { Program.Try(() => FpsWatch.Build(now));                  // (reads every game's folder: the covers don't wait for it)
+          bool found = false; Program.Try(() => found = LauncherCloser.FindUbisoft(now)); if (found) ui.Post(delegate { if (IsDisposed) return; if (filter == "Ubisoft") ShowGames(); else ShowTabs(); }, null); });      // which ones open Ubisoft Connect first
         ThreadPool.QueueUserWorkItem(delegate { Covers(now, round, again); });
       }, null);
     });
@@ -1140,22 +1141,28 @@ class MainForm : Form {
     MemoryUse.Tidy(); if (!sampleMode) { MemoryUse.Start(); UiWatch.Start(ui); }
   }
 
-  void ShowGames() {
-    if (InvokeRequired) { BeginInvoke((Action)ShowGames); return; }
-    UiWatch.Doing("showing the games");
+  // Ubisoft's button also has Ubisoft's games you own on Steam or Epic (they're under those as well)
+  static bool InStore(Game g, string store) { return g.Store == store || (store == "Ubisoft" && LauncherCloser.ViaUbisoft(g)); }
+  void ShowTabs() {
     counts.Clear();
     counts["All"] = games.Count(g => !Settings.Hidden.Contains(g.Store));
-    foreach (var s in stores.Skip(1)) counts[s] = s == "Favorites" ? games.Count(g => !Settings.Hidden.Contains(g.Store) && Settings.Favorites.Contains(g.Key)) : games.Count(g => g.Store == s);
+    foreach (var s in stores.Skip(1)) counts[s] = s == "Favorites" ? games.Count(g => !Settings.Hidden.Contains(g.Store) && Settings.Favorites.Contains(g.Key)) : games.Count(g => InStore(g, s) && !Settings.Hidden.Contains(g.Store));
     if (filter != "All" && counts.ContainsKey(filter) && (Settings.Hidden.Contains(filter) || counts[filter] == 0) && !scanning) filter = "All";
     if (filter.StartsWith("col:") && !Settings.Collections.ContainsKey(filter.Substring(4))) filter = "All";   // collection was deleted
     foreach (var kv in tabs) {
       kv.Value.Visible = kv.Key == "All" || (!Settings.Hidden.Contains(kv.Key) && counts[kv.Key] > 0);
       kv.Value.BackColor = kv.Key == filter ? Theme.Accent : Theme.Panel; kv.Value.Invalidate();
-      int n; counts.TryGetValue(kv.Key, out n);
-      tips.SetToolTip(kv.Value, StoreLabel(kv.Key) + "  \u2014  " + n + (n == 1 ? " game" : " games"));
+      int n; counts.TryGetValue(kv.Key, out n); int other = kv.Key == "Ubisoft" ? games.Count(g => g.Store != "Ubisoft" && InStore(g, "Ubisoft") && !Settings.Hidden.Contains(g.Store)) : 0;
+      tips.SetToolTip(kv.Value, StoreLabel(kv.Key) + "  \u2014  " + n + (n == 1 ? " game" : " games") + (other > 0 ? "\nIncludes " + other + " you have on Steam or Epic" : ""));
     }
+  }
 
-    var shown = Sorted((filter == "owned" || search.Text.Trim() != "" || filter == "Favorites" || filter.StartsWith("col:") ? AllOwned() : games).Where(g => !Settings.Hidden.Contains(g.Store) && !Settings.HiddenGames.Contains(g.Key) && (filter == "All" || g.Store == filter || (filter == "owned" && g.NotInstalled) || (filter == "Favorites" && Settings.Favorites.Contains(g.Key)) || (filter == "Subscription" && Settings.Subscriptions.Contains(g.Key)) || (filter.StartsWith("col:") && InCollection(filter.Substring(4), g))) && (driveFilter == null || g.Drive == driveFilter) &&
+  void ShowGames() {
+    if (InvokeRequired) { BeginInvoke((Action)ShowGames); return; }
+    UiWatch.Doing("showing the games");
+    ShowTabs();
+
+    var shown = Sorted((filter == "owned" || search.Text.Trim() != "" || filter == "Favorites" || filter.StartsWith("col:") ? AllOwned() : games).Where(g => !Settings.Hidden.Contains(g.Store) && !Settings.HiddenGames.Contains(g.Key) && (filter == "All" || InStore(g, filter) || (filter == "owned" && g.NotInstalled) || (filter == "Favorites" && Settings.Favorites.Contains(g.Key)) || (filter == "Subscription" && Settings.Subscriptions.Contains(g.Key)) || (filter.StartsWith("col:") && InCollection(filter.Substring(4), g))) && (driveFilter == null || g.Drive == driveFilter) &&
       g.Name.IndexOf(search.Text.Trim(), StringComparison.OrdinalIgnoreCase) >= 0)).ToList();
     int matching = shown.Count, extra = 0; var steamOwned = new HashSet<Game>(owned); shown = shown.Where(g => !steamOwned.Contains(g) || extra++ < OwnedShown).ToList();
     grid.SuspendLayout();

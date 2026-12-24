@@ -116,7 +116,16 @@ static class LauncherCloser {
   }
 
   // ---------- Ubisoft's games on Steam and Epic: they only open once Ubisoft Connect is running ----------
-  static readonly Dictionary<string, bool> viaUbisoft = new Dictionary<string, bool>();
+  static readonly string ubisoftFile = Path.Combine(Program.DataDir, "ubisoft-games.txt");      // the ones found, one key per line: known straight away next time, and after Steam's log has moved on
+  static readonly Dictionary<string, bool> viaUbisoft = Known();
+  static Dictionary<string, bool> Known() { var d = new Dictionary<string, bool>(); Program.Try(() => { if (File.Exists(ubisoftFile)) foreach (var k in File.ReadAllLines(ubisoftFile)) if (k.Trim() != "") d[k.Trim()] = true; }); return d; }
+  // Background thread, after each scan. True when the list changed
+  public static bool FindUbisoft(List<Game> games) {
+    if (Program.Linux) return false; string before, now; lock (viaUbisoft) before = string.Join("\n", viaUbisoft.Where(k => k.Value).Select(k => k.Key).OrderBy(k => k).ToArray());
+    foreach (var g in games) if (!g.NotInstalled) NeedsUbisoft(g);
+    lock (viaUbisoft) now = string.Join("\n", viaUbisoft.Where(k => k.Value).Select(k => k.Key).OrderBy(k => k).ToArray());
+    if (now == before) return false; Program.Try(() => File.WriteAllText(ubisoftFile, now + "\n")); return true;
+  }
   public static bool ViaUbisoft(Game g) {                 // known without looking: for the window thread
     bool yes; lock (viaUbisoft) return g != null && viaUbisoft.TryGetValue(g.Key, out yes) && yes;
   }
