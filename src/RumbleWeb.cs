@@ -172,6 +172,35 @@ static class SpotifyHost {
   }
 }
 
+// Asks the pages to hand memory back while nobody is using them: when a page is hidden, and when you've been in a game or another program
+// for a minute. Pages keep running (messages, calls and music carry on). One that's in view and making sound, such as a call or a stream
+// you're watching, is left alone. All on the window thread.
+static class WebMemory {
+  internal class Page { public Func<CoreWebView2> Web; public Func<bool> Shown; public bool Low; public DateTime Since, Opened; public bool Settled; }
+  static readonly List<Page> pages = new List<Page>(); static Timer timer; static DateTime used = DateTime.UtcNow;
+  public static void Add(Func<CoreWebView2> web, Func<bool> shown) {
+    pages.Add(new Page { Web = web, Shown = shown, Opened = DateTime.UtcNow });
+    if (timer == null) { timer = new Timer { Interval = 1000 }; timer.Tick += delegate { Look(); }; timer.Start(); }
+    Look();
+  }
+  // Less memory for this page now? away: how long you haven't been in Netbeast
+  internal static bool WantLow(bool shown, bool sound, TimeSpan away) { return !shown || (!sound && away.TotalSeconds >= 60); }
+  public static void Look() {
+    var now = DateTime.UtcNow; if (Form.ActiveForm != null) used = now;
+    foreach (var p in pages.ToArray()) {
+      CoreWebView2 web = null; Program.Try(() => web = p.Web()); if (web == null) { pages.Remove(p); continue; }
+      Program.Try(() => {
+        bool low = WantLow(p.Shown(), web.IsDocumentPlayingAudio, now - used);
+        // a page leaves a lot behind while it loads: that's cleared out once, a minute after it opened. And it fills up again over time: once every 5 minutes
+        bool again = low && p.Low && (now - p.Since).TotalMinutes >= 5, settle = !low && !p.Settled && !web.IsDocumentPlayingAudio && (now - p.Opened).TotalSeconds >= 60;
+        if (settle || low) p.Settled = true;
+        if (again) web.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal;
+        if (again || settle || low != p.Low) { p.Since = now; p.Low = low || settle; web.MemoryUsageTargetLevel = p.Low ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal; }      // (after settling, the next look puts it back)
+      });
+    }
+  }
+}
+
 // Discord, Steam chat and Spotify share one browser (its processes are most of what a page costs in memory). Each has a profile of
 // its own in it, with its own sign-in and cookies, so none of them can see another's. Spotify's is the browser's standard one.
 static class WebPages {
@@ -297,7 +326,7 @@ class SpotifyView : Panel {
         view.CoreWebView2.Settings.AreDevToolsEnabled = false;
         view.CoreWebView2.Settings.IsZoomControlEnabled = false;
         MemoryUse.PageOpened("Spotify player", view.CoreWebView2.BrowserProcessId);
-        host.VisibleChanged += delegate { LessWhenHidden(); }; LessWhenHidden();
+        host.VisibleChanged += delegate { WebMemory.Look(); }; WebMemory.Add(() => IsDisposed || host.IsDisposed ? null : view.CoreWebView2, () => host.Visible);
         view.CoreWebView2.ProcessFailed += (o, e) => { if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) BeginInvoke((Action)(() => { SpotifyHost.Stopped(); Show("The Spotify player stopped. Restart Netbeast to bring it back."); })); };
         FitZoom();
         // links in the player (an artist, "Open in Spotify") open in the browser instead of inside Netbeast
@@ -344,8 +373,6 @@ class SpotifyView : Panel {
     for (Control c = this; c != null; c = c.Parent) if (!c.Visible) return false;
     return Width > 10 && Height > 10;
   }
-  // out of sight (Netbeast is minimized or in the tray): music carries on, with less memory
-  void LessWhenHidden() { Program.Try(() => { if (!host.IsDisposed && view.CoreWebView2 != null) view.CoreWebView2.MemoryUsageTargetLevel = host.Visible ? CoreWebView2MemoryUsageTargetLevel.Normal : CoreWebView2MemoryUsageTargetLevel.Low; }); }
   void Follow() {
     if (host.IsDisposed) return;
     if (!Showing()) { if (host.Visible) host.Hide(); return; }
