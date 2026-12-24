@@ -237,6 +237,14 @@ class MainForm : Form {
     flow.Controls.Add(storeGrid);
     var add = Theme.FlatButton("+  Add a game", 186, 30); add.Margin = new Padding(0, 6, 0, 2); add.Click += delegate { AddGame(); };
     var rescan = Theme.FlatButton("\u21BB  Rescan library", 186, 30); rescan.Margin = new Padding(0, 0, 0, 2); rescan.Click += delegate { Rescan(); };
+    updatesMenu = Theme.FlatButton("\u2B07  Game updates", 186, 30); updatesMenu.Margin = new Padding(0, 0, 0, 2); updatesMenu.Click += delegate { UpdatesWindow.Open(this, games); };
+    updatesMenu.Paint += (o, e) => {                        // how many are waiting, in a small gold pill
+      if (updatesCount == 0) return;
+      var t = updatesCount > 99 ? "99+" : updatesCount.ToString(); var font = Theme.Font(8.5f, FontStyle.Bold); int w = Math.Max(20, TextRenderer.MeasureText(t, font).Width + 6), h = 18;
+      var box = new Rectangle(updatesMenu.Width - w - 8, (updatesMenu.Height - h) / 2, w, h); e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+      using (var p = new System.Drawing.Drawing2D.GraphicsPath()) using (var b = new SolidBrush(Theme.Gold)) { p.AddArc(box.X, box.Y, h, h, 90, 180); p.AddArc(box.Right - h, box.Y, h, h, 270, 180); p.CloseFigure(); e.Graphics.FillPath(b, p); }
+      TextRenderer.DrawText(e.Graphics, t, font, box, Color.FromArgb(25, 20, 5), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+    };
     var upcoming = Theme.FlatButton("\uD83D\uDCC5  Upcoming games", 186, 30); upcoming.Margin = new Padding(0, 0, 0, 2);
     upcoming.Click += delegate { UpcomingWindow.Open(this); };
     var deals = Theme.FlatButton("\uD83C\uDF81  Free games && deals", 186, 30); deals.Margin = new Padding(0, 0, 0, 2);
@@ -266,10 +274,9 @@ class MainForm : Form {
     var cShots = child("\uD83D\uDDBC  Screenshots", 30, () => ScreenshotsWindow.Open(this));
     var cNews = child("\uD83D\uDCF0  What\u2019s new", 30, () => { GameNewsWindow.Open(this, games, null); });
     newsMenu = cNews;
-    var cUpd = child("\u2B07  Game updates", 30, () => UpdatesWindow.Open(this, games));
     var cOwned = child("\u2601  Not installed", 30, () => { Docking.Hide(); filter = filter == "owned" ? "All" : "owned"; ShowGames(); });
-    updatesMenu = cUpd; ownedMenu = cOwned;
-    libChildren.AddRange(new Control[] { cUpd, cNews, cOwned, cWish, cColl, cSurprise, cBuiltin, cStats, cShots });
+    ownedMenu = cOwned;
+    libChildren.AddRange(new Control[] { cNews, cOwned, cWish, cColl, cSurprise, cBuiltin, cStats, cShots });
 
     Action rebuildColls = null;
     rebuildColls = () => {
@@ -313,7 +320,7 @@ class MainForm : Form {
 
     // legend for the star badge on game tiles (shown here now that the status line clears when idle)
     var starNote = new Label { Text = "\u2605  = likely runs without its launcher", Width = 190, Height = 30, Margin = new Padding(4, 8, 0, 2), ForeColor = Theme.Dim, Font = Theme.Font(8.25f), TextAlign = ContentAlignment.MiddleLeft };
-    flow.Controls.Add(add); flow.Controls.Add(rescan); flow.Controls.Add(upcoming); flow.Controls.Add(deals);
+    flow.Controls.Add(add); flow.Controls.Add(rescan); flow.Controls.Add(updatesMenu); flow.Controls.Add(upcoming); flow.Controls.Add(deals);
     flow.Controls.Add(libHeader); foreach (var c in libChildren) flow.Controls.Add(c);
     flow.Controls.Add(toolHeader); foreach (var c in toolChildren) flow.Controls.Add(c);
     flow.Controls.Add(starNote);    // Settings is on the bar at the bottom, beside CPU TEMP; the FPS line is docked below the menu
@@ -1117,7 +1124,7 @@ class MainForm : Form {
     ThreadPool.QueueUserWorkItem(delegate {
       List<Game> list;
       try { list = Library.Scan(); } catch { list = new List<Game>(); }
-      ui.Post(delegate { if (round != scanRound) return; scanning = false; games = list; OwnedChanged(); StoreIcons.Refresh(); foreach (var b in tabs.Values) b.Invalidate(); ShowGames(); NewsChanged(); if (Settings.VoiceCommands) ApplyVoice(false); }, null);
+      ui.Post(delegate { if (round != scanRound) return; scanning = false; games = list; OwnedChanged(); UpdatesChanged(); StoreIcons.Refresh(); foreach (var b in tabs.Values) b.Invalidate(); ShowGames(); NewsChanged(); if (Settings.VoiceCommands) ApplyVoice(false); }, null);
       Program.Try(() => FpsWatch.Build(list));
       foreach (var g in list) {
         if (round != scanRound) return;
@@ -1272,7 +1279,12 @@ class MainForm : Form {
   void OpenSpace() { if (SpaceWindow.Open(this, games, Uninstall)) Rescan(); }
   // how many games were updated lately, on the menu row; and the dots on the tiles
   Button updatesMenu, ownedMenu;
-  void UpdatesChanged() { if (IsDisposed || updatesMenu == null) return; int n = GameUpdates.Count(games); updatesMenu.Text = "\u2B07  Game updates" + (n > 0 ? "  (" + n + ")" : ""); }
+int updatesCount;
+  void UpdatesChanged() {
+    if (IsDisposed || updatesMenu == null) return;
+    int n = GameUpdates.Count(games.Where(g => !Settings.Hidden.Contains(g.Store)).ToList()); if (n == updatesCount) return;
+    updatesCount = n; updatesMenu.Invalidate(); tips.SetToolTip(updatesMenu, n == 0 ? "" : n + (n == 1 ? " game has an update" : " games have an update"));
+  }
 
   // ---------- Steam games you own but haven't installed: kept out of the main view, shown under "Not installed" and when you search ----------
   List<Game> owned = new List<Game>();
@@ -1287,10 +1299,14 @@ class MainForm : Form {
     var need = shown.Where(g => g.NotInstalled && g.Store == "Steam" && g.Cover == null && g.Logo == null && artAsked.Add(g)).ToList(); if (need.Count == 0) return;
     ThreadPool.QueueUserWorkItem(delegate { foreach (var x in need) { var g = x; Program.Try(() => Library.LoadArt(g)); ui.Post(delegate { if (!IsDisposed) grid.Repaint(g); }, null); } });
   }
-  int lookAt = Environment.TickCount;
+  int lookAt = Environment.TickCount, quickLookAt = Environment.TickCount;
   // Every 10 minutes: updates waiting and, now and then, Steam's hours
   void LookAround(bool now) {
-    if (sampleMode || scanning || (!now && Environment.TickCount - lookAt < 600000)) return;
+    if (sampleMode || scanning) return;
+    if (!now && Environment.TickCount - lookAt < 600000) {            // once a minute in between: only Steam's own files, so the counter keeps up
+      if (PlayTracker.Current != null || Environment.TickCount - quickLookAt < 60000) return;
+      quickLookAt = Environment.TickCount; var few = games.ToList(); ThreadPool.QueueUserWorkItem(delegate { Program.Try(() => GameUpdates.Look(few, false)); }); return;
+    }
     lookAt = Environment.TickCount; var list = games.ToList();
     ThreadPool.QueueUserWorkItem(delegate {
       Program.Try(() => GameUpdates.Look(list, PlayTracker.Current == null));
