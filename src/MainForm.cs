@@ -50,7 +50,7 @@ class MainForm : Form {
   readonly NewsTicker ticker = new NewsTicker();
   readonly NowPlayingBar nowPlaying = new NowPlayingBar();
   readonly NotifyIcon tray = new NotifyIcon { Text = Program.AppName };
-  readonly ToolTip tips = new ToolTip { AutoPopDelay = 30000, ShowAlways = true };      // (always: also while a docked chat or page has the keyboard)
+  readonly HoverTips tips = new HoverTips();
   // the hover card: details + achievements after the mouse rests on a game for a moment
   readonly System.Windows.Forms.Timer hoverWait = new System.Windows.Forms.Timer { Interval = 550 };
   GameTile hoverTile;
@@ -154,7 +154,7 @@ class MainForm : Form {
     hoverWait.Tick += delegate {
       hoverWait.Stop();
       var t = hoverTile;
-      if (t == null || t.IsDisposed || !t.Visible || ActiveForm != this) return;
+      if (t == null || t.IsDisposed || !t.Visible || !HoverTips.On(t)) return;
       if (!t.RectangleToScreen(t.ClientRectangle).Contains(Cursor.Position)) return;
       if (t.ContextMenuStrip != null && t.ContextMenuStrip.Visible) return;
       HoverCard.Show(t, t.Game, TipFor(t.Game), g => AchievementsWindow.Open(this, g));
@@ -1753,7 +1753,7 @@ int updatesCount;
     Text = Program.AppName + " " + Program.Version + (g != null ? "  \u2014  Playing " + g.Name : "");
     var tip = g != null ? Program.AppName + " \u2014 playing " + g.Name : Program.AppName;
     tray.Text = tip.Length > 63 ? tip.Substring(0, 60) + "..." : tip;
-    foreach (Control c in grid.Controls) { c.Invalidate(); var t = c as GameTile; if (t != null) tips.SetToolTip(t, TipFor(t.Game)); }
+    foreach (Control c in grid.Controls) { c.Invalidate(); var t = c as GameTile; if (t != null && (!Settings.HoverCard || Settings.Minimal)) tips.SetToolTip(t, TipFor(t.Game)); }
     if (heroSkips != PlayTracker.Current && recentFlow != null) FillRecent();
     if (recentFlow != null) foreach (Control c in recentFlow.Controls) c.Invalidate();   // the "Jump back in" strip shows the same badge
   }

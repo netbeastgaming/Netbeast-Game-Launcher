@@ -189,7 +189,7 @@ class FriendsPanel : Panel {
   readonly Panel list = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.Panel };
   readonly Label header = new Label { Dock = DockStyle.Top, Height = 26, ForeColor = Theme.Dim, Font = Theme.Font(9f), TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(6, 0, 0, 0) };
   readonly System.Windows.Forms.Timer refresh = new System.Windows.Forms.Timer { Interval = 60000 };
-  readonly ToolTip tips = new ToolTip { ShowAlways = true };
+  readonly HoverTips tips = new HoverTips();
   List<SteamFriend> friends = new List<SteamFriend>();
   int round; bool started;
 

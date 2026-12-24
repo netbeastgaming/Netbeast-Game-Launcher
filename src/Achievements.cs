@@ -283,11 +283,9 @@ class HoverCard : Form {
     try {
       var owner = anchor.IsDisposed ? null : anchor.FindForm();
       if (owner == null || !anchor.Visible || !owner.Visible || owner.WindowState == FormWindowState.Minimized ||
-          (anchor.ContextMenuStrip != null && anchor.ContextMenuStrip.Visible) ||
-          (ActiveForm != owner && ActiveForm != this)) { HideNow(); return; }
+          (anchor.ContextMenuStrip != null && anchor.ContextMenuStrip.Visible)) { HideNow(); return; }
       var at = Cursor.Position;
-      var tile = anchor.RectangleToScreen(anchor.ClientRectangle);
-      if (tile.Contains(at) || Bounds.Contains(at)) { outsideSince = DateTime.MaxValue; return; }
+      if (HoverTips.On(anchor) || Bounds.Contains(at)) { outsideSince = DateTime.MaxValue; return; }
       if (outsideSince == DateTime.MaxValue) outsideSince = DateTime.Now;
       if ((DateTime.Now - outsideSince).TotalMilliseconds > 250) HideNow();   // a moment to move across onto the card
     } catch { HideNow(); }

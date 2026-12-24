@@ -480,7 +480,7 @@ class SpotifyPlayerPanel : Panel {
     var links = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 196, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Padding = new Padding(0, 8, 0, 0) };
     var close = SpotifyView.Link("Hide"); var change = SpotifyView.Link("Change\u2026"); var signIn = SpotifyView.Link("Sign in");
     links.Controls.Add(close); links.Controls.Add(change); links.Controls.Add(signIn);
-    var tip = new ToolTip { ShowAlways = true }; Action sign = () => {        // gold while only previews play
+    var tip = new HoverTips(); Action sign = () => {        // gold while only previews play
       if (IsDisposed) return; bool out_ = SpotifyView.SignedIn == false; signIn.LinkColor = out_ ? Theme.Gold : Theme.Cyan; signIn.Text = SpotifyView.SignedIn == true ? "Sign out" : "Sign in";
       tip.SetToolTip(signIn, out_ ? "You're not signed in, so Spotify plays 30 seconds of each song.\nSign in with Spotify Premium for full songs." : SpotifyView.SignedIn == true ? "You're signed in to Spotify. Sign out of it in Netbeast" : "Sign in with Spotify Premium for full songs");
     };
@@ -488,7 +488,7 @@ class SpotifyPlayerPanel : Panel {
     head.Controls.Add(title); head.Controls.Add(links);
     body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 6, 0, 0) };
     Controls.Add(body); Controls.Add(head);
-    new ToolTip { ShowAlways = true }.SetToolTip(close, "Hide the player (the music keeps playing)");
+    tip.SetToolTip(close, "Hide the player (the music keeps playing)");
     close.LinkClicked += delegate { hide(); };
     change.LinkClicked += delegate { SpotifyView.Change(FindForm()); };
     signIn.LinkClicked += delegate {
