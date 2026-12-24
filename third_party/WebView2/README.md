@@ -4,6 +4,6 @@
 WebView2 SDK files (Copyright © Microsoft Corporation), signed by Microsoft and redistributed with Netbeast under the
 WebView2 SDK license that ships with the Microsoft.Web.WebView2 package: https://www.nuget.org/packages/Microsoft.Web.WebView2
 
-Netbeast uses them only to show Rumble's own sign-in page (Settings → Streaming → Rumble → Connect). They are embedded in
+Netbeast uses them to show other services' own web pages (Rumble, EA and Ubisoft sign-in, Discord, Steam chat and Spotify). They are embedded in
 Netbeast.exe and unpacked to `%AppData%\Netbeast\webview2` when first needed. The WebView2 Runtime itself is part of
 Windows 10 and 11.

@@ -134,6 +134,21 @@ Netbeast doesn't include emulators, BIOS files or games. Use ROMs of games you o
 
 Netbeast includes PawnIO by namazso (GPL-2.0) and two PawnIO modules (LGPL-2.1), unmodified. Licenses and matching source code are in [`third_party/PawnIO`](third_party/PawnIO).
 
+It also includes Microsoft's WebView2 SDK files, unmodified and signed by Microsoft, under Microsoft's own license: see [`third_party/WebView2`](third_party/WebView2).
+
+## License
+
+Netbeast's own code is open source under the [MIT License](LICENSE). The third-party components above keep their own licenses. Game names, covers and logos belong to their owners.
+
+## Code signing policy
+
+Releases aren't signed yet, so Windows may warn that it doesn't know the publisher. Netbeast plans to apply for free code signing for open-source projects from [SignPath Foundation](https://signpath.org).
+
+- **Where builds come from**: every change is built from this repository by [GitHub Actions](.github/workflows/build.yml).
+- **Authors, reviewers and approvers**: [netbeastgaming](https://github.com/netbeastgaming). Changes from anyone else are reviewed first, and every release is approved by hand.
+- **Privacy**: see the [privacy policy](website/privacy.html). Netbeast contacts other services only for the features listed there. Crash reports can be turned off in Settings → General → Crash reports.
+- **Uninstalling**: use Windows Settings → Apps, or `uninstall.exe` in Netbeast's folder.
+
 ## Notes
 
 - Settings and added games are stored in `%AppData%\Netbeast Gaming Launcher` on Windows and `~/.config/Netbeast Gaming Launcher` on Linux.
