@@ -1,7 +1,7 @@
 // Netbeast - chatting with a Steam friend without the Steam app: Steam's own web chat (steamcommunity.com/chat), docked over the
 // games in the main window or undocked in a window of its own (WebDock.cs).
-// The person signs in once on Steam's own page; Netbeast never sees the password. The sign-in stays in its own browser
-// folder on this PC, and "Sign out of Steam chat" removes it.
+// The person signs in once on Steam's own page; Netbeast never sees the password. The sign-in stays in a browser
+// profile of its own on this PC, and "Sign out of Steam chat" removes it.
 using System;
 using System.Drawing;
 using System.IO;
@@ -11,8 +11,7 @@ using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
 static class SteamChat {
-  static string DataFolder { get { return Path.Combine(Program.DataDir, "webview2-steam"); } }
-  public static bool SignedInBefore { get { return Directory.Exists(DataFolder); } }
+  public static bool SignedInBefore { get { return WebPages.Used("Steam"); } }
 
   internal static WebDock dock;
   public static bool Running { get { return dock != null && dock.Alive; } }       // open, or hidden and still connected
@@ -38,19 +37,11 @@ static class SteamChat {
     InSteam(steamId);
   }
   public static void InSteam(string steamId) { Program.Try(() => Program.Open("steam://friends/message/" + steamId)); }
-  [MethodImpl(MethodImplOptions.NoInlining)] static void OpenWindow(string steamId, string name) { SteamBrowser.Open(steamId, name, DataFolder); }
+  [MethodImpl(MethodImplOptions.NoInlining)] static void OpenWindow(string steamId, string name) { SteamBrowser.Open(steamId, name); }
 
   public static void SignOut(IWin32Window owner) {
     Quit();
-    var tries = 0; var t = new System.Windows.Forms.Timer { Interval = 700 };        // the browser lets go of its files a moment after its window closes
-    t.Tick += delegate {
-      try { if (Directory.Exists(DataFolder)) Directory.Delete(DataFolder, true); }
-      catch { if (++tries < 15) return; }
-      t.Stop(); t.Dispose();
-      bool gone = !Directory.Exists(DataFolder);
-      MessageBox.Show(owner, gone ? "Signed out of Steam chat in Netbeast. The Steam app isn't affected." : "Steam chat's files are still in use. Close Netbeast, open it again, and try once more.", "Steam chat", MessageBoxButtons.OK, gone ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
-    };
-    t.Start();
+    WebPages.Forget("Steam", owner, gone => MessageBox.Show(owner, gone ? "Signed out of Steam chat in Netbeast. The Steam app isn't affected." : "Steam chat's files are still in use. Close Netbeast, open it again, and try once more.", "Steam chat", MessageBoxButtons.OK, gone ? MessageBoxIcon.Information : MessageBoxIcon.Warning));
   }
 }
 
@@ -59,13 +50,13 @@ static class SteamBrowser {
   static WebDock dock { get { return SteamChat.dock; } set { SteamChat.dock = value; } }
   static WebView2 view; static string id, target, lastChat;
 
-  public static void Open(string steamId, string name, string folder) {
+  public static void Open(string steamId, string name) {
     bool fresh = dock == null || !dock.Alive;
     if (fresh) Make();
     id = steamId; target = SteamChat.ChatUrl(steamId); lastChat = null;
     dock.Caption = "Steam chat" + (string.IsNullOrEmpty(name) ? "" : " \u2014 " + name);
     dock.Show();
-    if (fresh) Start(folder); else if (view.CoreWebView2 != null) view.CoreWebView2.Navigate(target);
+    if (fresh) Start(); else if (view.CoreWebView2 != null) view.CoreWebView2.Navigate(target);
   }
   static void Make() {
     var back = Color.FromArgb(27, 28, 32);
@@ -76,14 +67,12 @@ static class SteamBrowser {
     d.Gone += delegate { if (dock != d) return; dock = null; view = null; MemoryUse.PageClosed("Steam chat"); };
   }
 
-  static async void Start(string folder) {
+  static async void Start() {
     var d = dock; var v = view; string problem = null; bool noRuntime = false;
     try {
       WebView2Files.PrepareLoader();
-      var env = await CoreWebView2Environment.CreateAsync(null, folder);
-      if (!d.Alive) return;
       v.Visible = true;
-      await v.EnsureCoreWebView2Async(env);
+      await WebPages.Ready(v, "Steam");
       if (!d.Alive) return;
       var web = v.CoreWebView2;
       MemoryUse.PageOpened("Steam chat", web.BrowserProcessId);
@@ -99,12 +88,12 @@ static class SteamBrowser {
         if (e.IsSuccess) { d.Pane.Note = null; Landed(d, web); }
         else if (e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled && e.WebErrorStatus != CoreWebView2WebErrorStatus.ConnectionAborted) d.Pane.Title = "Steam chat didn't open. Check your internet and open the chat again.";
       };
-      web.ProcessFailed += (o, e) => { if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) Program.Try(web.Reload); else if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) d.Later(d.Quit); };
+      web.ProcessFailed += (o, e) => { if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) Program.Try(web.Reload); else if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) { SpotifyHost.Stopped(); d.Later(d.Quit); } };
       web.Navigate(target);
       Program.Try(() => v.Focus());
     }
     catch (WebView2RuntimeNotFoundException) { noRuntime = true; }
-    catch (Exception x) { problem = x.Message; }
+    catch (Exception x) { problem = x.Message; SpotifyHost.ForgetEnv(); SpotifyHost.Log("Steam chat couldn't open: " + x.GetType().Name + " " + x.HResult.ToString("X8") + ": " + x.Message); }
     if (!d.Alive || (problem == null && !noRuntime)) return;
     var friend = id; d.Quit();
     if (MessageBox.Show(noRuntime ? "Steam chat in Netbeast needs Microsoft Edge WebView2, which isn't installed on this PC.\n\nOpen the chat in the Steam app instead?" : "Steam's web chat couldn't open: " + problem + "\n\nOpen the chat in the Steam app instead?",
