@@ -132,11 +132,12 @@ class SettingsWindow : Form {
     var am = Section("\u2328  Keyboard & mouse mapping", 232);
     var amUse = Check("Use AntiMicroX controller mapping", Settings.UseAntiMicro, 40);
     var amState = new Label { AutoSize = true, Location = new Point(16, 74), ForeColor = Color.White, Font = Theme.Font(10.5f, FontStyle.Bold) };
-    amState.Text = AntiMicro.Installed ? "\u2714 AntiMicroX is installed" : "AntiMicroX isn't installed";
+    bool amHere = AntiMicro.Installed;
+    amState.Text = amHere ? "\u2714 AntiMicroX is installed" : "AntiMicroX isn't installed";
     var amNote = Note("AntiMicroX (free, open source) turns controller buttons and sticks into keyboard keys and mouse moves, for games without controller support. "
       + "Make a profile in AntiMicroX, then right-click a game in Netbeast \u2192 Controller mapping to give it that profile: it loads when the game starts and unloads when it closes.", 16, 98, 450);
     amNote.Height = 70;
-    var amOpen = Theme.FlatButton(AntiMicro.Installed ? "Open AntiMicroX" : "Get AntiMicroX", 150, 34);
+    var amOpen = Theme.FlatButton(amHere ? "Open AntiMicroX" : "Get AntiMicroX", 150, 34);
     amOpen.TextAlign = ContentAlignment.MiddleCenter; amOpen.Padding = Padding.Empty; amOpen.BackColor = Theme.Accent; amOpen.Location = new Point(16, 182);
     amOpen.Click += delegate { Program.Try(() => { if (AntiMicro.Installed) AntiMicro.OpenApp(); else Program.Open(AntiMicro.Releases); }); };
     var amCount = Note(Settings.Profiles.Count == 0 ? "No games have a profile yet." : Settings.Profiles.Count + (Settings.Profiles.Count == 1 ? " game has" : " games have") + " a profile.", 180, 190, 280);
@@ -880,6 +881,17 @@ class SettingsWindow : Form {
   }
 
   // Cloud save: a folder that OneDrive, Dropbox, Google Drive or similar keeps the same on every PC
+  static List<string[]> drivesFound; static bool? helperSetUp;
+
+  // Finds something out in the background and hands it to the window, if it's still open
+  void Later<T>(Func<T> find, Action<T> then) {
+    Action go = () => System.Threading.ThreadPool.QueueUserWorkItem(delegate {
+      T got; try { got = find(); } catch { return; }
+      Program.Try(() => BeginInvoke((Action)(() => { if (!IsDisposed) Program.Try(() => then(got)); })));
+    });
+    if (IsHandleCreated) go(); else { EventHandler once = null; once = delegate { HandleCreated -= once; go(); }; HandleCreated += once; }
+  }
+
   Control CloudSection() {
     var box = Section("\u2601  Cloud save", 222);
     var about = Note("Keeps your settings, collections, ratings, notes and playtime the same on all your PCs, through a folder you already sync (OneDrive, Dropbox, Google Drive\u2026). Sign-ins, game folders, launch options and this PC\u2019s microphone and display settings are never copied.", 16, 42, 450);
@@ -888,7 +900,7 @@ class SettingsWindow : Form {
     var first = Theme.FlatButton("", 212, 34); first.TextAlign = ContentAlignment.MiddleCenter; first.Padding = Padding.Empty; first.Location = new Point(16, 172);
     var second = Theme.FlatButton("", 160, 34); second.TextAlign = ContentAlignment.MiddleCenter; second.Padding = Padding.Empty; second.BackColor = Theme.PanelHi; second.Location = new Point(236, 172);
     box.Controls.Add(first); box.Controls.Add(second);
-    var drives = CloudSave.Drives();
+    var drives = drivesFound ?? new List<string[]>();            // looked up in the background: a drive that's asleep can take seconds to answer
     Action show = delegate {
       first.BackColor = Theme.Accent; first.Visible = CloudSave.On || drives.Count > 0; second.Left = first.Visible ? 236 : 16;
       if (CloudSave.On) {
@@ -936,6 +948,7 @@ class SettingsWindow : Form {
       }
     };
     show();
+    Later(() => CloudSave.Drives(), found => { drivesFound = drives = found; if (first.Enabled) show(); });
     return box;
   }
 
@@ -965,8 +978,9 @@ class SettingsWindow : Form {
     var start = Theme.FlatButton("Start now", 120, 36);
     start.TextAlign = ContentAlignment.MiddleCenter; start.Padding = Padding.Empty; start.Location = new Point(174, 142); start.BackColor = Theme.Accent;
     var credit = Note("Uses PawnIO by namazso (GPL-2.0) and its modules (LGPL-2.1).", 302, 146, 170); credit.Height = 50;
-    Action show = () => {
-      bool setup = Sensor.IsSetUp, running = Sensor.Running;
+    Action draw = () => {
+      if (helperSetUp == null) { state.Text = "Checking\u2026"; button.Visible = start.Visible = false; return; }
+      bool setup = helperSetUp.Value, running = Sensor.Running; button.Visible = true;
       int t = Sensor.CpuTemp();
       state.Text = !setup ? "Off" : running ? (t >= 0 ? "On \u2014 CPU " + t + " \u00B0C" : "On \u2014 FPS only (the PawnIO driver isn't installed)") : "Set up \u2014 starting\u2026";
       note.Text = setup
@@ -976,6 +990,8 @@ class SettingsWindow : Form {
       button.BackColor = setup ? Theme.PanelHi : Theme.Accent;
       start.Visible = setup && !running;
     };
+    // (asking Windows about the sign-in task can be slow, most of all with a game running)
+    Action show = () => { draw(); Later(() => Sensor.IsSetUp, yes => { helperSetUp = yes; draw(); }); };
     show();
     // One-time setup: Windows asks permission once, then the sign-in task runs the helper automatically forever.
     Action begin = () => {
@@ -1003,7 +1019,7 @@ class SettingsWindow : Form {
       });
     };
     button.Click += delegate {
-      if (!Sensor.IsSetUp) { begin(); return; }
+      if (helperSetUp != true) { begin(); return; }
       // turning off: stop the helper, delete the sign-in task, and remove the PawnIO driver if Netbeast installed it (Windows asks permission)
       button.Enabled = start.Enabled = false;
       state.Text = "Waiting for permission\u2026";
