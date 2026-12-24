@@ -75,10 +75,15 @@ class MainForm : Form {
       if (lost.Count > 0) { Reconnect(lost[0]); return; }
       SettingsWindow.NextPage = "Streaming"; OpenSettings(); ShowStreamBadge();
     };
-    monitor.DiscordClicked += () => { Sfx.Select(); DiscordChat.Open(); };
+    monitor.DiscordClicked += () => { Sfx.Select(); DiscordChat.Toggle(); };
+    DiscordChat.CanDock = () => !IsDisposed && Visible && !Settings.Minimal && contentPanel != null;
+    DiscordChat.DockIn = c => { c.VisibleChanged -= DiscordCover; c.VisibleChanged += DiscordCover; contentPanel.Controls.Add(c); c.BringToFront(); CoverGames(); };
+    DiscordChat.MakeRoom = () => { if (Settings.Minimal) { Settings.Minimal = false; Settings.Save(); ApplyMinimal(); } ShowFromTray(); };
     monitor.DiscordMenu += at => {
       var m = new ContextMenuStrip { Renderer = new DarkMenu() };
-      m.Items.Add("Open Discord", null, delegate { DiscordChat.Open(); });
+      if (DiscordChat.Docked) m.Items.Add("Hide Discord (stays connected)", null, delegate { DiscordChat.Hide(); });
+      else m.Items.Add("Open Discord", null, delegate { DiscordChat.Open(); });
+      if (DiscordChat.Running) m.Items.Add(Settings.DiscordDocked ? "Undock Discord to its own window" : "Dock Discord in the main window", null, delegate { DiscordChat.Undock(Settings.DiscordDocked); });
       if (DiscordChat.Running) m.Items.Add("Close Discord completely (leaves calls)", null, delegate { DiscordChat.Quit(); });
       if (DiscordChat.UsedBefore) m.Items.Add("Sign out of Discord in Netbeast", null, delegate {
         if (MessageBox.Show(this, "Sign out of Discord in Netbeast? You'll need to sign in again next time.", "Discord", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK) DiscordChat.SignOut(this);
@@ -134,6 +139,7 @@ class MainForm : Form {
     recentFlow.Resize += delegate { FitRecent(); };
     recentWrap.Controls.Add(recentFlow); recentWrap.Controls.Add(recentLbl);
     content.Controls.Add(grid); content.Controls.Add(recentWrap); content.Controls.Add(empty); content.Controls.Add(summaryBar); content.Controls.Add(nowPlaying);   // summaryBar under the games; the status line is in the bottom monitor bar
+    content.Layout += delegate { CoverGames(); };
     // docked controls are laid out from the last added to the first
     Controls.Add(content); Controls.Add(top); Controls.Add(side); Controls.Add(ticker); Controls.Add(monitor);
     ticker.Visible = Settings.ShowNews;
@@ -205,7 +211,7 @@ class MainForm : Form {
       var name = s;
       var b = Theme.FlatButton("", 40, 40);
       b.Padding = Padding.Empty; b.Margin = new Padding(0, 0, 8, 8); b.AccessibleName = StoreLabel(s);
-      b.Click += delegate { filter = name; ShowGames(); };
+      b.Click += delegate { DiscordChat.Hide(); filter = name; ShowGames(); };
       b.Paint += (o, e) => {
         var g = e.Graphics; g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
         var icon = StoreIcons.For(name);
@@ -264,9 +270,9 @@ class MainForm : Form {
       setArrow(cColl, "\uD83D\uDCC2  Collections", collOpen);
       if (!collOpen || !libOpen) return;
       var rows = new List<Button>();
-      var allRow = child("All games", 52, () => { filter = "All"; ShowGames(); }); rows.Add(allRow);
+      var allRow = child("All games", 52, () => { DiscordChat.Hide(); filter = "All"; ShowGames(); }); rows.Add(allRow);
       foreach (var nm in Settings.Collections.Keys.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList()) {
-        var name = nm; rows.Add(child("\uD83D\uDCC1  " + name + "  (" + Settings.Collections[name].Count + ")", 52, () => { filter = "col:" + name; ShowGames(); }));
+        var name = nm; rows.Add(child("\uD83D\uDCC1  " + name + "  (" + Settings.Collections[name].Count + ")", 52, () => { DiscordChat.Hide(); filter = "col:" + name; ShowGames(); }));
       }
       if (Settings.Collections.Count == 0) { var none = child("No collections yet", 52, null); none.Enabled = false; rows.Add(none); }
       int idx = flow.Controls.GetChildIndex(cColl) + 1;
@@ -328,7 +334,7 @@ class MainForm : Form {
     var box = new Panel { Dock = DockStyle.Fill, BackColor = Theme.PanelHi, Padding = new Padding(14, 9, 10, 4) };
     search.BackColor = Theme.PanelHi; search.ForeColor = Color.White;
     Theme.Placeholder(search, "Search your games");
-    search.TextChanged += delegate { ShowGames(); };
+    search.TextChanged += delegate { if (search.Text.Trim() != "") DiscordChat.Hide(); ShowGames(); };      // looking for a game: back to the games
     box.Controls.Add(search);
     updateButton = Theme.FlatButton("", 170, 40);
     updateButton.Dock = DockStyle.Fill;
@@ -377,8 +383,8 @@ class MainForm : Form {
     gridButton = ViewButton("\u25A6", "Grid view");
     listButton = ViewButton("\u2630", "List view");
     fullButton = ViewButton("\u26F6", "Full screen (F11)");
-    gridButton.Click += delegate { SetView(false); };
-    listButton.Click += delegate { SetView(true); };
+    gridButton.Click += delegate { DiscordChat.Hide(); SetView(false); };
+    listButton.Click += delegate { DiscordChat.Hide(); SetView(true); };
     fullButton.Click += delegate { ToggleFullScreen(); };
     views.Controls.Add(gridButton); views.Controls.Add(listButton); views.Controls.Add(fullButton);
     // minimal mode: a small window with just your games
@@ -433,6 +439,7 @@ class MainForm : Form {
     bool on = Settings.Minimal;
     SuspendLayout();
     if (on && fullScreen) ToggleFullScreen();
+    if (on) DiscordChat.Hide();
     if (sidePanel != null) sidePanel.Visible = !on;
     if (streamBadge != null) streamBadge.Visible = !on;
     foreach (var b in new[] { gridButton, listButton, fullButton, playerButton, voiceButton }) if (b != null) b.Visible = !on;
@@ -534,6 +541,23 @@ class MainForm : Form {
   }
   Control player, mini;
   FriendsPanel friends;
+
+  // ---------- Discord docked over the games ----------
+  void DiscordCover(object o, EventArgs e) { CoverGames(); Program.Try(() => Native.ApplyOpacity(this)); }     // (a page in a see-through window doesn't take clicks: solid while it's there)
+  void CoverGames() {
+    if (contentPanel == null || contentPanel.IsDisposed) return;
+    var p = DiscordChat.pane; bool here = p != null && !p.IsDisposed && p.Parent == contentPanel;
+    grid.Covered = here && p.Visible;
+    if (!here) return;
+    // beside the friends list and the Spotify player when there's room for both, otherwise over them too
+    var all = contentPanel.ClientRectangle; int right = all.Right;
+    if (friends != null && friends.Visible) right = Math.Min(right, friends.Left);
+    if (player != null && player.Visible) right = Math.Min(right, player.Left);
+    if (right - all.Left < 760) right = all.Right;
+    var want = Rectangle.FromLTRB(all.Left, all.Top, right, all.Bottom);
+    if (p.Bounds != want) p.Bounds = want;
+    if (p.Visible && contentPanel.Controls.GetChildIndex(p) != 0) p.BringToFront();
+  }
 
   // the Steam friends list, docked on the right; hiding it keeps it ready for next time
   void ShowFriends(bool on) {
@@ -726,7 +750,7 @@ class MainForm : Form {
 
   protected override bool ProcessCmdKey(ref Message msg, Keys keyData) {
     if (keyData == Keys.F11) { ToggleFullScreen(); return true; }
-    if (keyData == Keys.Escape && fullScreen) { ToggleFullScreen(); return true; }
+    if (keyData == Keys.Escape && fullScreen && !(DiscordChat.Docked && DiscordChat.pane.ContainsFocus)) { ToggleFullScreen(); return true; }
     return base.ProcessCmdKey(ref msg, keyData);
   }
 
@@ -1192,6 +1216,7 @@ class MainForm : Form {
   }
   void ApplyPreset(string p) {
     var a = p.Split('\t'); if (a.Length < 3) return;
+    DiscordChat.Hide();
     filter = a[1]; Settings.Sort = a[2];
     if (search != null) search.Text = a.Length > 3 ? a[3] : "";
     Settings.Save(); ShowGames();
@@ -1466,6 +1491,7 @@ class MainForm : Form {
       return;
     }
 
+    if (DiscordChat.Docked) { if ((pressed & Pad.B) != 0) DiscordChat.Hide(); return; }     // Discord is over the games: only "back"
     if (!padUsed) {
       padUsed = true;
       if (search.Focused) ActiveControl = null;       // the search box has the keyboard when Netbeast opens
@@ -1627,7 +1653,9 @@ class GameGrid : FlowLayoutPanel {
   }
 
   // ---------- holiday snow (Dec 20-27, only while holiday themes are on) ----------
+  public bool Covered;                                                  // Discord is over the games
   bool Showing() {
+    if (Covered) return false;
     var f = Visible ? FindForm() : null;
     return f != null && f.Visible && f.WindowState != FormWindowState.Minimized && PlayTracker.Current == null;
   }
