@@ -1,7 +1,7 @@
 // Netbeast - Discord inside Netbeast, without the Discord app: Discord's own web app (discord.com), exactly as Discord serves it. It opens
 // docked in the main window, over the games; "Undock" moves it to a window of its own, and "Dock" moves it back, without reloading it or leaving a call.
 // The person signs in on Discord's own page; Netbeast never sees the password and never touches the page. The sign-in stays in
-// its own browser folder on this PC. Closing it only hides it, so a call carries on while playing.
+// a browser profile of its own on this PC (WebPages in RumbleWeb.cs). Closing it only hides it, so a call carries on while playing.
 using System;
 using System.Drawing;
 using System.IO;
@@ -13,8 +13,7 @@ using Microsoft.Web.WebView2.WinForms;
 
 static class DiscordChat {
   const string Home = "https://discord.com/app";
-  static string DataFolder { get { return Path.Combine(Program.DataDir, "webview2-discord"); } }
-  public static bool UsedBefore { get { return !Program.Linux && Directory.Exists(DataFolder); } }
+  public static bool UsedBefore { get { return WebPages.Used("Discord"); } }
   public static event Action Changed;                 // running or unread changed (window thread)
   public static bool Running { get; private set; }    // open, or hidden and still connected
   public static string Unread { get; private set; }   // "" none, "*" something new, "3" mentions
@@ -53,7 +52,7 @@ static class DiscordChat {
     if (UsedBefore && IsDiscord(url)) { try { Show(url); return; } catch { } }
     Program.Try(() => Program.Open(url));
   }
-  [MethodImpl(MethodImplOptions.NoInlining)] static void Show(string url) { DiscordBrowser.Open(url ?? Home, url != null, DataFolder); }
+  [MethodImpl(MethodImplOptions.NoInlining)] static void Show(string url) { DiscordBrowser.Open(url ?? Home, url != null); }
 
   internal static void Trouble(string problem) {
     if (MessageBox.Show(problem == null ? "Discord in Netbeast needs Microsoft Edge WebView2, which isn't installed on this PC.\n\nOpen Microsoft's download page?" : "Discord couldn't open in Netbeast: " + problem + "\n\nOpen it in your browser instead?",
@@ -65,13 +64,7 @@ static class DiscordChat {
 
   public static void SignOut(IWin32Window owner) {
     Quit();
-    var tries = 0; var t = new System.Windows.Forms.Timer { Interval = 700 };        // the browser lets go of its files a moment after its window closes
-    t.Tick += delegate {
-      try { if (Directory.Exists(DataFolder)) Directory.Delete(DataFolder, true); } catch { if (++tries < 15) return; }
-      t.Stop(); t.Dispose(); bool gone = !Directory.Exists(DataFolder);
-      MessageBox.Show(owner, gone ? "Signed out of Discord in Netbeast. The Discord app and your browser aren't affected." : "Discord's files are still in use. Close Netbeast, open it again, and try once more.", "Discord", MessageBoxButtons.OK, gone ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
-    };
-    t.Start();
+    WebPages.Forget("Discord", owner, gone => MessageBox.Show(owner, gone ? "Signed out of Discord in Netbeast. The Discord app and your browser aren't affected." : "Discord's files are still in use. Close Netbeast, open it again, and try once more.", "Discord", MessageBoxButtons.OK, gone ? MessageBoxIcon.Information : MessageBoxIcon.Warning));
   }
 }
 
@@ -80,8 +73,8 @@ static class DiscordBrowser {
   static WebDock dock { get { return DiscordChat.dock; } set { DiscordChat.dock = value; } }
   static WebView2 view; static string target;
 
-  public static void Open(string url, bool go, string folder) {
-    if (dock == null || !dock.Alive) { target = url; Make(); dock.Show(); Start(folder); return; }
+  public static void Open(string url, bool go) {
+    if (dock == null || !dock.Alive) { target = url; Make(); dock.Show(); Start(); return; }
     dock.Show();
     if (go) { target = url; if (view.CoreWebView2 != null) view.CoreWebView2.Navigate(url); }
   }
@@ -95,14 +88,12 @@ static class DiscordBrowser {
     d.Gone += delegate { if (dock != d) return; dock = null; view = null; MemoryUse.PageClosed("Discord"); DiscordChat.Set(false, ""); };
   }
 
-  static async void Start(string folder) {
+  static async void Start() {
     var d = dock; var v = view; string problem = null; bool noRuntime = false;
     try {
       WebView2Files.PrepareLoader();
-      var env = await CoreWebView2Environment.CreateAsync(null, folder);
-      if (!d.Alive) return;
       v.Visible = true;
-      await v.EnsureCoreWebView2Async(env);
+      await WebPages.Ready(v, "Discord");
       if (!d.Alive) return;
       var web = v.CoreWebView2;
       MemoryUse.PageOpened("Discord", web.BrowserProcessId);
@@ -125,13 +116,13 @@ static class DiscordBrowser {
         if (e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled || e.WebErrorStatus == CoreWebView2WebErrorStatus.ConnectionAborted) return;
         d.Pane.Title = "Discord \u2014 couldn't connect";
       };
-      web.ProcessFailed += (o, e) => { if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) Program.Try(web.Reload); else if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) d.Later(d.Quit); };
+      web.ProcessFailed += (o, e) => { if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) Program.Try(web.Reload); else if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) { SpotifyHost.Stopped(); d.Later(d.Quit); } };
       DiscordChat.Set(true, "");
       web.Navigate(target);
       Program.Try(() => v.Focus());
     }
     catch (WebView2RuntimeNotFoundException) { noRuntime = true; }
-    catch (Exception x) { problem = x.Message; }
+    catch (Exception x) { problem = x.Message; SpotifyHost.ForgetEnv(); SpotifyHost.Log("Discord couldn't open: " + x.GetType().Name + " " + x.HResult.ToString("X8") + ": " + x.Message); }
     if (!d.Alive || (problem == null && !noRuntime)) return;
     d.Quit(); DiscordChat.Trouble(noRuntime ? null : problem);
   }

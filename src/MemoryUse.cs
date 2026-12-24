@@ -53,7 +53,10 @@ static class MemoryUse {
       if (p.Id == 0) continue;
       string name = null; bool ours = p.Id == self;
       if (ours) name = "Netbeast";
-      else foreach (var kv in mine) if (p.Id == kv.Value || p.Parent == kv.Value) { name = kv.Key + " (in Netbeast)"; ours = true; break; }
+      else {      // pages that share a browser are one row
+        int b = mine.Values.FirstOrDefault(v => p.Id == v || p.Parent == v);
+        if (b != 0) { name = string.Join(" + ", mine.Where(kv => kv.Value == b).Select(kv => kv.Key).OrderBy(k => k).ToArray()) + " (in Netbeast)"; ours = true; }
+      }
       if (name == null) { name = p.Name; if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = name.Substring(0, name.Length - 4); }
       Row r; if (!rows.TryGetValue(name, out r)) rows[name] = r = new Row { Name = name, Ours = ours };
       r.Bytes += p.Bytes;

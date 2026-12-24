@@ -157,6 +157,8 @@ static class SpotifyHost {
     return env;
   }
   internal static void ForgetEnv() { env = null; }
+  // The browser behind every page stopped: the next page starts a new one
+  internal static void Stopped() { Log("the shared browser stopped"); ForgetEnv(); }
 
   // What went wrong, if the player couldn't open: %AppData%\Netbeast Gaming Launcher\spotify.log (replaced each time Netbeast starts)
   static bool logStarted;
@@ -167,6 +169,37 @@ static class SpotifyHost {
       var line = DateTime.Now.ToString("HH:mm:ss.fff") + "  " + what + Environment.NewLine;
       if (!logStarted) { logStarted = true; System.IO.File.WriteAllText(f, line); } else System.IO.File.AppendAllText(f, line);
     });
+  }
+}
+
+// Discord, Steam chat and Spotify share one browser (its processes are most of what a page costs in memory). Each has a profile of
+// its own in it, with its own sign-in and cookies, so none of them can see another's. Spotify's is the browser's standard one.
+static class WebPages {
+  // Before 1.1.1 Discord and Steam chat each had a browser and folder of their own
+  static string Old(string who) { return System.IO.Path.Combine(Program.DataDir, "webview2-" + who.ToLowerInvariant()); }
+  static string Mark(string who) { return System.IO.Path.Combine(Program.DataDir, who.ToLowerInvariant() + "-used.txt"); }
+  public static bool Used(string who) { return !Program.Linux && (File.Exists(Mark(who)) || Directory.Exists(Old(who))); }
+
+  internal static async System.Threading.Tasks.Task Ready(WebView2 view, string who) {
+    var env = await SpotifyHost.Env();
+    if (view.IsDisposed) return;
+    var o = env.CreateCoreWebView2ControllerOptions(); o.ProfileName = who;
+    await view.EnsureCoreWebView2Async(env, o);
+    Program.Try(() => { if (!File.Exists(Mark(who))) File.WriteAllText(Mark(who), "Opened in Netbeast on this PC\r\n"); });
+    var old = Old(who); System.Threading.ThreadPool.QueueUserWorkItem(delegate { Program.Try(() => { if (Directory.Exists(old)) Directory.Delete(old, true); }); });
+  }
+  // Signs out: wipes everything that page's profile has kept. The other pages stay as they are. Close the page first
+  internal static async void Forget(string who, IWin32Window owner, Action<bool> done) {
+    bool ok = false;
+    try {
+      await System.Threading.Tasks.Task.Delay(700);                                             // its page lets go a moment after it closes
+      var env = await SpotifyHost.Env(); var o = env.CreateCoreWebView2ControllerOptions(); o.ProfileName = who;
+      var c = await env.CreateCoreWebView2ControllerAsync(owner.Handle, o);                      // a page nobody sees, to reach the profile with
+      try { c.IsVisible = false; await c.CoreWebView2.Profile.ClearBrowsingDataAsync(); ok = true; } finally { c.Close(); }
+      if (Directory.Exists(Old(who))) Directory.Delete(Old(who), true);
+      if (File.Exists(Mark(who))) File.Delete(Mark(who));
+    } catch (Exception x) { ok = false; SpotifyHost.Log("signing out of " + who + ": " + x.GetType().Name + " " + x.HResult.ToString("X8") + ": " + x.Message); }
+    done(ok);
   }
 }
 
@@ -239,6 +272,7 @@ class SpotifyView : Panel {
         view.CoreWebView2.Settings.IsZoomControlEnabled = false;
         MemoryUse.PageOpened("Spotify player", view.CoreWebView2.BrowserProcessId);
         host.VisibleChanged += delegate { LessWhenHidden(); }; LessWhenHidden();
+        view.CoreWebView2.ProcessFailed += (o, e) => { if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) BeginInvoke((Action)(() => { SpotifyHost.Stopped(); Show("The Spotify player stopped. Restart Netbeast to bring it back."); })); };
         FitZoom();
         // links in the player (an artist, "Open in Spotify") open in the browser instead of inside Netbeast
         view.CoreWebView2.NewWindowRequested += (o, e) => { e.Handled = true; OpenOutside(e.Uri); };
