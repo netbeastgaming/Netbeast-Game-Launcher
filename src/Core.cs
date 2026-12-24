@@ -151,7 +151,7 @@ static class Settings {
   public static string City = "";            // "label|lat|lon", or a plain city name
   public static volatile bool AutoClose = true;
   public static bool CheckUpdates = true;
-  public static bool ShowNews = true, DriveRescan = true, Controller = true, EpicDirect = true, SteamDirect = true, ListView, CpuTemp;
+  public static bool ShowNews, DriveRescan = true, Controller = true, EpicDirect = true, SteamDirect = true, ListView, CpuTemp;
   public static string Theme = "Netbeast Purple", Accent = "";
   public static string Priority = "Normal";        // Normal, AboveNormal or High
   public static string Monitor = "main", LastBounds = "";
@@ -177,7 +177,7 @@ static class Settings {
   public static string TikTokCategories = "";
   public const string DefaultPlayerSpotify = "spotify:playlist:6ubwzk54oWADPq1er4kg4W";   // the Spotify player in the main window
   public static string PlayerSpotify = DefaultPlayerSpotify;
-  public static bool PlayerOpen, MiniPlayer = true;
+  public static bool PlayerOpen, MiniPlayer;
   public static bool MenuSounds = true;
   public static bool SendCrashReports = true;      // send a crash report to the developer when Netbeast crashes
   public static string CrashWebhook = "";          // where to send it (a Discord webhook URL); empty = use the one built into this copy
@@ -185,7 +185,7 @@ static class Settings {
   public static bool FriendsOpen;
   public static bool DiscordDocked = true, SteamChatDocked = true;     // Discord and Steam chat open over the games in the main window, not in their own one
   public static bool DefenderAsked;
-  public static bool UseAntiMicro = true;
+  public static bool UseAntiMicro;
   public static bool HolidayThemes = true;        // dress Netbeast up for holidays, then go back to your theme after         // load AntiMicroX controller profiles when games start              // the one-time "add a Defender exclusion?" offer has been shown                // the Steam friends list on the right of the main window                    // minimal mode: a small, light window with only the basics          // sound effects when choosing things in menus
   public static bool VoiceCommands, VoiceWake = true;     // open and close games by voice; only after "Netbeast"
   public static string VoiceDevice = "";                  // preferred microphone (product name) for voice control; "" = system default
@@ -196,7 +196,7 @@ static class Settings {
   public static Dictionary<string, string> DisplayProfiles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // game key -> "WxH@Hz"
   public static string DisplayProfile(Game g) { string v; return g != null && DisplayProfiles.TryGetValue(g.Key, out v) ? v : ""; }
   public static void SetDisplayProfile(Game g, string mode) { if (g == null) return; if (string.IsNullOrEmpty(mode)) DisplayProfiles.Remove(g.Key); else DisplayProfiles[g.Key] = mode; Save(); }
-  public static bool Transparent;                  // see-through windows
+  public static bool Transparent = true;           // see-through windows
   public static int OpacityLevel = 88;
   public static string HidusbfSetup = "";
   public static bool HelperAtStartup;
@@ -215,17 +215,20 @@ static class Settings {
     var keep = new[] { "favorites", "added", "tiktokCategories" };
     var lines = new List<string>();
     try { if (File.Exists(file)) lines = File.ReadAllLines(file).Where(l => keep.Any(k => l.StartsWith(k + "="))).ToList(); } catch { }
-    if (lines.Count == 0) lines.Add("reset=1");        // a file must exist, or Netbeast would import old settings again
+    lines.Add(Since12);                                // (a file must exist, or Netbeast would import old settings again)
     Directory.CreateDirectory(Path.GetDirectoryName(file));
     File.WriteAllLines(file, lines.ToArray());
     Frozen = true;
     CloudSave.Disconnect();                            // otherwise the cloud save would bring the old settings straight back
   }
 
+  // What's on from the start changed in 1.2. Settings from before keep what was on then, also where the file doesn't mention it
+  const string Since12 = "defaults=1.2";
   public static void Load() {
     try {
       if (!File.Exists(file)) { FirstRun = true; Import(); return; }
-      foreach (var line in File.ReadAllLines(file)) {
+      var saved = File.ReadAllLines(file); if (!saved.Contains(Since12)) { ShowNews = MiniPlayer = UseAntiMicro = true; Transparent = false; }
+      foreach (var line in saved) {
         int i = line.IndexOf('=');
         if (i < 0) continue;
         string k = line.Substring(0, i), v = line.Substring(i + 1);
@@ -325,7 +328,7 @@ static class Settings {
   public static void Save() {
     if (Frozen) return;
     try {
-      var lines = new List<string> { "city=" + City, "autoClose=" + (AutoClose ? "1" : "0"), "checkUpdates=" + (CheckUpdates ? "1" : "0"), "showNews=" + (ShowNews ? "1" : "0"), "driveRescan=" + (DriveRescan ? "1" : "0"), "controller=" + (Controller ? "1" : "0"), "epicDirect=" + (EpicDirect ? "1" : "0"), "steamDirect=" + (SteamDirect ? "1" : "0"), "listView=" + (ListView ? "1" : "0"), "cpuTemp=" + (CpuTemp ? "1" : "0"), "theme=" + Theme, "accent=" + Accent, "priority=" + Priority, "monitor=" + Monitor, "lastBounds=" + LastBounds, "hidden=" + string.Join(",", Hidden.ToArray()), "favorites=" + string.Join("|", Favorites.ToArray()), "wishlist=" + string.Join("|", Wishlist.ToArray()), "hiddenGames=" + string.Join("|", HiddenGames.ToArray()), "subscriptions=" + string.Join("|", Subscriptions.ToArray()), "discordRpc=" + (DiscordRpc ? "1" : "0"), "discordAppId=" + DiscordAppId, "discordAnnounce=" + (DiscordAnnounce ? "1" : "0"), "discordAnnounceWebhook=" + DiscordAnnounceWebhook, "completion=" + string.Join("|", Completion.Select(kv => kv.Key + ">" + kv.Value).ToArray()), "ratings=" + string.Join("|", Ratings.Select(kv => kv.Key + ">" + kv.Value).ToArray()), "sort=" + Sort, "backupDir=" + BackupDir, "autoBackup=" + (AutoBackup ? "1" : "0"), "hoverCard=" + (HoverCard ? "1" : "0"), "transparent=" + (Transparent ? "1" : "0"), "opacity=" + OpacityLevel, "hidusbf=" + HidusbfSetup, "streamerMode=" + (StreamerMode ? "1" : "0"), "helperAtStartup=" + (HelperAtStartup ? "1" : "0"), "perfGroup=" + (PerfGroupJoined ? "1" : "0"), "overlay=" + (Overlay ? "1" : "0"), "overlayCorner=" + OverlayCorner, "minimizeLaunchers=" + (MinimizeLaunchers ? "1" : "0"), "streamTwitch=" + (StreamTwitch ? "1" : "0"), "streamOnlyLive=" + (StreamOnlyLive ? "1" : "0"),
+      var lines = new List<string> { Since12, "city=" + City, "autoClose=" + (AutoClose ? "1" : "0"), "checkUpdates=" + (CheckUpdates ? "1" : "0"), "showNews=" + (ShowNews ? "1" : "0"), "driveRescan=" + (DriveRescan ? "1" : "0"), "controller=" + (Controller ? "1" : "0"), "epicDirect=" + (EpicDirect ? "1" : "0"), "steamDirect=" + (SteamDirect ? "1" : "0"), "listView=" + (ListView ? "1" : "0"), "cpuTemp=" + (CpuTemp ? "1" : "0"), "theme=" + Theme, "accent=" + Accent, "priority=" + Priority, "monitor=" + Monitor, "lastBounds=" + LastBounds, "hidden=" + string.Join(",", Hidden.ToArray()), "favorites=" + string.Join("|", Favorites.ToArray()), "wishlist=" + string.Join("|", Wishlist.ToArray()), "hiddenGames=" + string.Join("|", HiddenGames.ToArray()), "subscriptions=" + string.Join("|", Subscriptions.ToArray()), "discordRpc=" + (DiscordRpc ? "1" : "0"), "discordAppId=" + DiscordAppId, "discordAnnounce=" + (DiscordAnnounce ? "1" : "0"), "discordAnnounceWebhook=" + DiscordAnnounceWebhook, "completion=" + string.Join("|", Completion.Select(kv => kv.Key + ">" + kv.Value).ToArray()), "ratings=" + string.Join("|", Ratings.Select(kv => kv.Key + ">" + kv.Value).ToArray()), "sort=" + Sort, "backupDir=" + BackupDir, "autoBackup=" + (AutoBackup ? "1" : "0"), "hoverCard=" + (HoverCard ? "1" : "0"), "transparent=" + (Transparent ? "1" : "0"), "opacity=" + OpacityLevel, "hidusbf=" + HidusbfSetup, "streamerMode=" + (StreamerMode ? "1" : "0"), "helperAtStartup=" + (HelperAtStartup ? "1" : "0"), "perfGroup=" + (PerfGroupJoined ? "1" : "0"), "overlay=" + (Overlay ? "1" : "0"), "overlayCorner=" + OverlayCorner, "minimizeLaunchers=" + (MinimizeLaunchers ? "1" : "0"), "streamTwitch=" + (StreamTwitch ? "1" : "0"), "streamOnlyLive=" + (StreamOnlyLive ? "1" : "0"),
       "streamPlaying=" + StreamPlayingTitle, "streamIdle=" + StreamIdleTitle, "streamKick=" + (StreamKick ? "1" : "0"), "streamYouTube=" + (StreamYouTube ? "1" : "0"), "streamRumble=" + (StreamRumble ? "1" : "0"), "streamTikTok=" + (StreamTikTok ? "1" : "0"), "tiktokCategories=" + TikTokCategories, "playerSpotify=" + PlayerSpotify, "playerOpen=" + (PlayerOpen ? "1" : "0"), "miniPlayer=" + (MiniPlayer ? "1" : "0"), "menuSounds=" + (MenuSounds ? "1" : "0"), "sendCrashReports=" + (SendCrashReports ? "1" : "0"), "crashWebhook=" + CrashWebhook, "minimalMode=" + (Minimal ? "1" : "0"), "friendsOpen=" + (FriendsOpen ? "1" : "0"), "discordDocked=" + (DiscordDocked ? "1" : "0"), "steamChatDocked=" + (SteamChatDocked ? "1" : "0"), "defenderAsked=" + (DefenderAsked ? "1" : "0"), "useAntiMicro=" + (UseAntiMicro ? "1" : "0"), "holidayThemes=" + (HolidayThemes ? "1" : "0"), "voiceCommands=" + (VoiceCommands ? "1" : "0"), "voiceWake=" + (VoiceWake ? "1" : "0"),
       "streamChangeTitle=" + (StreamChangeTitle ? "1" : "0"), "streamIdleCategory=" + StreamIdleCategory, "profiles=" + string.Join("\t", Profiles.Select(kv => kv.Key + "|" + kv.Value).ToArray()),
       "wrappedShown=" + WrappedShown, "voiceDevice=" + VoiceDevice, "voiceStrictness=" + VoiceStrictness, "voiceGames=" + (VoiceGames ? "1" : "0"), "voiceConfirmOpen=" + (VoiceConfirmOpen ? "1" : "0"), "displayProfilesOn=" + (DisplayProfilesOn ? "1" : "0"), "displayProfiles=" + string.Join("\t", DisplayProfiles.Select(kv => kv.Key + "|" + kv.Value).ToArray()) };
