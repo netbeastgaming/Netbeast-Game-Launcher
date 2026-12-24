@@ -33,8 +33,26 @@ class GameTile : Control {
   }
 
   protected override void OnPaint(PaintEventArgs e) {
-    try { Draw(e.Graphics); } catch { }
+    var fw = sparks;
+    if (fw == null) { try { Draw(e.Graphics); } catch { } return; }
+    try {
+      if (self == null || self.Width != Width || self.Height != Height) { if (self != null) self.Dispose(); self = new Bitmap(Math.Max(1, Width), Math.Max(1, Height), System.Drawing.Imaging.PixelFormat.Format32bppPArgb); selfOk = false; }
+      if (!selfOk) { using (var g = Graphics.FromImage(self)) Draw(g); selfOk = true; }
+      e.Graphics.DrawImage(self, new Rectangle(0, 0, Width, Height));
+      e.Graphics.TranslateTransform(-Left, -Top); fw.Draw(e.Graphics, Bounds); e.Graphics.ResetTransform();
+    } catch { }
   }
+
+  // New Year's fireworks crossing this cover: drawn over a copy of it, which is made again only when the cover itself changes
+  Fireworks sparks; Bitmap self; bool selfOk, onlySparks, lit;
+  public void SparkFrame(Fireworks fw) {
+    if (fw == null) { if (sparks == null) return; sparks = null; lit = false; if (self != null) self.Dispose(); self = null; Invalidate(); return; }
+    bool now = fw.Touches(Bounds); if (!now && !lit) return;
+    lit = now; if (sparks == null) { sparks = fw; selfOk = false; }
+    onlySparks = true; Invalidate(); onlySparks = false;
+  }
+  protected override void OnInvalidated(InvalidateEventArgs e) { if (!onlySparks) selfOk = false; base.OnInvalidated(e); }
+  protected override void Dispose(bool disposing) { if (disposing && self != null) { self.Dispose(); self = null; } base.Dispose(disposing); }
 
   void Draw(Graphics g) {
     if (Row) { DrawRow(g); return; }
