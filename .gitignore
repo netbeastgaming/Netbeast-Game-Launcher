@@ -10,4 +10,5 @@ signing/metadata.json
 *.pfx
 *.p12
 installer/version.txt
+installer/Version.g.cs
 /Netbeast-source.zip
