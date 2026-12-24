@@ -1,18 +1,48 @@
 # Netbeast Gaming Launcher
 
-A dark-themed game hub that puts all your games in one place. Runs on Windows and Linux.
+**The game launcher for streamers.** Start a game and your stream's category changes to match it, by itself. All your PC games are in one place too, whichever store they came from.
 
-## Screenshots
+Free and open source, for Windows 10 and 11 (also runs on Linux, with fewer features).
+
+### [⬇ Download Netbeast](../../releases/latest)
+
+Get `Netbeast-Setup.exe`. Windows may warn that it doesn't recognize the app: [here's why, and what to click](#windows).
 
 ![Netbeast home screen](media/home.png)
 
-| Spotify player | Steam friends |
+## Made for streaming
+
+- **Your category follows your game.** Start a game from Netbeast and your live category switches to it. Close the game and it goes back to the one you pick, such as Just Chatting. Works with Twitch, Kick, YouTube, Rumble and TikTok (TikTok needs StreamElements SE.Live).
+- **Your title can follow too**, if you turn that on.
+- **One button** in the top bar turns streamer mode on and off.
+- **Chat without extra apps.** Discord, Steam chat and a Spotify player open inside Netbeast.
+- **Hands-free.** Say "Netbeast, open Fortnite" to start a game while you're live (Windows).
+- **See how it ran.** After you play, get a report with your average and slowest FPS and your highest temperatures.
+
+## Made for all your games
+
+- **One library** for Steam, Epic, GOG, EA, Ubisoft, Battle.net, Rockstar and Xbox, plus emulators and games you add yourself.
+- **Games you own but haven't installed**, from Steam, Epic, GOG, EA and Ubisoft, ready to install with a click.
+- **Updates before you press Play.** See which games are waiting for an update and start it from Netbeast.
+- **Couch mode** for a TV and a controller: press F11.
+- **Your real playtime**, collections, ratings, save backups and a weekly recap.
+
+Netbeast has no ads, no tracking and no account to make. [Privacy policy](PRIVACY.md)
+
+## Screenshots
+
+| Couch mode (sample games) | Spotify player |
 |---|---|
-| ![Built-in Spotify player](media/spotify-player.png) | ![Steam friends list](media/steam-friends.png) |
-| **Minimal mode** | **Settings — GOG without GOG Galaxy** |
-| ![Minimal mode](media/minimal-mode.png) | ![GOG sign-in in Settings](media/settings.png) |
-| **Settings — Crash reports** | |
-| ![Crash reports in Settings](media/settings-crash.png) | |
+| ![Couch mode](media/couch-mode.png) | ![Built-in Spotify player](media/spotify-player.png) |
+| **Steam friends** | **Minimal mode** |
+| ![Steam friends list](media/steam-friends.png) | ![Minimal mode](media/minimal-mode.png) |
+
+<details>
+<summary>More pictures: Settings and the intro</summary>
+
+| GOG without GOG Galaxy | Crash reports |
+|---|---|
+| ![GOG sign-in in Settings](media/settings.png) | ![Crash reports in Settings](media/settings-crash.png) |
 
 ### The Netbeast intro
 
@@ -20,7 +50,16 @@ A dark-themed game hub that puts all your games in one place. Runs on Windows an
 
 <sub>A 3D flythrough: the camera accelerates through a neon tunnel of light toward the Netbeast logo, which rushes forward and locks in with a shockwave, over a loading bar. Rendered from the in-app animation; a full-quality version is in [media/netbeast-intro.mp4](media/netbeast-intro.mp4).</sub>
 
+</details>
+
+## Help test Netbeast
+
+Netbeast is new, and the best help is telling me what breaks. [Report a bug](../../issues/new) or join the [Discord](https://discord.gg/TypHTbM). If you like it, a star helps other people find it.
+
 ## Features
+
+<details>
+<summary><b>See the full list</b></summary>
 
 - **One library**: finds installed games from Steam, Epic Games (including Fortnite), Rockstar Games Launcher, GOG, Ubisoft Connect, the EA app and Battle.net, and lets you add any other game yourself.
 - **Choose your launchers**: switch any launcher off in Settings to hide its games.
@@ -77,6 +116,8 @@ A dark-themed game hub that puts all your games in one place. Runs on Windows an
 - **Game priority** (Windows): optionally run games you start from Netbeast at Above normal or High priority.
 - **Controller support**: move around Netbeast with an Xbox-style controller (XInput on Windows, standard gamepads on Linux). Netbeast only listens when it's the window in front.
 - **Extras**: a 3D flythrough intro — the camera races through a neon tunnel of light to the Netbeast logo, which locks in with a shockwave, over a loading bar. Built-in arcade games, holiday themes with falling snow until Christmas Day and fireworks for New Year and the 4th of July, launch animation, tray mode, start with Windows.
+
+</details>
 
 Netbeast does not bypass launchers or copy protection. Games that need a launcher still start through it.
 
