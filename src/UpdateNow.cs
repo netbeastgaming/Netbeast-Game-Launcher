@@ -41,7 +41,7 @@ static class UpdateNow {
   }
   static bool LauncherOpened(string store) { var exe = StoreIcons.LauncherExe(store); if (string.IsNullOrEmpty(exe)) return false; Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true }); return true; }
   static void Run(Action a) { new Thread(() => { try { a(); } catch (Exception x) { Log(x.Message); } }) { IsBackground = true }.Start(); }
-  internal static void Log(string s) { Program.Try(() => File.AppendAllText(Path.Combine(Program.DataDir, "updates.log"), DateTime.Now.ToString("MM-dd HH:mm:ss") + "  " + s + Environment.NewLine)); }
+  internal static void Log(string s) { Program.Log("updates.log", DateTime.Now.ToString("MM-dd HH:mm:ss") + "  " + s); }
 
   // ---------- Steam: its own "check this game's files" link, which brings the game up to date without starting it ----------
   static void AskSteam() {

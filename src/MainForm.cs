@@ -1031,7 +1031,7 @@ class MainForm : Form {
   bool hotkeyOn;
   string hotkeyLabel = "";
 
-  static void QLog(string s) { Program.Try(() => System.IO.File.AppendAllText(System.IO.Path.Combine(Program.DataDir, "quicklaunch.log"), DateTime.Now.ToString("HH:mm:ss.fff") + "  " + s + Environment.NewLine)); }
+  static void QLog(string s) { Program.Log("quicklaunch.log", DateTime.Now.ToString("HH:mm:ss.fff") + "  " + s); }
 
   // Register the global quick-launch hotkey. Ctrl+Alt+Space is first choice, but other apps may own it, so fall back.
   void RegisterQuickHotkey() {
@@ -1540,7 +1540,7 @@ int updatesCount;
 
   void Play(Game g) {
     hoverWait.Stop(); HoverCard.HideNow();
-    if (Installs.For(g) != null) { Sfx.Select(); if (InstallWindow.Open(this, g)) AskLauncher(g); return; }                          // on its way: how far it is
+    var coming = Installs.For(g); if (coming != null && !Installs.Untouched(coming)) { Sfx.Select(); if (InstallWindow.Open(this, g)) AskLauncher(g); return; }                          // on its way: how far it is
     if (g.NotInstalled && !Program.Linux && ((g.Store == "Epic" && EpicAccount.SignedIn && !string.IsNullOrEmpty(g.EpicNs)) || (g.Store == "Steam" && Library.SteamRoot != null && StoreIcons.LauncherExe("Steam") != null))) {      // from Netbeast itself
       Sfx.Select(); if (InstallWindow.Open(this, g)) AskLauncher(g); return;
     }
