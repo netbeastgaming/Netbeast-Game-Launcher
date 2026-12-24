@@ -1,4 +1,4 @@
-// Netbeast - closing a game's launcher a minute after the game exits
+// Netbeast - closing a game's launcher shortly after the game exits
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -135,8 +135,7 @@ static class LauncherCloser {
   public static bool UbisoftFirst(Game g, Func<bool> still) {
     if (Program.Linux || !ViaUbisoft(g)) return true;
     try {
-      if (IsOpen("Ubisoft") || !OpenHidden("Ubisoft")) return still();
-      Watch(g, "Ubisoft");                                  // closed after the game, like Steam (when that's turned on). One you opened yourself stays open
+      WatchUbisoft(g); if (IsOpen("Ubisoft") || !OpenHidden("Ubisoft")) return still();
       int seen = 0;
       for (int i = 0; i < 50; i++) {                         // up to 25 seconds
         Thread.Sleep(500); if (!still()) return false; if (!IsOpen("Ubisoft")) { seen = 0; continue; }
@@ -146,6 +145,8 @@ static class LauncherCloser {
     return still();
   }
 
+  // Closed after the game, like Steam (when that's turned on)
+  public static void WatchUbisoft(Game g) { if (!Program.Linux && ViaUbisoft(g)) Watch(g, "Ubisoft"); }
   public static void Watch(Game g) { Watch(g, g.Store); }
   static void Watch(Game g, string store) {
     if (Program.Linux || g.Store == "GOG" || g.Store == "Added" || g.Store == "Emulators" || g.Store == "Amazon" || g.Store == "Xbox") return; // Windows only
@@ -162,18 +163,20 @@ static class LauncherCloser {
       try {
         // wait up to 15 minutes for the game to start (updates, sign-ins)
         for (int i = 0; !running(); i++) { if (PlayTracker.Wait != null && PlayTracker.Wait.Game == g && PlayTracker.Wait.Busy) i = 0; if (i > 180) return; Thread.Sleep(5000); }
-        // then wait until it has been closed for a full minute
-        for (int gone = 0; gone < 12; gone++) { Thread.Sleep(5000); if (running()) gone = -1; }
+        // then wait until it has been closed for half a minute (some games close and start again; saves are uploaded)
+        for (int gone = 0; gone < 10; gone++) { Thread.Sleep(3000); if (running()) gone = -1; }
         // Steam goes on updating other games after you stop playing: it's closed when that's done, not halfway
         if (store == "Steam" && Settings.AutoClose) for (int i = 0; i < 1080 && (running() || GameUpdate.SteamWorking()); i++) Thread.Sleep(10000);
         bool others;
         lock (watching) others = watching.Count(x => x == store) > 1;
-        if (Settings.AutoClose && !others) Close(store);
+        if (Settings.AutoClose && !others) { int n = Close(store); Thread.Sleep(8000); Log(store + " after " + g.Name + ": " + (n == 0 ? "nothing to close" : IsOpen(store) ? "asked to close, still open" : "closed")); }
+        else Log(store + " after " + g.Name + ": left open (" + (others ? "another game is using it" : "turned off in Settings") + ")");
       } finally { lock (watching) watching.Remove(store); }
     })) { IsBackground = true };
     t.Start();
   }
 
+  static void Log(string s) { Program.Try(() => File.AppendAllText(Path.Combine(Program.DataDir, "launchers.log"), DateTime.Now.ToString("MM-dd HH:mm:ss") + "  " + s + Environment.NewLine)); }
   static int Close(string store) {
     int closed = 0;
     if (store == "Steam") {
