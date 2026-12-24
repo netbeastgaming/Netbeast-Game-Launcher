@@ -319,12 +319,10 @@ class FriendsPanel : Panel {
       FriendRow row; if (keep.TryGetValue(f.Id, out row)) { keep.Remove(f.Id); made[f.Id] = row; row.Set(f); row.Location = new Point(0, y); y += row.Height + 4; continue; }
       made[f.Id] = row = new FriendRow(f) { Location = new Point(0, y), Width = list.ClientSize.Width - 4, Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right };
       tips.SetToolTip(row, "Double-click to chat. Right-click for more.");
-      var mine = row; row.DoubleClick += delegate { if (Settings.SteamAppChat) SteamChat.InSteam(f.Id); else SteamChat.Open(f.Id, mine.Name1); };
+      var mine = row; row.DoubleClick += delegate { SteamChat.Open(f.Id, mine.Name1); };
       var menu = new ContextMenuStrip { Renderer = new DarkMenu() };
-      menu.Items.Add("Chat in Netbeast", null, delegate { SteamChat.Open(f.Id, mine.Name1); });
-      menu.Items.Add("Chat in the Steam app", null, delegate { SteamChat.InSteam(f.Id); });
-      menu.Items.Add("View Steam profile", null, delegate { Program.Try(() => Program.Open("https://steamcommunity.com/profiles/" + f.Id)); });
-      var always = new ToolStripMenuItem("Double-click opens the Steam app"); always.Click += delegate { Settings.SteamAppChat = !Settings.SteamAppChat; Settings.Save(); }; menu.Items.Add(always); menu.Opening += delegate { always.Checked = Settings.SteamAppChat; };
+      menu.Items.Add("Chat", null, delegate { SteamChat.Open(f.Id, mine.Name1); });
+      menu.Items.Add("View Steam profile", null, delegate { SteamProfile.Open(f.Id, mine.Name1); });
       var same = new ToolStripMenuItem("Use the Steam app\u2019s sign-in for chat"); same.Click += delegate { Settings.SteamChatApp = !Settings.SteamChatApp; Settings.Save(); SteamChat.Quit(); }; menu.Items.Add(same); menu.Opening += delegate { same.Checked = Settings.SteamChatApp; same.Visible = !Program.Linux && !string.IsNullOrEmpty(StoreIcons.LauncherExe("Steam")); };
       var signOut = new ToolStripMenuItem("Sign out of Steam chat"); signOut.Click += delegate { SteamChat.SignOut(FindForm()); };
       var quit = new ToolStripMenuItem("Close Steam chat completely"); quit.Click += delegate { SteamChat.Quit(); }; menu.Items.Add(quit);
