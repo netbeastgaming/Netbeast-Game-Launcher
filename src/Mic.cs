@@ -68,7 +68,8 @@ static class Mic {
     readonly IntPtr[] hdrPtr = new IntPtr[NBUF];
     readonly IntPtr[] bufPtr = new IntPtr[NBUF];
     readonly int hdrSize = Marshal.SizeOf(typeof(WAVEHDR));
-    readonly Queue<byte[]> queue = new Queue<byte[]>();
+    readonly Queue<byte[]> queue = new Queue<byte[]>(); int queued;
+    const int MaxQueued = 1 << 20;          // about half a minute: if listening falls behind, the oldest sound is dropped instead of piling up
     byte[] partial; int partialPos;
     volatile bool closed;
     readonly object gate = new object();
@@ -109,7 +110,7 @@ static class Mic {
         if (n > 0) {
           var chunk = new byte[n];
           Marshal.Copy(hdr.lpData, chunk, 0, n);
-          lock (gate) { queue.Enqueue(chunk); Monitor.PulseAll(gate); }
+          lock (gate) { queue.Enqueue(chunk); queued += n; while (queued > MaxQueued && queue.Count > 1) queued -= queue.Dequeue().Length; Monitor.PulseAll(gate); }
           cbCount++; cbBytes += n;
           if (cbCount == 1) Log("capture: receiving audio (" + n + " bytes/buffer)");   // confirms the device is feeding; no per-buffer spam
         }
@@ -126,7 +127,7 @@ static class Mic {
           lock (gate) {
             while (queue.Count == 0 && !closed) Monitor.Wait(gate);
             if (queue.Count == 0 && closed) break;   // only true EOF, on dispose
-            partial = queue.Dequeue(); partialPos = 0;
+            partial = queue.Dequeue(); queued -= partial.Length; partialPos = 0;
           }
         }
         int take = Math.Min(count - wrote, partial.Length - partialPos);

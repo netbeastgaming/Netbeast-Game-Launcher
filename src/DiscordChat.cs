@@ -92,7 +92,7 @@ static class DiscordBrowser {
     d.FocusPage = () => { if (v.CoreWebView2 != null) v.Focus(); };
     // hidden: calls, sounds and new-message counts carry on, with less memory
     d.Pane.VisibleChanged += delegate { Program.Try(() => { if (d.Alive && v.CoreWebView2 != null) v.CoreWebView2.MemoryUsageTargetLevel = d.Pane.Visible ? CoreWebView2MemoryUsageTargetLevel.Normal : CoreWebView2MemoryUsageTargetLevel.Low; }); };
-    d.Gone += delegate { if (dock != d) return; dock = null; view = null; DiscordChat.Set(false, ""); };
+    d.Gone += delegate { if (dock != d) return; dock = null; view = null; MemoryUse.PageClosed("Discord"); DiscordChat.Set(false, ""); };
   }
 
   static async void Start(string folder) {
@@ -105,6 +105,7 @@ static class DiscordBrowser {
       await v.EnsureCoreWebView2Async(env);
       if (!d.Alive) return;
       var web = v.CoreWebView2;
+      MemoryUse.PageOpened("Discord", web.BrowserProcessId);
       web.NewWindowRequested += (o, e) => {
         if (DiscordChat.IsDiscord(e.Uri) || e.Uri == "" || e.Uri == "about:blank") return;       // Discord's own pop-outs (calls, streams)
         e.Handled = true; Outside(e.Uri);
