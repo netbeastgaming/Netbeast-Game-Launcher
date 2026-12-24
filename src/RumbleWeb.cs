@@ -176,23 +176,29 @@ static class SpotifyHost {
 // for a minute. Pages keep running (messages, calls and music carry on). One that's in view and making sound, such as a call or a stream
 // you're watching, is left alone. All on the window thread.
 static class WebMemory {
-  internal class Page { public Func<CoreWebView2> Web; public Func<bool> Shown; public bool Low; public DateTime Since, Opened; public bool Settled; }
+  internal class Page { public Func<CoreWebView2> Web; public Func<bool> Shown; public bool Low, Music; public DateTime Since, Opened, Heard; public bool Settled; }
   static readonly List<Page> pages = new List<Page>(); static Timer timer; static DateTime used = DateTime.UtcNow;
-  public static void Add(Func<CoreWebView2> web, Func<bool> shown) {
-    pages.Add(new Page { Web = web, Shown = shown, Opened = DateTime.UtcNow });
+  // music: left alone while something plays and between songs, hidden or not, so the next song never has to wait for its memory
+  public static void Add(Func<CoreWebView2> web, Func<bool> shown, bool music = false) {
+    pages.Add(new Page { Web = web, Shown = shown, Music = music, Opened = DateTime.UtcNow });
     if (timer == null) { timer = new Timer { Interval = 1000 }; timer.Tick += delegate { Look(); }; timer.Start(); }
     Look();
   }
   // Less memory for this page now? away: how long you haven't been in Netbeast
-  internal static bool WantLow(bool shown, bool sound, TimeSpan away) { return !shown || (!sound && away.TotalSeconds >= 60); }
+  // quiet: how long the page has been silent (a call has pauses, and there's a gap between songs)
+  internal static bool WantLow(bool shown, bool music, TimeSpan quiet, TimeSpan away) {
+    if (music && quiet.TotalMinutes < 5) return false;
+    return !shown || (quiet.TotalMinutes >= 2 && away.TotalSeconds >= 60);
+  }
   public static void Look() {
     var now = DateTime.UtcNow; if (Form.ActiveForm != null) used = now;
     foreach (var p in pages.ToArray()) {
       CoreWebView2 web = null; Program.Try(() => web = p.Web()); if (web == null) { pages.Remove(p); continue; }
       Program.Try(() => {
-        bool low = WantLow(p.Shown(), web.IsDocumentPlayingAudio, now - used);
+        if (web.IsDocumentPlayingAudio) p.Heard = now;
+        bool low = WantLow(p.Shown(), p.Music, now - p.Heard, now - used);
         // a page leaves a lot behind while it loads: that's cleared out once, a minute after it opened. And it fills up again over time: once every 5 minutes
-        bool again = low && p.Low && (now - p.Since).TotalMinutes >= 5, settle = !low && !p.Settled && !web.IsDocumentPlayingAudio && (now - p.Opened).TotalSeconds >= 60;
+        bool again = low && p.Low && (now - p.Since).TotalMinutes >= 5, settle = !low && !p.Settled && (now - p.Heard).TotalMinutes >= 5 && (now - p.Opened).TotalSeconds >= 60;
         if (settle || low) p.Settled = true;
         if (again) web.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal;
         if (again || settle || low != p.Low) { p.Since = now; p.Low = low || settle; web.MemoryUsageTargetLevel = p.Low ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal; }      // (after settling, the next look puts it back)
@@ -326,7 +332,7 @@ class SpotifyView : Panel {
         view.CoreWebView2.Settings.AreDevToolsEnabled = false;
         view.CoreWebView2.Settings.IsZoomControlEnabled = false;
         MemoryUse.PageOpened("Spotify player", view.CoreWebView2.BrowserProcessId);
-        host.VisibleChanged += delegate { WebMemory.Look(); }; WebMemory.Add(() => IsDisposed || host.IsDisposed ? null : view.CoreWebView2, () => host.Visible);
+        host.VisibleChanged += delegate { WebMemory.Look(); }; WebMemory.Add(() => IsDisposed || host.IsDisposed ? null : view.CoreWebView2, () => host.Visible, true);
         view.CoreWebView2.ProcessFailed += (o, e) => { if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) BeginInvoke((Action)(() => { SpotifyHost.Stopped(); Show("The Spotify player stopped. Restart Netbeast to bring it back."); })); };
         FitZoom();
         // links in the player (an artist, "Open in Spotify") open in the browser instead of inside Netbeast
@@ -335,7 +341,7 @@ class SpotifyView : Panel {
           Uri at; if (Uri.TryCreate(e.Uri, UriKind.Absolute, out at) && !(at.Host == "open.spotify.com" && at.AbsolutePath.StartsWith("/embed/"))) { e.Cancel = true; OpenOutside(e.Uri); }
         };
         view.CoreWebView2.FaviconChanged += async delegate { await KeepIcon(view.CoreWebView2); };
-        view.CoreWebView2.NavigationCompleted += delegate { FitZoom(); CheckFit(); };
+        view.CoreWebView2.NavigationCompleted += delegate { FitZoom(); CheckFit(); CheckSignIn(); };
         view.CoreWebView2.IsDocumentPlayingAudioChanged += delegate {
           UiWatch.Doing(view.CoreWebView2.IsDocumentPlayingAudio ? "Spotify started playing" : "Spotify stopped playing");
           CheckFit();
@@ -416,6 +422,15 @@ class SpotifyView : Panel {
       if (t != null) Program.Try(() => BeginInvoke((Action)(() => { if (Current() == uri) Named(t); })));
     }) { IsBackground = true }.Start();
   }
+  // Without a sign-in Spotify plays 30 seconds of each song and goes on to the next. Told from Spotify's own sign-in cookie being there (never its contents)
+  static bool? signedIn; public static event Action SignInKnown; public static bool? SignedIn { get { return signedIn; } }
+  async void CheckSignIn() {
+    try {
+      var all = await view.CoreWebView2.CookieManager.GetCookiesAsync("https://open.spotify.com"); bool now = all.Any(c => c.Name == "sp_dc");
+      if (signedIn != now) { signedIn = now; SpotifyHost.Log(now ? "signed in" : "not signed in: 30-second previews"); }
+      if (SignInKnown != null) SignInKnown();
+    } catch { }
+  }
   void Named(string title) { lastTitle = title; if (TitleChanged != null) TitleChanged(title); }
   public static void LoadAll() { foreach (var v in all.ToArray()) v.Load(); }
 
@@ -451,6 +466,11 @@ class SpotifyPlayerPanel : Panel {
     var links = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 196, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Padding = new Padding(0, 8, 0, 0) };
     var close = SpotifyView.Link("Hide"); var change = SpotifyView.Link("Change\u2026"); var signIn = SpotifyView.Link("Sign in");
     links.Controls.Add(close); links.Controls.Add(change); links.Controls.Add(signIn);
+    var tip = new ToolTip(); Action sign = () => {        // gold while only previews play
+      if (IsDisposed) return; bool out_ = SpotifyView.SignedIn == false; signIn.LinkColor = out_ ? Theme.Gold : Theme.Cyan;
+      tip.SetToolTip(signIn, out_ ? "You're not signed in, so Spotify plays 30 seconds of each song.\nSign in with Spotify Premium for full songs." : "Sign in to Spotify again, or with another account");
+    };
+    SpotifyView.SignInKnown += sign; Disposed += delegate { SpotifyView.SignInKnown -= sign; }; sign();
     head.Controls.Add(title); head.Controls.Add(links);
     body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 6, 0, 0) };
     Controls.Add(body); Controls.Add(head);

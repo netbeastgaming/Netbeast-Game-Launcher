@@ -197,7 +197,7 @@ static class Settings {
   public static string DisplayProfile(Game g) { string v; return g != null && DisplayProfiles.TryGetValue(g.Key, out v) ? v : ""; }
   public static void SetDisplayProfile(Game g, string mode) { if (g == null) return; if (string.IsNullOrEmpty(mode)) DisplayProfiles.Remove(g.Key); else DisplayProfiles[g.Key] = mode; Save(); }
   public static bool Transparent = true;           // see-through windows
-  public static int OpacityLevel = 88;
+  public static int OpacityLevel = 95;
   public static string HidusbfSetup = "";
   public static bool HelperAtStartup;
   public static bool PerfGroupJoined;        // asked Windows to add this account to Performance Log Users (counts after signing back in)        // ask for the CPU temperature helper each time Netbeast opens (off: start it from the bar)
@@ -227,7 +227,7 @@ static class Settings {
   public static void Load() {
     try {
       if (!File.Exists(file)) { FirstRun = true; Import(); return; }
-      var saved = File.ReadAllLines(file); if (!saved.Contains(Since12)) { ShowNews = MiniPlayer = UseAntiMicro = true; Transparent = false; }
+      var saved = File.ReadAllLines(file); if (!saved.Contains(Since12)) { ShowNews = MiniPlayer = UseAntiMicro = true; Transparent = false; OpacityLevel = 88; }
       foreach (var line in saved) {
         int i = line.IndexOf('=');
         if (i < 0) continue;
