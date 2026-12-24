@@ -18,7 +18,7 @@ using System.Windows.Forms;
 [assembly: AssemblyFileVersion("1.2.0.0")]
 
 static class Program {
-  public const string Version = "1.2";
+  public const string Version = "1.3";
   public const string AppName = "Netbeast Gaming Launcher";   // display name; the data folder, exe name etc. keep the short identity where needed
   public static readonly bool Linux = Environment.OSVersion.Platform == PlatformID.Unix || Environment.OSVersion.Platform == PlatformID.MacOSX;
   public static readonly bool OnMono = Type.GetType("Mono.Runtime") != null;
@@ -178,6 +178,7 @@ static class Settings {
   public const string DefaultPlayerSpotify = "spotify:playlist:6ubwzk54oWADPq1er4kg4W";   // the Spotify player in the main window
   public static string PlayerSpotify = DefaultPlayerSpotify;
   public static bool PlayerOpen, MiniPlayer;
+  public static bool IntroSound = true;                    // the intro has sound
   public static bool MenuSounds = true;
   public static bool SendCrashReports = true;      // send a crash report to the developer when Netbeast crashes
   public static string CrashWebhook = "";          // where to send it (a Discord webhook URL); empty = use the one built into this copy
@@ -287,6 +288,7 @@ static class Settings {
         else if (k == "playerSpotify") PlayerSpotify = v;
         else if (k == "playerOpen") PlayerOpen = v == "1";
         else if (k == "miniPlayer") MiniPlayer = v != "0";
+        else if (k == "introSound") IntroSound = v != "0";
         else if (k == "menuSounds") MenuSounds = v != "0";
         else if (k == "sendCrashReports") SendCrashReports = v != "0";
         else if (k == "crashWebhook") CrashWebhook = v;
@@ -334,7 +336,7 @@ static class Settings {
     if (Frozen) return;
     try {
       var lines = new List<string> { Since12, "city=" + City, "autoClose=" + (AutoClose ? "1" : "0"), "checkUpdates=" + (CheckUpdates ? "1" : "0"), "showNews=" + (ShowNews ? "1" : "0"), "driveRescan=" + (DriveRescan ? "1" : "0"), "controller=" + (Controller ? "1" : "0"), "epicDirect=" + (EpicDirect ? "1" : "0"), "steamDirect=" + (SteamDirect ? "1" : "0"), "listView=" + (ListView ? "1" : "0"), "cpuTemp=" + (CpuTemp ? "1" : "0"), "theme=" + Theme, "accent=" + Accent, "priority=" + Priority, "monitor=" + Monitor, "lastBounds=" + LastBounds, "hidden=" + string.Join(",", Hidden.ToArray()), "favorites=" + string.Join("|", Favorites.ToArray()), "wishlist=" + string.Join("|", Wishlist.ToArray()), "hiddenGames=" + string.Join("|", HiddenGames.ToArray()), "subscriptions=" + string.Join("|", Subscriptions.ToArray()), "discordRpc=" + (DiscordRpc ? "1" : "0"), "discordAppId=" + DiscordAppId, "discordAnnounce=" + (DiscordAnnounce ? "1" : "0"), "discordAnnounceWebhook=" + DiscordAnnounceWebhook, "completion=" + string.Join("|", Completion.Select(kv => kv.Key + ">" + kv.Value).ToArray()), "ratings=" + string.Join("|", Ratings.Select(kv => kv.Key + ">" + kv.Value).ToArray()), "sort=" + Sort, "backupDir=" + BackupDir, "autoBackup=" + (AutoBackup ? "1" : "0"), "hoverCard=" + (HoverCard ? "1" : "0"), "transparent=" + (Transparent ? "1" : "0"), "opacity=" + OpacityLevel, "hidusbf=" + HidusbfSetup, "streamerMode=" + (StreamerMode ? "1" : "0"), "helperAtStartup=" + (HelperAtStartup ? "1" : "0"), "perfGroup=" + (PerfGroupJoined ? "1" : "0"), "overlay=" + (Overlay ? "1" : "0"), "overlayCorner=" + OverlayCorner, "minimizeLaunchers=" + (MinimizeLaunchers ? "1" : "0"), "streamTwitch=" + (StreamTwitch ? "1" : "0"), "streamOnlyLive=" + (StreamOnlyLive ? "1" : "0"),
-      "streamPlaying=" + StreamPlayingTitle, "streamIdle=" + StreamIdleTitle, "streamKick=" + (StreamKick ? "1" : "0"), "streamYouTube=" + (StreamYouTube ? "1" : "0"), "streamRumble=" + (StreamRumble ? "1" : "0"), "streamTikTok=" + (StreamTikTok ? "1" : "0"), "tiktokCategories=" + TikTokCategories, "playerSpotify=" + PlayerSpotify, "playerOpen=" + (PlayerOpen ? "1" : "0"), "miniPlayer=" + (MiniPlayer ? "1" : "0"), "menuSounds=" + (MenuSounds ? "1" : "0"), "sendCrashReports=" + (SendCrashReports ? "1" : "0"), "crashWebhook=" + CrashWebhook, "minimalMode=" + (Minimal ? "1" : "0"), "friendsOpen=" + (FriendsOpen ? "1" : "0"), "friendsOffline=" + (FriendsOffline ? "1" : "0"), "streamPrivate=" + (StreamPrivate ? "1" : "0"), "steamAppChat=" + (SteamAppChat ? "1" : "0"), "discordDocked=" + (DiscordDocked ? "1" : "0"), "steamChatDocked=" + (SteamChatDocked ? "1" : "0"), "defenderAsked=" + (DefenderAsked ? "1" : "0"), "useAntiMicro=" + (UseAntiMicro ? "1" : "0"), "holidayThemes=" + (HolidayThemes ? "1" : "0"), "voiceCommands=" + (VoiceCommands ? "1" : "0"), "voiceWake=" + (VoiceWake ? "1" : "0"),
+      "introSound=" + (IntroSound ? "1" : "0"), "streamPlaying=" + StreamPlayingTitle, "streamIdle=" + StreamIdleTitle, "streamKick=" + (StreamKick ? "1" : "0"), "streamYouTube=" + (StreamYouTube ? "1" : "0"), "streamRumble=" + (StreamRumble ? "1" : "0"), "streamTikTok=" + (StreamTikTok ? "1" : "0"), "tiktokCategories=" + TikTokCategories, "playerSpotify=" + PlayerSpotify, "playerOpen=" + (PlayerOpen ? "1" : "0"), "miniPlayer=" + (MiniPlayer ? "1" : "0"), "menuSounds=" + (MenuSounds ? "1" : "0"), "sendCrashReports=" + (SendCrashReports ? "1" : "0"), "crashWebhook=" + CrashWebhook, "minimalMode=" + (Minimal ? "1" : "0"), "friendsOpen=" + (FriendsOpen ? "1" : "0"), "friendsOffline=" + (FriendsOffline ? "1" : "0"), "streamPrivate=" + (StreamPrivate ? "1" : "0"), "steamAppChat=" + (SteamAppChat ? "1" : "0"), "discordDocked=" + (DiscordDocked ? "1" : "0"), "steamChatDocked=" + (SteamChatDocked ? "1" : "0"), "defenderAsked=" + (DefenderAsked ? "1" : "0"), "useAntiMicro=" + (UseAntiMicro ? "1" : "0"), "holidayThemes=" + (HolidayThemes ? "1" : "0"), "voiceCommands=" + (VoiceCommands ? "1" : "0"), "voiceWake=" + (VoiceWake ? "1" : "0"),
       "streamChangeTitle=" + (StreamChangeTitle ? "1" : "0"), "streamIdleCategory=" + StreamIdleCategory, "profiles=" + string.Join("\t", Profiles.Select(kv => kv.Key + "|" + kv.Value).ToArray()),
       "wrappedShown=" + WrappedShown, "voiceDevice=" + VoiceDevice, "voiceStrictness=" + VoiceStrictness, "voiceGames=" + (VoiceGames ? "1" : "0"), "voiceConfirmOpen=" + (VoiceConfirmOpen ? "1" : "0"), "displayProfilesOn=" + (DisplayProfilesOn ? "1" : "0"), "displayProfiles=" + string.Join("\t", DisplayProfiles.Select(kv => kv.Key + "|" + kv.Value).ToArray()) };
       lines.AddRange(Added.Distinct(StringComparer.OrdinalIgnoreCase).Select(a => "added=" + a));
