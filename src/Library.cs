@@ -44,7 +44,7 @@ static class Library {
       if (On("GOG")) Program.Try(() => HeroicGog(games));
       if (On("Amazon")) Program.Try(() => HeroicAmazon(games));
       if (On("itch.io")) Program.Try(() => Itch(games));
-      EpicNote = "";
+      EpicNote = ""; games.RemoveAll(g => !Here(g));
       if (On("Emulators")) Program.Try(() => Roms.Scan(games));
       Program.Try(() => Added(games));
       return Finish(games);
@@ -60,13 +60,33 @@ static class Library {
     // games installed with the Heroic Games Launcher (Epic, GOG and Amazon Prime Gaming)
     if (On("Epic")) Program.Try(() => HeroicEpic(games));
     if (On("GOG")) Program.Try(() => HeroicGog(games));
+    if (On("Amazon")) Program.Try(() => HeroicAmazon(games));
+    games.RemoveAll(g => !Here(g));                             // leftovers of removed games: they belong with the not-installed ones
     if (On("GOG")) Program.Try(() => GogOwned(games));          // the rest of the GOG library (signed in), shown as not-installed
     if (On("GOG")) Program.Try(() => StoreIcons.EnsureGogBrandIcon(games.Any(g => g.Store == "GOG")));   // GOG's real icon without Galaxy, when GOG is in use
-    if (On("Amazon")) Program.Try(() => HeroicAmazon(games));
     if (On("itch.io")) Program.Try(() => Itch(games));
     if (On("Emulators")) Program.Try(() => Roms.Scan(games));
     Program.Try(() => Added(games));
     return Finish(games);
+  }
+
+  // Programs that stay behind when a game is removed, or that come with it: they don't make it installed
+  static readonly string[] extras = { "unins", "vc_redist", "vcredist", "dxsetup", "touchup", "cleanup", "crashpad", "crashreport", "crashhandler", "unitycrash", "easyanticheat", "beservice", "ue4prereq", "ueprereq" };
+  // Are the game's files on this PC? A launcher's record, or the folder alone, doesn't say so. When it can't be told, it stays as it was
+  internal static bool Here(Game g) {
+    if (g.NotInstalled || g.Store == "Emulators" || g.Store == "Added" || string.IsNullOrEmpty(g.Folder)) return true;
+    bool here = true;
+    try {
+      if (!Directory.Exists(g.Folder)) here = false;
+      else if (g.EpicExe != null) here = File.Exists(g.EpicExe);
+      else if (g.Store == "Steam" || Program.Linux) here = Directory.EnumerateFiles(g.Folder, "*", SearchOption.AllDirectories).Any();     // (soundtracks and art books have no program)
+      else if (g.Store == "Epic" && EpicManifest.For(g.Folder) != null) here = true;                                        // looked at file by file already
+      else here = Directory.EnumerateFiles(g.Folder, "*.exe", SearchOption.AllDirectories).Any(f => { var n = Path.GetFileName(f).ToLowerInvariant(); return !extras.Any(x => n.StartsWith(x)); });
+      // Steam is still downloading it: it keeps its place, with the progress
+      if (!here && g.Store == "Steam") { var apps = Path.GetDirectoryName(Path.GetDirectoryName(g.Folder.TrimEnd('\\', '/'))); if (apps != null && Directory.Exists(Path.Combine(apps, "downloading", g.AppId))) here = true; }
+    } catch { return true; }
+    if (!here) EpicArt.Log(g.Store + " / " + g.Name + ": not in " + g.Folder + ", shown as not installed");
+    return here;
   }
 
   static List<Game> Finish(List<Game> games) {
@@ -205,7 +225,8 @@ static class Library {
       EpicArt.Log(e.Name + "  (" + e.App + "): title from " + from + ", " + (info == null ? "not in Epic's list" : info.Tall != "" ? "has a cover" : info.Wide != "" ? "has a wide picture only" : "has no pictures"));
       bool fortnite = e.App.Equals("Fortnite", StringComparison.OrdinalIgnoreCase);
       // its files are here but the launcher has no record of it: the manifest beside them says how it starts
-      if (!fortnite && string.IsNullOrEmpty(e.Exe)) { var m = EpicManifest.For(e.Folder); if (m != null && !m.Complete(e.Folder)) { EpicArt.Log(e.Name + ": only leftovers in " + e.Folder + ", not installed"); continue; } if (m != null) { e.Exe = m.Exe; e.Command = m.Command; EpicArt.Log(e.Name + ": the launcher doesn't know it, starts with " + m.Exe); } }
+      if (fortnite && !Fortnite(e.Folder)) { EpicArt.Log("Fortnite: only leftovers in " + e.Folder + ", not installed"); continue; }
+      if (!fortnite && string.IsNullOrEmpty(e.Exe)) { var m = EpicManifest.For(e.Folder); if (m != null && !m.Complete(e.Folder)) { EpicArt.Log(e.Name + ": only leftovers in " + e.Folder + ", not installed"); continue; } if (m != null && m.Exe != "") { e.Exe = m.Exe; e.Command = m.Command; EpicArt.Log(e.Name + ": the launcher doesn't know it, starts with " + m.Exe); } }
       games.Add(new Game {
         Name = fortnite ? "Fortnite" : e.Name,
         Store = "Epic", AppId = e.App, Folder = e.Folder, Size = e.Size,
@@ -215,6 +236,10 @@ static class Library {
       });
     }
     EpicNote = "Epic: " + games.Count(g => g.Store == "Epic") + " found";
+  }
+
+  static bool Fortnite(string folder) {
+    try { var d = Path.Combine(folder, "FortniteGame", "Binaries", "Win64"); return Directory.Exists(d) && Directory.EnumerateFiles(d, "Fortnite*.exe").Any(); } catch { return true; }
   }
 
   static readonly string[] skipDirs = { "Windows", "$Recycle.Bin", "System Volume Information", "Recovery", "PerfLogs", "AppData", "node_modules" };
