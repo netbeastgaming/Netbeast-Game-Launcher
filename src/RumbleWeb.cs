@@ -205,7 +205,8 @@ static class WebPages {
 
 // Spotify's own embedded player in a Netbeast window (the big panel and the mini player share one song, playlist or album).
 // Signed in to Spotify (with Premium), whole songs play; otherwise Spotify plays 30-second previews.
-// When one starts playing, the other one is paused, so two songs never play at once.
+// There's one player: it sits in the big panel while that's open and in the left menu otherwise, and goes on playing as it moves
+// (Spotify's page changes between its small and big layout by itself).
 class SpotifyView : Panel {
   static readonly List<SpotifyView> all = new List<SpotifyView>();
   // The web page lives in its own small solid window that sits exactly over this spot and follows it. Netbeast's main
@@ -215,12 +216,37 @@ class SpotifyView : Panel {
   static WebView2 NewView() { return new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(18, 18, 18) }; }
   readonly Label note = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Color.Gainsboro, Visible = false, Font = Theme.Font(8.5f) };
   public event Action<string> TitleChanged;
-  bool mutedForOther, starting;
+  bool starting;
   // the narrowest width Spotify's player is laid out for: narrower and the page is shrunk to fit, so its buttons stay on screen
   public int MinPageWidth;
+  static SpotifyView one; static string lastTitle;
+  public static string LastTitle { get { return lastTitle; } }
+  // Puts the player in a place (a panel on the main window), making it the first time
+  [MethodImpl(MethodImplOptions.NoInlining)]
+  public static void MoveTo(Control place, int minPageWidth, Action<string> title) {
+    if (one == null || one.IsDisposed) one = new SpotifyView { Dock = DockStyle.Fill };
+    var v = one; if (title != null) { v.TitleChanged -= title; v.TitleChanged += title; if (lastTitle != null) title(lastTitle); }
+    v.MinPageWidth = minPageWidth; if (v.Parent != place) { place.Controls.Add(v); v.Visible = true; }
+    v.FitZoom(); v.Follow(); v.CheckFit();
+  }
+  // Spotify's small player gets wider with a song's time and progress on it. Whatever it shows, its play button has to stay in sight
+  void CheckFit() {
+    if (MinPageWidth <= 0 || view.CoreWebView2 == null) return;
+    var wait = new Timer { Interval = 1500 };
+    wait.Tick += async delegate {
+      wait.Stop(); wait.Dispose();
+      try {
+        if (IsDisposed || MinPageWidth <= 0 || view.CoreWebView2 == null) return;
+        var said = await view.CoreWebView2.ExecuteScriptAsync("(function(){var b=document.querySelector('[data-testid=\"play-pause-button\"]');return b?Math.ceil(b.getBoundingClientRect().right-window.innerWidth):-999})()");
+        int over; if (!int.TryParse(said, out over) || over <= -4 || MinPageWidth <= 0 || MinPageWidth >= 420) return;
+        MinPageWidth = Math.Min(420, MinPageWidth + over + 8); FitZoom(); CheckFit();
+      } catch { }
+    };
+    wait.Start();
+  }
   void FitZoom() {
-    if (MinPageWidth <= 0 || view.CoreWebView2 == null || Width <= 0) return;
-    double z = Math.Min(1.0, Width / (double)MinPageWidth);
+    if (view.CoreWebView2 == null || Width <= 0) return;
+    double z = MinPageWidth <= 0 ? 1.0 : Math.Min(1.0, Width / (double)MinPageWidth);
     Program.Try(() => { if (Math.Abs(view.ZoomFactor - z) > 0.01) view.ZoomFactor = z; });
   }
   Form owner;
@@ -280,10 +306,10 @@ class SpotifyView : Panel {
           Uri at; if (Uri.TryCreate(e.Uri, UriKind.Absolute, out at) && !(at.Host == "open.spotify.com" && at.AbsolutePath.StartsWith("/embed/"))) { e.Cancel = true; OpenOutside(e.Uri); }
         };
         view.CoreWebView2.FaviconChanged += async delegate { await KeepIcon(view.CoreWebView2); };
+        view.CoreWebView2.NavigationCompleted += delegate { FitZoom(); CheckFit(); };
         view.CoreWebView2.IsDocumentPlayingAudioChanged += delegate {
           UiWatch.Doing(view.CoreWebView2.IsDocumentPlayingAudio ? "Spotify started playing" : "Spotify stopped playing");
-          if (view.CoreWebView2.IsDocumentPlayingAudio && !mutedForOther) foreach (var other in all.ToArray()) if (other != this) other.PauseForOther();
-          if (!view.CoreWebView2.IsDocumentPlayingAudio) foreach (var other in all.ToArray()) if (other != this && other.mutedForOther) other.Unmute();
+          CheckFit();
         };
         Load();
       } catch (WebView2RuntimeNotFoundException) { Show("Needs Microsoft Edge WebView2, which isn't installed on this PC."); }
@@ -328,17 +354,6 @@ class SpotifyView : Panel {
     if (!host.Visible) { host.Show(owner); host.Bounds = r; }
   }
 
-  // the other player started: press this one's pause button (and keep it quiet if that didn't work)
-  void PauseForOther() {
-    var core = view.CoreWebView2;
-    if (core == null || !core.IsDocumentPlayingAudio) return;
-    Program.Try(() => { var _ = core.ExecuteScriptAsync("(function(){var b=document.querySelector('[data-testid=\"play-pause-button\"]');if(b&&/pause/i.test(b.getAttribute('aria-label')||''))b.click();})()"); });
-    var check = new Timer { Interval = 1200 };
-    check.Tick += delegate { check.Stop(); check.Dispose(); Program.Try(() => { if (view.CoreWebView2 != null && view.CoreWebView2.IsDocumentPlayingAudio) { mutedForOther = true; view.CoreWebView2.IsMuted = true; } }); };
-    check.Start();
-  }
-  void Unmute() { mutedForOther = false; Program.Try(() => { if (view.CoreWebView2 != null) view.CoreWebView2.IsMuted = false; }); }
-
   // Voice/media control of the embedded Spotify player: "next", "prev", "pause", "play".
   public static void Media(string action) {
     var list = all.ToArray(); if (list.Length == 0) return;
@@ -368,12 +383,13 @@ class SpotifyView : Panel {
     if (view.CoreWebView2 == null) return;
     var uri = Current(); var p = uri.Split(':');
     view.CoreWebView2.Navigate("https://open.spotify.com/embed/" + p[1] + "/" + p[2] + "?theme=0");
-    if (TitleChanged != null) TitleChanged("Spotify " + SpotifyLinks.Kind(uri));
+    Named("Spotify " + SpotifyLinks.Kind(uri));
     new System.Threading.Thread(() => {
       var t = SpotifyLinks.Title(uri);
-      if (t != null) Program.Try(() => BeginInvoke((Action)(() => { if (Current() == uri && TitleChanged != null) TitleChanged(t); })));
+      if (t != null) Program.Try(() => BeginInvoke((Action)(() => { if (Current() == uri) Named(t); })));
     }) { IsBackground = true }.Start();
   }
+  void Named(string title) { lastTitle = title; if (TitleChanged != null) TitleChanged(title); }
   public static void LoadAll() { foreach (var v in all.ToArray()) v.Load(); }
 
   // "Change…": a Spotify link pasted in; both players switch to it
@@ -393,21 +409,23 @@ class SpotifyView : Panel {
 
 // The big player: a panel on the right of the games
 class SpotifyPlayerPanel : Panel {
+  readonly Panel body; readonly Label title;
+  // the player comes over here
+  public void Take() { SpotifyView.MoveTo(body, 0, Named); }
+  void Named(string t) { title.Text = "\u266B  " + t; }
+  public static void Take(Control panel) { ((SpotifyPlayerPanel)panel).Take(); }
   [MethodImpl(MethodImplOptions.NoInlining)]
   public static Control Make(Action hide) { return new SpotifyPlayerPanel(hide); }
 
   SpotifyPlayerPanel(Action hide) {
     Dock = DockStyle.Right; Width = 360; BackColor = Theme.Panel; Padding = new Padding(10, 10, 14, 10);
     var head = new Panel { Dock = DockStyle.Top, Height = 34 };
-    var title = new Label { AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.White, UseMnemonic = false, Font = Theme.Font(10.5f, FontStyle.Bold), Text = "\u266B  Spotify" };
+    title = new Label { AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.White, UseMnemonic = false, Font = Theme.Font(10.5f, FontStyle.Bold), Text = "\u266B  Spotify" };
     var links = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 196, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Padding = new Padding(0, 8, 0, 0) };
     var close = SpotifyView.Link("Hide"); var change = SpotifyView.Link("Change\u2026"); var signIn = SpotifyView.Link("Sign in");
     links.Controls.Add(close); links.Controls.Add(change); links.Controls.Add(signIn);
     head.Controls.Add(title); head.Controls.Add(links);
-    var body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 6, 0, 0) };
-    var player = new SpotifyView { Dock = DockStyle.Fill };
-    player.TitleChanged += t => title.Text = "\u266B  " + t;
-    body.Controls.Add(player);
+    body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 6, 0, 0) };
     Controls.Add(body); Controls.Add(head);
     new ToolTip().SetToolTip(close, "Hide the player (the music keeps playing)");
     close.LinkClicked += delegate { hide(); };
@@ -423,9 +441,9 @@ class SpotifyMiniPlayer : Panel {
 
   // just the player: the big one has the links to change the music, and Settings turns this one off
   SpotifyMiniPlayer() {
-    Dock = DockStyle.Bottom; Height = 88; Padding = new Padding(0, 8, 8, 0);
-    Controls.Add(new SpotifyView { Dock = DockStyle.Fill, MinPageWidth = 288 });
+    Dock = DockStyle.Bottom; Height = 88; Padding = new Padding(0, 8, 8, 0); BackColor = Theme.Panel;
   }
+  public static void Take(Control mini) { SpotifyView.MoveTo(mini, 340, null); }       // wide enough for the play button beside a song's progress
 }
 
 // "Sign in to Spotify": Spotify's own sign-in page, so a Premium account can play the whole song

@@ -609,8 +609,10 @@ class MainForm : Form {
     bool on = Settings.MiniPlayer && !Settings.Minimal && mini != null;
     // Spotify's small player needs about 290 pixels across for its play button, so the left menu widens while it shows
     sidePanel.Width = on ? 304 : 224;
-    miniHolder.Height = on ? 8 + 80 : 0;
-    if (mini != null) mini.Visible = on;
+    bool here = on && !Settings.PlayerOpen;            // while the big player is open, the player is over there
+    miniHolder.Height = here ? 8 + 66 : 0;
+    if (mini != null) mini.Visible = here;
+    if (here) Program.Try(() => SpotifyMiniPlayer.Take(mini));
   }
   Panel contentPanel;
 
@@ -626,6 +628,8 @@ class MainForm : Form {
     if (player != null) player.Visible = on;
     if (playerButton != null) playerButton.BackColor = on ? Theme.Accent : Theme.PanelHi;
     if (Settings.PlayerOpen != on) { Settings.PlayerOpen = on; Settings.Save(); }
+    if (on) Program.Try(() => SpotifyPlayerPanel.Take(player));
+    ShowMini();
   }
   FlowLayoutPanel viewsPanel;
 
