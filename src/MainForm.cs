@@ -681,7 +681,7 @@ class MainForm : Form {
 
   void StreamerSwitched() {
     if (!Settings.StreamerMode) { streamNote = ""; lastStreamerMsg = ""; }
-    ShowStreamBadge();
+    ShowStreamBadge(); OnAir.Tell();                 // your town and friends' names come back, or are covered, straight away
     if (!Settings.StreamerMode && !scanning) ShowGames();
   }
   void ShowStreamBadge() {
