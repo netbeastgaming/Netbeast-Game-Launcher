@@ -239,6 +239,7 @@ class MainForm : Form {
     var add = Theme.MenuButton("+  Add a game", 186, 30); add.Margin = new Padding(0, 6, 0, 2); add.Click += delegate { AddGame(); };
     var rescan = Theme.MenuButton("\u21BB  Rescan library", 186, 30); rescan.Margin = new Padding(0, 0, 0, 2); rescan.Click += delegate { Rescan(); };
     updatesMenu = Theme.MenuButton("\u2B07  Game updates", 186, 30); updatesMenu.Margin = new Padding(0, 0, 0, 2); updatesMenu.Click += delegate { UpdatesWindow.Open(this, games); };
+    ownedMenu = Theme.MenuButton("\u2601  Not installed", 186, 30); ownedMenu.Margin = new Padding(0, 0, 0, 2); ownedMenu.Click += delegate { Docking.Hide(); filter = filter == "owned" ? "All" : "owned"; ShowGames(); };
     updatesMenu.Paint += (o, e) => {                        // how many are waiting, in a small gold pill
       if (updatesCount == 0) return;
       var t = updatesCount > 99 ? "99+" : updatesCount.ToString(); var font = Theme.Font(8.5f, FontStyle.Bold); int w = Math.Max(20, TextRenderer.MeasureText(t, font).Width + 6), h = 18;
@@ -275,9 +276,7 @@ class MainForm : Form {
     var cShots = child("\uD83D\uDDBC  Screenshots", 30, () => ScreenshotsWindow.Open(this));
     var cNews = child("\uD83D\uDCF0  What\u2019s new", 30, () => { GameNewsWindow.Open(this, games, null); });
     newsMenu = cNews;
-    var cOwned = child("\u2601  Not installed", 30, () => { Docking.Hide(); filter = filter == "owned" ? "All" : "owned"; ShowGames(); });
-    ownedMenu = cOwned;
-    libChildren.AddRange(new Control[] { cNews, cOwned, cWish, cColl, cSurprise, cBuiltin, cStats, cShots });
+    libChildren.AddRange(new Control[] { cNews, cWish, cColl, cSurprise, cBuiltin, cStats, cShots });
 
     Action rebuildColls = null;
     rebuildColls = () => {
@@ -321,7 +320,7 @@ class MainForm : Form {
 
     // legend for the star badge on game tiles (shown here now that the status line clears when idle)
     var starNote = new Label { Text = "\u2605  = likely runs without its launcher", Width = 190, Height = 30, Margin = new Padding(4, 8, 0, 2), ForeColor = Theme.Dim, Font = Theme.Font(8.25f), TextAlign = ContentAlignment.MiddleLeft };
-    flow.Controls.Add(add); flow.Controls.Add(rescan); flow.Controls.Add(updatesMenu); flow.Controls.Add(upcoming); flow.Controls.Add(deals);
+    flow.Controls.Add(add); flow.Controls.Add(rescan); flow.Controls.Add(updatesMenu); flow.Controls.Add(ownedMenu); flow.Controls.Add(upcoming); flow.Controls.Add(deals);
     flow.Controls.Add(libHeader); foreach (var c in libChildren) flow.Controls.Add(c);
     flow.Controls.Add(toolHeader); foreach (var c in toolChildren) flow.Controls.Add(c);
     flow.Controls.Add(starNote);    // Settings is on the bar at the bottom, beside CPU TEMP; the FPS line is docked below the menu
