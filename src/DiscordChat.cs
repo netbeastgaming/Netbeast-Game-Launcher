@@ -83,8 +83,8 @@ static class DiscordBrowser {
     var v = view = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = back, Visible = false };
     var d = dock = new WebDock("Discord", v, back, 760, new Size(1180, 798), true, () => Settings.DiscordDocked, on => Settings.DiscordDocked = on);
     d.FocusPage = () => { if (v.CoreWebView2 != null) v.Focus(); };
-    // hidden: calls, sounds and new-message counts carry on, with less memory
-    d.Pane.VisibleChanged += delegate { Program.Try(() => { if (d.Alive && v.CoreWebView2 != null) v.CoreWebView2.MemoryUsageTargetLevel = d.Pane.Visible ? CoreWebView2MemoryUsageTargetLevel.Normal : CoreWebView2MemoryUsageTargetLevel.Low; }); };
+    // hidden: calls, sounds and new-message counts carry on, with less memory (WebMemory)
+    d.Pane.VisibleChanged += delegate { WebMemory.Look(); };
     d.Gone += delegate { if (dock != d) return; dock = null; view = null; MemoryUse.PageClosed("Discord"); DiscordChat.Set(false, ""); };
   }
 
@@ -97,6 +97,7 @@ static class DiscordBrowser {
       if (!d.Alive) return;
       var web = v.CoreWebView2;
       MemoryUse.PageOpened("Discord", web.BrowserProcessId);
+      WebMemory.Add(() => d.Alive ? v.CoreWebView2 : null, () => d.Pane.Visible);
       web.NewWindowRequested += (o, e) => {
         if (DiscordChat.IsDiscord(e.Uri) || e.Uri == "" || e.Uri == "about:blank") return;       // Discord's own pop-outs (calls, streams)
         e.Handled = true; Outside(e.Uri);

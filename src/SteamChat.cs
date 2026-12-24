@@ -63,7 +63,7 @@ static class SteamBrowser {
     var v = view = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = back, Visible = false };
     var d = dock = new WebDock("Steam chat", v, back, 560, new Size(900, 640), false, () => Settings.SteamChatDocked, on => Settings.SteamChatDocked = on);
     d.FocusPage = () => { if (v.CoreWebView2 != null) v.Focus(); };
-    d.Pane.VisibleChanged += delegate { Program.Try(() => { if (d.Alive && v.CoreWebView2 != null) v.CoreWebView2.MemoryUsageTargetLevel = d.Pane.Visible ? CoreWebView2MemoryUsageTargetLevel.Normal : CoreWebView2MemoryUsageTargetLevel.Low; }); };
+    d.Pane.VisibleChanged += delegate { WebMemory.Look(); };
     d.Gone += delegate { if (dock != d) return; dock = null; view = null; MemoryUse.PageClosed("Steam chat"); };
   }
 
@@ -76,6 +76,7 @@ static class SteamBrowser {
       if (!d.Alive) return;
       var web = v.CoreWebView2;
       MemoryUse.PageOpened("Steam chat", web.BrowserProcessId);
+      WebMemory.Add(() => d.Alive ? v.CoreWebView2 : null, () => d.Pane.Visible);
       web.NewWindowRequested += (o, e) => {
         if (SteamChat.IsSteam(e.Uri) && e.Uri.IndexOf("/linkfilter", StringComparison.OrdinalIgnoreCase) < 0) return;      // Steam's own chat pop-outs
         e.Handled = true; Outside(e.Uri);
