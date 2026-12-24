@@ -6,13 +6,15 @@ Free and open source, for Windows 10 and 11 (also runs on Linux, with fewer feat
 
 ### [⬇ Download Netbeast](../../releases/latest)
 
+[![Latest version](https://img.shields.io/github/v/release/netbeastgaming/Netbeast-Game-Launcher?label=latest%20version)](../../releases/latest)
+
 Get `Netbeast-Setup.exe`. Windows may warn that it doesn't recognize the app: [here's why, and what to click](#windows).
 
 ![Netbeast home screen](media/home.png)
 
 ## Made for streaming
 
-- **Your category follows your game.** Start a game from Netbeast and your live category switches to it as soon as the game opens. Close the game and it goes back to the one you pick, such as Just Chatting. Works with Twitch, Kick, YouTube, Rumble and TikTok (TikTok needs StreamElements SE.Live).
+- **Your category follows your game.** Start a game from Netbeast and your live category switches to it as soon as the game opens. With two games open, it goes with the one in front. Close the game and it goes back to the one you pick, such as Just Chatting. Works with Twitch, Kick, YouTube, Rumble and TikTok (TikTok needs StreamElements SE.Live).
 - **Your title can follow too**, if you turn that on.
 - **One button** in the top bar turns streamer mode on and off.
 - **Chat without extra apps.** Discord, Steam chat and a Spotify player open inside Netbeast.
@@ -72,7 +74,7 @@ Netbeast is new, and the best help is telling me what breaks. [Report a bug](../
 - **Game news ticker**: scrolling headlines from PC Gamer, GameSpot, Polygon and Rock Paper Shotgun; click one to read it. Can be turned off in Settings.
 - **Multiple displays**: choose which screen Netbeast opens on, or have it reopen wherever you left it.
 - **Steam achievements**: rest the mouse on a game for a card with its details, your achievement progress, latest unlocks and what to get next (click it for the full list, or right-click a Steam game → Achievements). Can be turned off in Settings → Games.
-- **Updates**: Settings checks this repository's releases and can download and install a newer version for you.
+- **Updates**: Settings checks this repository's releases and can download and install a newer version for you. Version numbers started over at 1.1, so if you have 1.8.4 or older, download `Netbeast-Setup.exe` once to get back on track.
 - **Crash reports**: if Netbeast ever runs into an unexpected error it saves the details to a crash log, shows you what happened and that a report is being sent, and (optionally) sends it to the developer so it can be fixed. Reports leave out your Windows user name, and sending can be turned off in Settings.
 - **Now playing**: a banner shows the game you launched and how long you've been playing, and clears itself when the game closes.
 - **Drives and duplicates**: every game shows which drive it's on. The Drives & duplicates window shows free space and games per drive, lets you filter by drive, and lists games installed more than once. Netbeast rescans when a drive is plugged in or removed.
