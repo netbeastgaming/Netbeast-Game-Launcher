@@ -242,7 +242,7 @@ class MainForm : Form {
     flow.Controls.Add(storeGrid);
     var add = Theme.MenuButton("+  Add a game", 186, 30); add.Margin = new Padding(0, 6, 0, 2); add.Click += delegate { AddGame(); };
     var rescan = Theme.MenuButton("\u21BB  Rescan library", 186, 30); rescan.Margin = new Padding(0, 0, 0, 2); rescan.Click += delegate { Rescan(false, true); };
-    updatesMenu = Theme.MenuButton("\u2B07  Game updates", 186, 30); updatesMenu.Margin = new Padding(0, 0, 0, 2); updatesMenu.Click += delegate { UpdatesWindow.Open(this, games); };
+    updatesMenu = Theme.MenuButton("\u2B07  Downloads", 186, 30); updatesMenu.Margin = new Padding(0, 0, 0, 2); updatesMenu.Click += delegate { UpdatesWindow.Open(this, games); };
     ownedMenu = Theme.MenuButton("\u2601  Not installed", 186, 30); ownedMenu.Margin = new Padding(0, 0, 0, 2); ownedMenu.Click += delegate { Docking.Hide(); filter = filter == "owned" ? "All" : "owned"; ShowGames(); };
     updatesMenu.Paint += (o, e) => {                        // how many are waiting, in a small gold pill
       if (updatesCount == 0) return;
@@ -1373,7 +1373,7 @@ int updatesCount;
     // while it installs: made visible as the menu opens
     var hold = new ToolStripMenuItem("\u23F8  Pause") { Visible = false }; hold.Click += delegate { var j = Installs.For(g); if (j == null) return; if (j.Now == Install.State.Paused || j.Now == Install.State.Failed) Installs.Resume(j); else Installs.Pause(j); }; m.Items.Add(hold);
     var end = new ToolStripMenuItem("\u2715  Cancel install\u2026") { Visible = false }; end.Click += delegate { BeginInvoke((Action)(() => InstallWindow.AskCancel(this, Installs.For(g)))); }; m.Items.Add(end); var firstItem = m.Items[0];
-    m.Opening += delegate { var j = Installs.For(g); if (g.NotInstalled) firstItem.Text = j != null ? "\u2B07  Show the download" : "\u2B07  Install"; hold.Visible = j != null && !j.Steam && !j.Dropped; hold.Text = j != null && (j.Now == Install.State.Paused || j.Now == Install.State.Failed) ? "\u25B6  Resume download" : "\u23F8  Pause download"; end.Visible = j != null && j.CanDrop; };
+    m.Opening += delegate { var j = Installs.For(g); if (g.NotInstalled) firstItem.Text = j != null ? "\u2B07  Show the download" : "\u2B07  Install"; hold.Visible = j != null && !j.Steam && !j.Dropped; hold.Text = j != null && (j.Now == Install.State.Paused || j.Now == Install.State.Failed) ? "\u25B6  Resume" : "\u23F8  Pause"; end.Visible = j != null && j.CanDrop; end.Text = j != null && j.Move ? "\u2715  Cancel move\u2026" : "\u2715  Cancel install\u2026"; };
     bool fav = Settings.Favorites.Contains(g.Key);
     m.Items.Add(fav ? "\u2661  Remove from favorites" : "\u2665  Add to favorites", null, delegate {
       BeginInvoke((Action)(() => {
@@ -1389,7 +1389,9 @@ int updatesCount;
 
     if (g.Store == "Steam" && !g.NotInstalled) m.Items.Add("\uD83D\uDCF0  What\u2019s new" + (GameNews.IsNew(g) ? "  \u2022" : "\u2026"), null, delegate { BeginInvoke((Action)(() => GameNewsWindow.Open(this, games, g))); });
     if (g.Store == "Steam" && !g.NotInstalled && !Program.Linux) m.Items.Add("\uD83D\uDD27  Check its files", null, delegate { BeginInvoke((Action)(() => CheckFiles(g))); });
-    else if (Installs.Ours(g) && EpicAccount.SignedIn) m.Items.Add("\uD83D\uDD27  Check its files and update", null, delegate { BeginInvoke((Action)(() => { Installs.Renew(g); status.Text = "Checking " + g.Name + "\u2019s files. Its cover shows how far it is."; })); });
+    if (Installs.Ours(g) && EpicAccount.SignedIn) m.Items.Add("\u2795  Add-ons (DLC)\u2026", null, delegate { BeginInvoke((Action)(() => { if (Installs.For(g) == null) { if (AddonsWindow.Open(this, g)) status.Text = "Installing add-ons for " + g.Name + "."; } else InstallWindow.Open(this, g); })); });
+    if (GameMove.Can(g)) m.Items.Add("\u21C4  Move to another drive\u2026", null, delegate { BeginInvoke((Action)(() => { if (PlayTracker.On(g)) { status.Text = "Close " + g.Name + " first."; return; } InstallWindow.Move(this, g); })); });
+    if (Installs.Ours(g) && EpicAccount.SignedIn) m.Items.Add("\uD83D\uDD27  Check its files and update", null, delegate { BeginInvoke((Action)(() => { Installs.Renew(g); status.Text = "Checking " + g.Name + "\u2019s files. Its cover shows how far it is."; })); });
     if (g.Store != "Emulators") m.Items.Add("\uD83D\uDDA5  Can my PC run it?", null, delegate { BeginInvoke((Action)(() => CanRunWindow.Open(this, g.Name, g.Store == "Steam" ? g.AppId : null, !g.NotInstalled, OpenSpace))); });
 
     // completion status
@@ -1534,8 +1536,8 @@ int updatesCount;
   void InstallChanged(Install j) {
     if (IsDisposed) return; bool done = j.Now == Install.State.Done;
     foreach (var c in grid.Controls) { var t = c as GameTile; if (t != null && t.Game.Key == j.Game.Key) t.Invalidate(); }
-    if (j.Now == Install.State.Failed) status.Text = j.Game.Name + ": " + j.Note; if (!done || j.Dropped) { if (done) { status.Text = "Cancelled installing " + j.Game.Name + "."; Rescan(true); } return; }
-    if (j.Percent != 100) { Rescan(true); return; } var what = j.Game.Name + (j.Update ? " is up to date" : " is installed"); status.Text = what + "."; if (!Visible || WindowState == FormWindowState.Minimized || LaunchNotice.Hidden(this)) Program.Try(() => tray.ShowBalloonTip(6000, what, "You can play it from Netbeast.", ToolTipIcon.Info)); Rescan(true);
+    if (j.Now == Install.State.Failed) status.Text = j.Game.Name + ": " + j.Note; if (!done || j.Dropped) { if (done) { status.Text = (j.Move ? "Cancelled moving " : "Cancelled installing ") + j.Game.Name + "."; Rescan(true); } return; }
+    if (j.Percent != 100) { Rescan(true); return; } var what = j.Game.Name + (j.Move ? " is moved" : j.Update ? " is up to date" : " is installed"); status.Text = what + "."; if (!Visible || WindowState == FormWindowState.Minimized || LaunchNotice.Hidden(this)) Program.Try(() => tray.ShowBalloonTip(6000, what, "You can play it from Netbeast.", ToolTipIcon.Info)); Rescan(true);
   }
 
   void Play(Game g) {

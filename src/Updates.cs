@@ -1,4 +1,4 @@
-// Netbeast - "Game updates": installed games that have an update waiting, before you press Play, and buttons to update them (UpdateNow.cs).
+// Netbeast - "Downloads": what's being installed, updated or moved, in the order it happens; and installed games that have an update waiting, before you press Play, and buttons to update them (UpdateNow.cs).
 // Steam: from the files Steam keeps beside each game. Epic, GOG and Battle.net: the installed version compared with the newest one.
 // EA, Ubisoft, Rockstar, Amazon and Xbox don't tell other programs, so for those there's only their launcher.
 using System;
@@ -28,7 +28,7 @@ static class GameUpdates {
       foreach (var g in games) {
         if (g.NotInstalled) continue;
         if (g.Store == "Epic" && Behind(g, epic)) Reread(g);                 // may have been updated since the library was read
-        var ours = Installs.For(g); var w = ours != null ? new LaunchWait { Game = g, What = LaunchWait.Kind.Updating, Percent = ours.Now == Install.State.Waiting ? -1 : ours.Percent, Got = ours.Got, Total = ours.Now == Install.State.Waiting ? 0 : ours.Total } : UpdateNow.Gog(g) ?? GameUpdate.Check(g); if (w == null && (Behind(g, epic) || (behind.Contains(g.Key) && !(g.Store == "Battle.net" && Caught(g))))) w = new LaunchWait { Game = g, What = LaunchWait.Kind.Queued };
+        var ours = Installs.For(g); if (ours != null && !ours.Update) ours = null; var w = ours != null ? new LaunchWait { Game = g, What = LaunchWait.Kind.Updating, Percent = ours.Now == Install.State.Waiting ? -1 : ours.Percent, Got = ours.Got, Total = ours.Now == Install.State.Waiting ? 0 : ours.Total } : UpdateNow.Gog(g) ?? GameUpdate.Check(g); if (w == null && (Behind(g, epic) || (behind.Contains(g.Key) && !(g.Store == "Battle.net" && Caught(g))))) w = new LaunchWait { Game = g, What = LaunchWait.Kind.Queued };
         // Steam stops for a second or two between steps: that isn't "waiting" yet
         if (w != null && w.What == LaunchWait.Kind.Updating) busyAt[g.Key] = DateTime.UtcNow; else { DateTime d; LaunchWait old; if (w != null && busyAt.TryGetValue(g.Key, out d) && DateTime.UtcNow - d < TimeSpan.FromSeconds(6) && found.TryGetValue(g.Key, out old) && old.What == LaunchWait.Kind.Updating) w = old; }
         if (w != null) now[g.Key] = w;
@@ -71,19 +71,26 @@ class UpdatesWindow : Form {
 
   UpdatesWindow(List<Game> list) {
     games = list.Where(g => !Settings.Hidden.Contains(g.Store) && !g.NotInstalled).ToList();
-    Text = "Game updates"; ClientSize = new Size(640, 640); FormBorderStyle = FormBorderStyle.FixedDialog; StartPosition = FormStartPosition.CenterParent; MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false;
+    Text = "Downloads"; ClientSize = new Size(640, 700); FormBorderStyle = FormBorderStyle.FixedDialog; StartPosition = FormStartPosition.CenterParent; MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false;
     BackColor = Theme.Bg; ForeColor = Color.White; Font = Theme.Font(10); Program.Try(() => Icon = Icon.ExtractAssociatedIcon(Updater.ExePath)); Native.BlackTitleBar(this);
-    Controls.Add(new Label { Text = "\u2B07  Game updates", AutoSize = true, Location = new Point(20, 14), Font = Theme.Font(17, FontStyle.Bold), UseMnemonic = false });
+    Controls.Add(new Label { Text = "\u2B07  Downloads", AutoSize = true, Location = new Point(20, 14), Font = Theme.Font(17, FontStyle.Bold), UseMnemonic = false });
     sub.Location = new Point(22, 50); sub.Size = new Size(596, 20); sub.ForeColor = Theme.Dim; sub.Font = Theme.Font(9); sub.UseMnemonic = false; sub.Text = "Looking\u2026"; Controls.Add(sub);
     var host = new Panel { Location = new Point(20, 82), Size = new Size(604, 444) }; flow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true }; host.Controls.Add(flow); Controls.Add(host);
-    foot.Location = new Point(22, 534); foot.Size = new Size(596, 48); foot.ForeColor = Theme.Dim; foot.Font = Theme.Font(8.5f); foot.UseMnemonic = false; Controls.Add(foot);
-    all = Small("Update all", 150, Theme.Accent); all.Height = 36; all.Location = new Point(20, 590); all.Enabled = !Program.Linux; Controls.Add(all);
+    foot.Location = new Point(22, 598); foot.Size = new Size(596, 46);
+    // for Netbeast's own downloads
+    var rules = new Panel { Location = new Point(20, 532), Size = new Size(600, 60) }; Controls.Add(rules);
+    rules.Controls.Add(new Label { Text = "Speed limit", Location = new Point(2, 5), AutoSize = true, Font = Theme.Font(9) }); int[] speeds = { 0, 1, 2, 5, 10, 20, 50, 100 };
+    var limit = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, Location = new Point(84, 1), Width = 104, BackColor = Theme.PanelHi, ForeColor = Color.White, Font = Theme.Font(9) }; foreach (var v in speeds) limit.Items.Add(v == 0 ? "No limit" : v + " MB/s"); limit.SelectedIndex = Math.Max(0, Array.IndexOf(speeds, Settings.DownloadLimit)); limit.SelectedIndexChanged += delegate { Settings.DownloadLimit = speeds[limit.SelectedIndex]; Settings.Save(); }; rules.Controls.Add(limit);
+    var play = new CheckBox { Text = "Wait while I play", Checked = Settings.HoldPlaying, Location = new Point(212, 2), AutoSize = true, Font = Theme.Font(9) }; play.CheckedChanged += delegate { Settings.HoldPlaying = play.Checked; Settings.Save(); Traffic.LookAgain(); }; rules.Controls.Add(play);
+    var live = new CheckBox { Text = "Wait while I stream", Checked = Settings.HoldStreaming, Location = new Point(372, 2), AutoSize = true, Font = Theme.Font(9) }; live.CheckedChanged += delegate { Settings.HoldStreaming = live.Checked; Settings.Save(); Traffic.LookAgain(); }; rules.Controls.Add(live);
+    rules.Controls.Add(new Label { Text = "For Epic and GOG downloads. Steam has its own: Steam \u2192 Settings \u2192 Downloads.", Location = new Point(2, 32), Size = new Size(590, 18), ForeColor = Theme.Dim, Font = Theme.Font(8.5f), UseMnemonic = false }); foot.ForeColor = Theme.Dim; foot.Font = Theme.Font(8.5f); foot.UseMnemonic = false; Controls.Add(foot);
+    all = Small("Update all", 150, Theme.Accent); all.Height = 36; all.Location = new Point(20, 652); all.Enabled = !Program.Linux; Controls.Add(all);
     all.Click += delegate {
       foreach (var g in games) { var w = GameUpdates.For(g); if (w != null && w.What == LaunchWait.Kind.Queued && !g.GogAddOns) UpdateNow.Start(g); }
       foreach (var l in launchers.Where(k => !k.Value).Select(k => k.Key).ToList()) OpenLauncher(l);
       Fill(false);
     };
-    var close = Small("Close", 100, Theme.PanelHi); close.Height = 36; close.Location = new Point(520, 590); close.DialogResult = DialogResult.OK; Controls.Add(close); AcceptButton = CancelButton = close;
+    var close = Small("Close", 100, Theme.PanelHi); close.Height = 36; close.Location = new Point(520, 652); close.DialogResult = DialogResult.OK; Controls.Add(close); AcceptButton = CancelButton = close;
     FormClosed += delegate { closed = true; tick.Dispose(); };
     Shown += delegate { Look(); tick.Start(); };
     tick.Tick += delegate { Look(); };                    // the progress, while it's open
@@ -104,16 +111,16 @@ class UpdatesWindow : Form {
   }
 
   void Fill(bool more) {
-    var rows = games.Select(g => new KeyValuePair<Game, LaunchWait>(g, GameUpdates.For(g))).Where(k => k.Value != null)
+    var rows = games.Select(g => new KeyValuePair<Game, LaunchWait>(g, GameUpdates.For(g))).Where(k => k.Value != null && Installs.For(k.Key) == null)
       .OrderBy(k => k.Value.What != LaunchWait.Kind.Updating ? 2 : Stage(k.Key) != null ? 1 : 0).ThenBy(k => k.Key.Name, StringComparer.OrdinalIgnoreCase).ToList();
     sub.Text = more && rows.Count == 0 ? "Checking\u2026" : rows.Count == 0 ? "Everything Netbeast can check is up to date." : rows.Count == 1 ? "1 game has an update." : rows.Count + " games have an update.";
     foot.Text = "Netbeast can see updates for Steam, Epic, GOG and Battle.net games. " + (games.Any(g => g.Store == "Xbox") ? "Xbox games update through the Microsoft Store." : "")
       + (GameUpdates.EpicNote != "" ? "\n" + GameUpdates.EpicNote : "") + (!Program.Linux && games.Any(g => g.Store == "GOG") && !GogAccount.SignedIn ? "\nSign in to GOG in Settings \u2192 Games to check and update GOG games." : "");
-    var jobs = Installs.List().Where(j => !j.Update).ToList(); if (jobs.Count > 0) sub.Text = jobs.Count + (jobs.Count == 1 ? " game is being installed.  " : " games are being installed.  ") + (rows.Count == 0 ? "" : sub.Text);
+    var jobs = Installs.List().OrderBy(j => j.Steam ? 0 : 1).ToList(); if (jobs.Count > 0) sub.Text = jobs.Count + (jobs.Count == 1 ? " download.  " : " downloads, in this order.  ") + (rows.Count == 0 ? "" : sub.Text);
     var ls = launchers; HashSet<string> st; lock (starting) st = new HashSet<string>(starting); bool bad;
     // Rows stay where they are and only their words change: making them again every time flashes. Shape: what a row is made of. When that changes, that one row is made again
     var want = new List<Entry>();
-    foreach (var x in jobs) { var j = x; want.Add(new Entry { Id = "job " + j.Game.Key, Shape = "" + j.CanDrop + (j.Now == Install.State.Failed), Texts = InstallTexts(j), Make = () => InstallRow(j) }); }
+    foreach (var x in jobs) { var j = x; want.Add(new Entry { Id = "job " + j.Game.Key, Shape = RowShape(j), Texts = InstallTexts(j), Make = () => InstallRow(j) }); }
     foreach (var x in rows) { var k = x; var said = UpdateNow.Said(k.Key, out bad); want.Add(new Entry { Id = "game " + k.Key.Key, Shape = "" + (k.Value.What == LaunchWait.Kind.Updating) + string.IsNullOrEmpty(said) + bad, Texts = RowTexts(k.Key, k.Value), Make = () => Row(k.Key, k.Value) }); }
     if (ls.Count > 0) want.Add(new Entry { Id = "launchers", Shape = "" + (rows.Count + jobs.Count > 0), Texts = new string[0], Make = () => new Label { Text = "Launchers", Size = new Size(570, 28), TextAlign = ContentAlignment.BottomLeft, ForeColor = Theme.Accent, Font = Theme.Font(11, FontStyle.Bold), Margin = new Padding(0, rows.Count + jobs.Count > 0 ? 6 : 0, 0, 6) } });
     foreach (var x in order.Where(ls.ContainsKey)) { var l = x; bool open = ls[l], begun = st.Contains(l); want.Add(new Entry { Id = "store " + l, Shape = "" + open + begun, Texts = new string[0], Make = () => LauncherRow(l, open, begun) }); }
@@ -130,18 +137,22 @@ class UpdatesWindow : Form {
     public void Say(string[] t) { var l = Row.Controls.OfType<Label>().ToList(); for (int i = 0; i < t.Length && i < l.Count; i++) if (l[i].Text != t[i]) l[i].Text = t[i]; }
   }
   List<Entry> made = new List<Entry>();
-  static string[] InstallTexts(Install j) { return new[] { j.Game.Name + (j.Now == Install.State.Working && j.Percent >= 0 ? "  \u00B7  " + j.Percent + "%" : ""), j.Line }; }
+  static string[] InstallTexts(Install j) { return new[] { (j.Move ? "Moving " : "") + j.Game.Name + (j.Now == Install.State.Working && j.Percent >= 0 ? "  \u00B7  " + j.Percent + "%" : ""), j.Line }; }
   static string Stage(Game g) { var j = Installs.For(g); return j == null || j.Now == Install.State.Working ? null : j.Now == Install.State.Waiting ? "Waiting its turn" : j.Now == Install.State.Paused ? "Paused" : "Needs you"; }
   static string[] RowTexts(Game g, LaunchWait w) {
     bool bad; var said = UpdateNow.Said(g, out bad); return new[] { g.Name, !string.IsNullOrEmpty(said) ? said : g.Store + (g.Drive != null ? "  \u00B7  " + Storage.Short(g.Drive) : ""), Stage(g) ?? "Updating" + (w.Percent >= 0 ? "  " + w.Percent + "%" : "\u2026") + (w.Total > 0 ? "\n" + Storage.Size(w.Got) + " of " + Storage.Size(w.Total) : "") };
   }
+  // What a row is made of: which buttons it has
+  static string RowShape(Install j) { int of, at = Installs.Place(j, out of); return (at > 0 ? "u" : "") + (at >= 0 && at < of - 1 ? "d" : "") + (j.CanDrop ? "x" : "") + (j.Now == Install.State.Failed ? "f" : "") + (j.Now == Install.State.Paused || j.Now == Install.State.Failed ? "p" : ""); }
   Control InstallRow(Install j) {
-    var row = new Card { Size = new Size(576, 54), BackColor = Theme.Panel, Margin = new Padding(0, 0, 0, 6) };
-    row.Controls.Add(new Label { Text = InstallTexts(j)[0], Location = new Point(14, 8), Size = new Size(356, 21), AutoEllipsis = true, UseMnemonic = false, Font = Theme.Font(10.5f, FontStyle.Bold) });
-    row.Controls.Add(new Label { Text = j.Line, Location = new Point(14, 30), Size = new Size(360, 20), AutoEllipsis = true, UseMnemonic = false, ForeColor = j.Now == Install.State.Failed ? Color.FromArgb(255, 190, 70) : Theme.Dim, Font = Theme.Font(8.5f) });
-    var b = Small("Show", 96, Theme.PanelHi); b.Location = new Point(466, 12); b.Click += delegate { InstallWindow.Open(this, j.Game); BeginInvoke((Action)(() => Fill(false))); }; row.Controls.Add(b);
-    if (j.CanDrop) { var c = Small("Cancel", 84, Theme.PanelHi); c.Location = new Point(376, 12); c.Click += delegate { InstallWindow.AskCancel(this, Installs.For(j.Game)); BeginInvoke((Action)(() => Fill(false))); }; row.Controls.Add(c); }
-    return row;
+    var row = new Card { Size = new Size(576, 54), BackColor = Theme.Panel, Margin = new Padding(0, 0, 0, 6) }; var shape = RowShape(j); Func<Install> now = () => Installs.For(j.Game); int x = 566;
+    Action<string, int, Action> button = (t, w, a) => { x -= w; var b = Small(t, w, Theme.PanelHi); b.Location = new Point(x, 12); b.Click += delegate { if (now() != null) a(); BeginInvoke((Action)(() => { if (!closed) Fill(false); })); }; row.Controls.Add(b); x -= 6; };
+    if (shape.Contains("x")) button("Cancel", 66, () => InstallWindow.AskCancel(this, now()));
+    if (j.Steam) button("Show", 70, () => InstallWindow.Open(this, j.Game)); else button(shape.Contains("p") ? "Resume" : "Pause", 70, () => { var n = now(); if (n.Now == Install.State.Paused || n.Now == Install.State.Failed) Installs.Resume(n); else Installs.Pause(n); });
+    if (shape.Contains("d")) button("\u25BC", 32, () => Installs.Down(now())); else if (shape.Contains("u")) x -= 38; if (shape.Contains("u")) button("\u25B2", 32, () => Installs.Up(now()));
+    var name = new Label { Text = InstallTexts(j)[0], Location = new Point(14, 8), Size = new Size(x - 14, 21), AutoEllipsis = true, UseMnemonic = false, Font = Theme.Font(10.5f, FontStyle.Bold), Cursor = Cursors.Hand };
+    var line = new Label { Text = j.Line, Location = new Point(14, 30), Size = new Size(x - 14, 20), AutoEllipsis = true, UseMnemonic = false, ForeColor = j.Now == Install.State.Failed ? Color.FromArgb(255, 190, 70) : Theme.Dim, Font = Theme.Font(8.5f), Cursor = Cursors.Hand };
+    foreach (var l in new[] { name, line }) { l.Click += delegate { InstallWindow.Open(this, j.Game); }; row.Controls.Add(l); } return row;
   }
   Control Row(Game g, LaunchWait w) {
     var row = new Card { Size = new Size(576, 54), BackColor = Theme.Panel, Margin = new Padding(0, 0, 0, 6) }; bool bad; var said = UpdateNow.Said(g, out bad); bool on = w.What == LaunchWait.Kind.Updating;

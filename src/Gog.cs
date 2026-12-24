@@ -197,22 +197,25 @@ static class GogAccount {
 // Downloads a GOG offline installer and runs it, with no browser and no Galaxy
 static class GogDownload {
   public static string Download(string url, string folder, Action<long, long> progress, Func<bool> cancelled) {
-    var req = (HttpWebRequest)WebRequest.Create(url);
-    req.AllowAutoRedirect = true; req.UserAgent = "Netbeast"; req.Timeout = 60000; req.ReadWriteTimeout = 300000;
-    using (var resp = (HttpWebResponse)req.GetResponse()) {
-      string name = FileName(resp, url);
-      long total = resp.ContentLength;
-      string path = Path.Combine(folder, name);
-      using (var s = resp.GetResponseStream())
-      using (var fs = new FileStream(path, FileMode.Create, FileAccess.Write)) {
-        var buf = new byte[131072]; long done = 0; int r;
-        while ((r = s.Read(buf, 0, buf.Length)) > 0) {
-          if (cancelled != null && cancelled()) { fs.Dispose(); Program.Try(() => File.Delete(path)); return null; }
-          fs.Write(buf, 0, r); done += r;
-          if (progress != null) progress(done, total);
+    Func<bool> stop = () => cancelled != null && cancelled(); string path = null; long done = 0, total = -1; int tries = 0;
+    while (true) {
+      var req = (HttpWebRequest)WebRequest.Create(url); req.AllowAutoRedirect = true; req.UserAgent = "Netbeast"; req.Timeout = 60000; req.ReadWriteTimeout = 300000; if (done > 0) req.AddRange(done); bool wait = false;
+      try {
+        using (var resp = (HttpWebResponse)req.GetResponse()) {
+          if (path == null) { path = Path.Combine(folder, FileName(resp, url)); total = resp.ContentLength; }
+          if (done > 0 && resp.StatusCode != HttpStatusCode.PartialContent) done = 0;                                  // it starts over instead of going on
+          using (var s = resp.GetResponseStream()) using (var fs = new FileStream(path, done > 0 ? FileMode.Open : FileMode.Create, FileAccess.Write)) {
+            fs.Position = done; var buf = new byte[131072]; int r;
+            while ((r = s.Read(buf, 0, buf.Length)) > 0) {
+              if (stop()) { fs.Dispose(); Program.Try(() => File.Delete(path)); return null; }
+              fs.Write(buf, 0, r); done += r; tries = 0; if (progress != null) progress(done, total); Traffic.Take(r); if (Traffic.Hold != null) { wait = true; break; }
+            }
+          }
+          if (wait) req.Abort(); else if (total <= 0 || done >= total) return path;
         }
-      }
-      return path;
+      } catch (IOException) { if (++tries > 5 || path == null) throw; }
+      catch (WebException) { if (!wait && (path == null || done == 0 || ++tries > 5)) throw; }
+      if (wait) { if (!Traffic.Rest(stop, null)) { Program.Try(() => File.Delete(path)); return null; } } else { if (++tries > 5) throw new IOException("the download was cut short"); System.Threading.Thread.Sleep(2000); }
     }
   }
 
