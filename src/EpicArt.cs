@@ -10,7 +10,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 
 static class EpicArt {
-  public class Info { public string Title = "", Tall = "", Wide = ""; }
+  public class Info { public string Title = "", Tall = "", Wide = ""; public bool Extra; }       // Extra: an add-on, not a game
   static readonly Dictionary<string, Info> known = new Dictionary<string, Info>(StringComparer.OrdinalIgnoreCase);   // by catalog item id, and by app name
   static readonly object gate = new object();
   static readonly string saved = Path.Combine(Program.DataDir, "epic-titles.txt");      // looked up with the Epic sign-in: item, title, tall, wide
@@ -21,7 +21,7 @@ static class EpicArt {
     lock (gate) {
       known.Clear();
       Program.Try(() => {
-        if (File.Exists(saved)) foreach (var line in File.ReadAllLines(saved)) { var p = line.Split('\t'); if (p.Length == 4) known[p[0]] = new Info { Title = p[1], Tall = p[2], Wide = p[3] }; }
+        if (File.Exists(saved)) foreach (var line in File.ReadAllLines(saved)) { var p = line.Split('\t'); if (p.Length >= 4) known[p[0]] = new Info { Title = p[1], Tall = p[2], Wide = p[3], Extra = p.Length > 4 && p[4] == "x" }; }
       });
       foreach (var dir in dataFolders) Program.Try(() => {
         var f = Path.Combine(dir, "Catalog", "catcache.bin");
@@ -49,6 +49,8 @@ static class EpicArt {
     var title = Json.At(item, "title") as string;
     if (string.IsNullOrWhiteSpace(title)) return null;
     var i = new Info { Title = Regex.Replace(title, "[\u00AE\u2122\u00A9]", "").Trim() };
+    var kinds = (Json.At(item, "categories") as List<object> ?? new List<object>()).Select(c => Json.At(c, "path") as string ?? "").ToList();
+    i.Extra = Json.At(item, "mainGameItem") is Dictionary<string, object> || (kinds.Count > 0 && !kinds.Any(k => k == "games" || k.StartsWith("games/") || k == "applications") && kinds.Any(k => k.StartsWith("addons") || k.StartsWith("digitalextras") || k.StartsWith("plugins") || k.StartsWith("assets")));
     var pics = Json.At(item, "keyImages") as List<object>;
     if (pics != null) {
       Func<string, string> pic = type => pics.Where(p => (Json.At(p, "type") as string) == type).Select(p => Json.At(p, "url") as string).FirstOrDefault(u => !string.IsNullOrEmpty(u));
@@ -76,7 +78,7 @@ static class EpicArt {
     EpicAccount.Catalog(todo, (id, item) => {
       var i = From(item); if (i == null) return;
       lock (gate) known[id] = i;
-      Program.Try(() => File.AppendAllText(saved, string.Join("\t", new[] { id, i.Title, i.Tall, i.Wide }.Select(x => x.Replace('\t', ' ')).ToArray()) + Environment.NewLine));
+      Program.Try(() => File.AppendAllText(saved, string.Join("\t", new[] { id, i.Title, i.Tall, i.Wide, i.Extra ? "x" : "" }.Select(x => x.Replace('\t', ' ')).ToArray()) + Environment.NewLine));
     });
   }
 

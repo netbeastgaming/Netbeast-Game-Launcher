@@ -193,6 +193,7 @@ class MainForm : Form {
     driveTimer.Tick += delegate { WatchDrives(); LookAround(false); };
     SteamFriends.KeyChanged += () => ui.Post(delegate { if (IsDisposed) return; OwnedChanged(); if (!SteamFriends.Ready) ShowGames(); LookAround(true); }, null);
     UpdateNow.Installed += () => ui.Post(delegate { if (!IsDisposed && !UpdateNow.Busy) Rescan(); }, null);
+    StoreOwned.Changed += () => ui.Post(delegate { if (IsDisposed || scanning || sampleMode) return; OwnedChanged(); if (filter == "owned") ShowGames(); }, null);
     GameUpdates.Changed += () => ui.Post(delegate { UpdatesChanged(); }, null);
     PerfReport.Finished += (s, usual) => ui.Post(delegate { if (!IsDisposed) PerfNotice.Show(s, usual, this, () => { ShowFromTray(); StatsWindow.Open(this, AllOwned(), true); }); }, null);
     driveTimer.Start();
@@ -401,11 +402,11 @@ class MainForm : Form {
     views.Controls.Add(sortButton);
     gridButton = ViewButton("\u25A6", "Grid view");
     listButton = ViewButton("\u2630", "List view");
-    fullButton = ViewButton("\u26F6", "Full screen (F11)");
+    couchButton = ViewButton("\uD83D\uDCFA", "Couch mode: your games full screen, for a TV and a controller (F11)");
     gridButton.Click += delegate { Docking.Hide(); SetView(false); };
     listButton.Click += delegate { Docking.Hide(); SetView(true); };
-    fullButton.Click += delegate { ToggleFullScreen(); };
-    views.Controls.Add(gridButton); views.Controls.Add(listButton); views.Controls.Add(fullButton);
+    couchButton.Click += delegate { OpenCouch(); };
+    views.Controls.Add(gridButton); views.Controls.Add(listButton); views.Controls.Add(couchButton);
     // minimal mode: a small window with just your games
     minimalButton = ViewButton("\u25AD", "");
     minimalButton.Click += delegate { Settings.Minimal = !Settings.Minimal; Settings.Save(); ApplyMinimal(); };
@@ -447,7 +448,7 @@ class MainForm : Form {
   }
 
   // ---------- view: grid or list, and full screen ----------
-  Button gridButton, listButton, fullButton, playerButton, voiceButton, minimalButton, minSettingsButton, minCloseButton;
+  Button gridButton, listButton, couchButton, playerButton, voiceButton, minimalButton, minSettingsButton, minCloseButton;
   bool minimalShown;
   Rectangle fullBounds;
   FormWindowState fullState;
@@ -457,11 +458,10 @@ class MainForm : Form {
   void ApplyMinimal() {
     bool on = Settings.Minimal;
     SuspendLayout();
-    if (on && fullScreen) ToggleFullScreen();
     if (on) Docking.Hide();
     if (sidePanel != null) sidePanel.Visible = !on;
     if (streamBadge != null) streamBadge.Visible = !on;
-    foreach (var b in new[] { gridButton, listButton, fullButton, playerButton, voiceButton }) if (b != null) b.Visible = !on;
+    foreach (var b in new[] { gridButton, listButton, couchButton, playerButton, voiceButton }) if (b != null) b.Visible = !on;
     if (minSettingsButton != null) minSettingsButton.Visible = on;      // Settings + Close-launchers show in the top bar only in minimal mode
     if (minCloseButton != null) minCloseButton.Visible = on;
     monitor.Compact = on;                                               // hide the bottom bar's buttons (incl. Friends) in minimal mode
@@ -700,7 +700,7 @@ class MainForm : Form {
     if (viewsPanel == null) return;
     int w = 12 + 46 + 46;                                    // sort, minimal mode
     if (!Settings.Minimal) {
-      w += 3 * 46;                                           // grid, list, full screen
+      w += 3 * 46;                                           // grid, list, couch mode
       if (playerButton != null) w += 46;                     // Spotify player
       if (voiceButton != null) w += 46;                      // voice commands
     } else {
@@ -710,9 +710,6 @@ class MainForm : Form {
     if (streamBadge != null && !Settings.Minimal) w += streamBadge.Width + 6;
     if (viewsPanel.Width != w) viewsPanel.Width = w;
   }
-  bool fullScreen;
-  Rectangle normalBounds;
-  FormWindowState normalState;
 
   Button ViewButton(string icon, string tip) {
     var b = Theme.FlatButton(icon, 40, 40);
@@ -725,8 +722,6 @@ class MainForm : Form {
   void ShowViewButtons() {
     gridButton.BackColor = GameTile.ListMode ? Theme.PanelHi : Theme.Accent;
     listButton.BackColor = GameTile.ListMode ? Theme.Accent : Theme.PanelHi;
-    fullButton.BackColor = fullScreen ? Theme.Accent : Theme.PanelHi;
-    tips.SetToolTip(fullButton, fullScreen ? "Leave full screen (F11 or Esc)" : "Full screen (F11)");
   }
 
   static readonly string[][] SortOptions = {
@@ -752,32 +747,15 @@ class MainForm : Form {
     ShowGames();
   }
 
-  void ToggleFullScreen() {
-    if (Settings.Minimal && !fullScreen) return;         // minimal mode is a small window
-    SuspendLayout();
-    if (!fullScreen) {
-      normalState = WindowState == FormWindowState.Minimized ? FormWindowState.Normal : WindowState;
-      normalBounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
-      var screen = Screen.FromControl(this).Bounds;
-      WindowState = FormWindowState.Normal;
-      FormBorderStyle = FormBorderStyle.None;
-      Bounds = screen;
-      fullScreen = true;
-    } else {
-      FormBorderStyle = FormBorderStyle.Sizable;
-      Bounds = normalBounds;
-      WindowState = normalState;
-      fullScreen = false;
-      Native.BlackTitleBar(this);
-    }
-    ResumeLayout();
-    ShowViewButtons();
-    Settings.FullScreen = fullScreen; Settings.Save();
+  // Couch mode is a window of its own, over this one: nothing here changes, so minimal mode is just as it was when it closes
+  void OpenCouch() {
+    if (!Visible || WindowState == FormWindowState.Minimized || scanning && games.Count == 0) return;
+    hoverWait.Stop(); HoverCard.HideNow();
+    CouchWindow.Open(this, () => AllOwned().Where(g => !Settings.Hidden.Contains(g.Store) && !Settings.HiddenGames.Contains(g.Key)).ToList(), Play, () => { exiting = true; Close(); }, ShowGames);
   }
 
   protected override bool ProcessCmdKey(ref Message msg, Keys keyData) {
-    if (keyData == Keys.F11) { ToggleFullScreen(); return true; }
-    if (keyData == Keys.Escape && fullScreen && !(Docking.Any && Docking.Shown.ContainsFocus)) { ToggleFullScreen(); return true; }
+    if (keyData == Keys.F11) { OpenCouch(); return true; }
     return base.ProcessCmdKey(ref msg, keyData);
   }
 
@@ -836,7 +814,6 @@ class MainForm : Form {
     if (Settings.Minimal) ApplyMinimal();
     ApplyVoice(false);
     if (!sampleMode) Defender.OfferOnce(this);        // first run: offer a Windows Defender exclusion
-    if (Settings.FullScreen && !fullScreen) ToggleFullScreen();
     StartHelperIfOn();
     if (Settings.FirstRun && !sampleMode && !startHidden) BeginInvoke((Action)ShowFirstRunSetup);
   }
@@ -1073,7 +1050,6 @@ class MainForm : Form {
   }
 
   protected override void OnFormClosing(FormClosingEventArgs e) {
-    if (fullScreen) { bool keep = Settings.FullScreen; ToggleFullScreen(); Settings.FullScreen = keep; Settings.Save(); }   // remember the normal window, and reopen in full screen
     Program.Try(() => Displays.Remember(this));
     if (e.CloseReason == CloseReason.UserClosing && !exiting) {
       e.Cancel = true; Hide();
@@ -1101,7 +1077,6 @@ class MainForm : Form {
   void ShowFromTray() {
     Show();
     if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
-    if (Settings.FullScreen && !fullScreen) ToggleFullScreen();
     Activate();
     StartHelperIfOn();
   }
@@ -1174,17 +1149,17 @@ class MainForm : Form {
       } else tips.SetToolTip(tile, TipFor(g));
       grid.Controls.Add(tile);
     }
-    grid.ResumeLayout(); OwnedArt(shown);
+    grid.ResumeLayout(); OwnedArt(shown); CouchWindow.Again();
     FillRecent();
     if (padUsed) Select(shown.Count == 0 ? -1 : Math.Max(0, Math.Min(selected, shown.Count - 1)));
 
     empty.Visible = shown.Count == 0;
     grid.Visible = !empty.Visible;
-    empty.Text = scanning ? "Scanning your library..." : games.Count == 0 ? "No games found yet.\nUse \u201C+ Add a game\u201D to add one." : filter == "owned" && search.Text.Trim() == "" ? "Nothing here: every game Netbeast knows you own is installed.\nConnect Steam in the friends list to see your Steam library." : "No games match.";
+    empty.Text = scanning ? "Scanning your library..." : games.Count == 0 ? "No games found yet.\nUse \u201C+ Add a game\u201D to add one." : filter == "owned" && search.Text.Trim() == "" ? "Nothing here: every game Netbeast knows you own is installed.\nConnect Steam in the friends list, and your other launchers in Settings \u2192 Games, to see everything you own." : "No games match.";
     summaryBar.Cursor = driveFilter != null ? Cursors.Hand : Cursors.Default;
     if (!scanning && padUsed) summaryBar.Text = PadHint;
     else if (!scanning && filter == "owned")
-      summaryBar.Text = matching == 0 ? (SteamFriends.Ready ? "" : "Connect Steam in the friends list to see the Steam games you own here") : (shown.Count < matching ? "Showing " + shown.Count + " of " + matching : matching.ToString()) + (matching == 1 ? " game" : " games") + " you own but haven\u2019t installed   \u00B7   click one to install it" + (shown.Count < matching ? "   \u00B7   search to find the rest" : "");
+      summaryBar.Text = matching == 0 ? "Connect Steam in the friends list, and your other launchers in Settings \u2192 Games" : (shown.Count < matching ? "Showing " + shown.Count + " of " + matching : matching.ToString()) + (matching == 1 ? " game" : " games") + " you own but haven\u2019t installed   \u00B7   click one to install it" + (shown.Count < matching ? "   \u00B7   search to find the rest" : "");
     else if (!scanning)
       summaryBar.Text = (driveFilter != null ? "Showing games on " + Storage.Short(driveFilter) + " \u2014 click here to show all drives   \u00B7   " : "") + games.Count + " games   \u00B7   " + (Library.EpicNote != "" ? Library.EpicNote + "   \u00B7   " : "") + "right-click a game for more";
   }
@@ -1295,12 +1270,12 @@ int updatesCount;
   const int OwnedShown = 150;                  // at once: more covers than this and scrolling gets heavy. Searching finds the rest
   List<Game> AllOwned() { return games.Concat(owned).ToList(); }
   void OwnedChanged() {
-    SteamOwned.Apply(games); owned = SteamOwned.NotInstalled(games);
+    SteamOwned.Apply(games); owned = SteamOwned.NotInstalled(games).Concat(StoreOwned.NotInstalled(games)).ToList();
     if (ownedMenu != null) { int n = owned.Count + games.Count(g => g.NotInstalled); ownedMenu.Text = "\u2601  Not installed" + (n > 0 ? "  (" + n + ")" : ""); }
   }
   readonly HashSet<Game> artAsked = new HashSet<Game>();
   void OwnedArt(List<Game> shown) {
-    var need = shown.Where(g => g.NotInstalled && g.Store == "Steam" && g.Cover == null && g.Logo == null && artAsked.Add(g)).ToList(); if (need.Count == 0) return;
+    var need = shown.Where(g => g.NotInstalled && g.Store != "GOG" && g.Cover == null && g.Logo == null && artAsked.Add(g)).ToList(); if (need.Count == 0) return;
     ThreadPool.QueueUserWorkItem(delegate { foreach (var x in need) { var g = x; Program.Try(() => Library.LoadArt(g)); ui.Post(delegate { if (!IsDisposed) grid.Repaint(g); }, null); } });
   }
   int lookAt = Environment.TickCount, quickLookAt = Environment.TickCount;
@@ -1314,7 +1289,7 @@ int updatesCount;
     lookAt = Environment.TickCount; var list = games.ToList();
     ThreadPool.QueueUserWorkItem(delegate {
       Program.Try(() => GameUpdates.Look(list, PlayTracker.Current == null)); Program.Try(UpdateNow.Tidy);
-      bool changed = false; Program.Try(() => changed = SteamOwned.Refresh(false));
+      bool changed = false; Program.Try(() => changed = SteamOwned.Refresh(false)); Program.Try(StoreOwned.Refresh);
       if (changed) ui.Post(delegate { if (IsDisposed) return; OwnedChanged(); if (PlayTracker.Current == null) ShowGames(); }, null);
     });
   }
@@ -1459,8 +1434,10 @@ int updatesCount;
 
   void Play(Game g) {
     hoverWait.Stop(); HoverCard.HideNow();
-    if (g.NotInstalled && g.Store == "Steam") {    // owned on Steam but not installed: Steam's own install window
-      Sfx.Select(); Program.Try(() => Program.Open(g.Target)); status.Text = "Asking Steam to install " + g.Name + "\u2026"; return;
+    if (g.NotInstalled && g.Store != "GOG") {    // owned but not installed: its launcher's own install window
+      Sfx.Select(); var by = g.Store == "Steam" ? "Steam" : g.Store == "Epic" ? "Epic Games" : g.Store == "EA" ? "the EA app" : "Ubisoft Connect";
+      if (!Program.Linux && StoreIcons.LauncherExe(g.Store) == null) { status.Text = g.Name + " installs with " + by + ", which isn\u2019t on this PC."; return; }
+      Program.Try(() => Program.Open(g.Target)); status.Text = g.Target == "uplay://" ? "Opening Ubisoft Connect: install " + g.Name + " from your games there" : "Asking " + by + " to install " + g.Name + "\u2026"; return;
     }
     if (g.NotInstalled) {    // owned on GOG but not installed here: download and install it right inside Netbeast (DRM-free, no Galaxy)
       Sfx.Select();
@@ -1529,7 +1506,7 @@ int updatesCount;
   }
 
   // ---------- controller ----------
-  const string PadHint = "\uD83C\uDFAE  A Play   \u00B7   X Options   \u00B7   LB / RB Stores   \u00B7   Y Search   \u00B7   B Back   \u00B7   Start Settings   \u00B7   View Drives";
+  const string PadHint = "\uD83C\uDFAE  A Play   \u00B7   X Options   \u00B7   LB / RB Stores   \u00B7   Y Search   \u00B7   B Back   \u00B7   Start Settings   \u00B7   View Couch mode";
 
   void PollPad() {
     // only while a Netbeast window is in front: nothing to do (and no reason to keep the CPU busy) while you play
@@ -1558,6 +1535,7 @@ int updatesCount;
       if ((pressed & Pad.B) != 0) padMenu.Close();
       return;
     }
+    if (active == CouchWindow.Now) { CouchWindow.Now.Press(pressed); return; }
     if (active != this) {                              // Settings and other Netbeast windows
       if ((pressed & Pad.Up) != 0) SendKeys.SendWait("+{TAB}");
       if ((pressed & Pad.Down) != 0) SendKeys.SendWait("{TAB}");
@@ -1614,7 +1592,7 @@ int updatesCount;
       else if (filter != "All") { filter = "All"; ShowGames(); }
     }
     if ((pressed & Pad.Start) != 0) BeginInvoke((Action)OpenSettings);
-    if ((pressed & Pad.Back) != 0) BeginInvoke((Action)OpenStorage);
+    if ((pressed & Pad.Back) != 0) BeginInvoke((Action)OpenCouch);
   }
 
   void Select(int i) {
@@ -1755,7 +1733,7 @@ class GameGrid : FlowLayoutPanel {
   // ---------- holiday snow and New Year's fireworks ----------
   public bool Covered;                                                  // Discord or Steam chat is over the games
   bool Showing() {
-    if (Covered) return false;
+    if (Covered || CouchWindow.IsOpen) return false;
     var f = Visible ? FindForm() : null;
     return f != null && f.Visible && f.WindowState != FormWindowState.Minimized && (PlayTracker.Current == null || !GameOver(f));
   }

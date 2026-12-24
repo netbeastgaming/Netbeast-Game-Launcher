@@ -605,7 +605,9 @@ static class Library {
     if (g.Cover == null && g.Logo == null) Program.Try(() => { var exe = MainExe(g); if (exe != null) g.Logo = Native.BigIcon(exe); });
   }
 
+  [ThreadStatic] public static int Bigger;        // couch mode loads its covers larger on its own thread: 2 is twice the size
   public static Image FitCover(string file) {
+    int CoverW = Library.CoverW * Math.Max(1, Bigger), CoverH = Library.CoverH * Math.Max(1, Bigger);
     using (var ms = new MemoryStream(File.ReadAllBytes(file)))
     using (var img = Image.FromStream(ms)) {
       var bmp = new Bitmap(CoverW, CoverH);
