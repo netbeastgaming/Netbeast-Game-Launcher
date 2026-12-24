@@ -99,7 +99,7 @@ static class LauncherCloser {
       lock (watching) watching.Add(store);
       try {
         // wait up to 15 minutes for the game to start (updates, sign-ins)
-        for (int i = 0; !running(); i++) { if (PlayTracker.Current == g && PlayTracker.Wait != null && PlayTracker.Wait.Busy) i = 0; if (i > 180) return; Thread.Sleep(5000); }
+        for (int i = 0; !running(); i++) { if (PlayTracker.Wait != null && PlayTracker.Wait.Game == g && PlayTracker.Wait.Busy) i = 0; if (i > 180) return; Thread.Sleep(5000); }
         // then wait until it has been closed for a full minute
         for (int gone = 0; gone < 12; gone++) { Thread.Sleep(5000); if (running()) gone = -1; }
         bool others;

@@ -128,8 +128,8 @@ class GameTile : Control {
       g.ResetClip();
       using (var pen = new Pen(hover || Selected ? Theme.Accent : Theme.Line, hover || Selected ? 3 : 1)) g.DrawPath(pen, shape);
     }
-    if (PlayTracker.Current == Game) {
-      bool det = PlayTracker.Detected;                       // match the Now Playing banner: STARTING until the game is seen running
+    if (PlayTracker.Current == Game || PlayTracker.Pending == Game) {
+      bool det = PlayTracker.Detected && PlayTracker.Pending != Game;                       // match the Now Playing banner: STARTING until the game is seen running
       var wait = PlayTracker.Wait;
       string txt = det ? "PLAYING" : wait != null && wait.Busy ? wait.Word : "STARTING";
       float tw = det ? 84 : 94;
@@ -142,7 +142,7 @@ class GameTile : Control {
       g.DrawString(txt, Theme.Font(8, FontStyle.Bold), Brushes.White, chip.X + 20, chip.Y + 3);
     }
     if (Game.Copies != null) {
-      var chip = new RectangleF(10, PlayTracker.Current == Game ? 38 : 10, 72, 22);
+      var chip = new RectangleF(10, PlayTracker.Current == Game || PlayTracker.Pending == Game ? 38 : 10, 72, 22);
       using (var p = Theme.Round(chip, 11)) using (var b = new SolidBrush(Color.FromArgb(235, 230, 140, 30))) g.FillPath(b, p);
       using (var mid = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
         g.DrawString(Game.Copies.Count + " copies", Theme.Font(8, FontStyle.Bold), Brushes.White, chip, mid);
@@ -220,7 +220,7 @@ class GameTile : Control {
         g.DrawString("\u2605", star, b, new RectangleF(right - 26, 0, 26, Height), mid);
       right -= 34;
     }
-    if (PlayTracker.Current == Game) right = Pill(g, PlayTracker.Detected ? "PLAYING" : PlayTracker.Wait != null && PlayTracker.Wait.Busy ? PlayTracker.Wait.Word : "STARTING", Color.FromArgb(235, 40, 170, 100), right);
+    if (PlayTracker.Current == Game || PlayTracker.Pending == Game) right = Pill(g, PlayTracker.Detected && PlayTracker.Pending != Game ? "PLAYING" : PlayTracker.Wait != null && PlayTracker.Wait.Busy ? PlayTracker.Wait.Word : "STARTING", Color.FromArgb(235, 40, 170, 100), right);
     if (Game.Copies != null) right = Pill(g, Game.Copies.Count + " copies", Color.FromArgb(235, 230, 140, 30), right);
 
     using (var fmt = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })

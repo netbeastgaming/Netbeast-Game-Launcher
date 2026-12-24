@@ -12,7 +12,7 @@ Get `Netbeast-Setup.exe`. Windows may warn that it doesn't recognize the app: [h
 
 ## Made for streaming
 
-- **Your category follows your game.** Start a game from Netbeast and your live category switches to it. Close the game and it goes back to the one you pick, such as Just Chatting. Works with Twitch, Kick, YouTube, Rumble and TikTok (TikTok needs StreamElements SE.Live).
+- **Your category follows your game.** Start a game from Netbeast and your live category switches to it as soon as the game opens. Close the game and it goes back to the one you pick, such as Just Chatting. Works with Twitch, Kick, YouTube, Rumble and TikTok (TikTok needs StreamElements SE.Live).
 - **Your title can follow too**, if you turn that on.
 - **One button** in the top bar turns streamer mode on and off.
 - **Chat without extra apps.** Discord, Steam chat and a Spotify player open inside Netbeast.
