@@ -277,7 +277,12 @@ class MonitorBar : Control {
   }
   // The dots and the status line share the room beside the buttons; a small window gives them a row of their own
   bool Narrow { get { return Width < 1180; } }
-  protected override void OnSizeChanged(EventArgs e) { base.OnSizeChanged(e); int h = Narrow ? TwoRows : OneRow; if (Width > 0 && Height != h) Height = h; }
+  protected override void OnSizeChanged(EventArgs e) { base.OnSizeChanged(e); Fit(true); }
+  // One row or two. Not while the window is being laid out (Windows would leave the bar where its old height put it): right after
+  void Fit(bool later) {
+    int h = Narrow ? TwoRows : OneRow; if (Width <= 0 || Height == h || IsDisposed) return;
+    if (later && IsHandleCreated) BeginInvoke((Action)(() => Fit(false))); else Height = h;
+  }
   static readonly Color[] dotColors = { Color.FromArgb(70, 220, 140), Color.FromArgb(255, 190, 80), Color.FromArgb(120, 128, 145) };
   void DrawRest(Graphics g, float left) {
     float y = Narrow ? 38 : 9, right = Width - 24; if (Narrow) left = 24; dots = new RectangleF[0]; streamArea = RectangleF.Empty;

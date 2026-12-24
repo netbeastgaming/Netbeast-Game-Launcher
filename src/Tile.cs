@@ -21,7 +21,7 @@ class GameTile : Control {
     Size = Row ? new Size(600, RowHeight) : new Size(Library.CoverW, Library.CoverH);
     Margin = Row ? new Padding(9, 4, 9, 4) : new Padding(9);
     Cursor = Cursors.Hand;
-    DoubleBuffered = true;
+    DoubleBuffered = true; SetStyle(ControlStyles.ResizeRedraw, true);       // (Windows redraws only the new edge of something that grows, unless asked)
     BackColor = Theme.Bg;
   }
 
