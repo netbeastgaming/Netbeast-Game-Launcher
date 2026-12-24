@@ -204,7 +204,7 @@ static class WebMemory {
 // Discord, Steam chat and Spotify share one browser (its processes are most of what a page costs in memory). Each has a profile of
 // its own in it, with its own sign-in and cookies, so none of them can see another's. Spotify's is the browser's standard one.
 static class WebPages {
-  // Before 1.1.1 Discord and Steam chat each had a browser and folder of their own
+  // Before 1.2 Discord and Steam chat each had a browser and folder of their own
   static string Old(string who) { return System.IO.Path.Combine(Program.DataDir, "webview2-" + who.ToLowerInvariant()); }
   static string Mark(string who) { return System.IO.Path.Combine(Program.DataDir, who.ToLowerInvariant() + "-used.txt"); }
   public static bool Used(string who) { return !Program.Linux && (File.Exists(Mark(who)) || Directory.Exists(Old(who))); }
