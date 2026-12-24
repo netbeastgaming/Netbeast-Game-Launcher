@@ -117,6 +117,7 @@ static class GameUpdate {
     }
     return w;
   }
+  internal static string Text(string text, string key) { var m = Regex.Match(text, "\"" + key + "\"\\s+\"([^\"]*)\"", RegexOptions.IgnoreCase); return m.Success ? m.Groups[1].Value : ""; }
   internal static long Number(string text, string key) { var m = Regex.Match(text, "\"" + key + "\"\\s+\"(\\d+)\"", RegexOptions.IgnoreCase); long v; return m.Success && long.TryParse(m.Groups[1].Value, out v) ? v : 0; }
   static bool RegistryUpdating(string id) {
     using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam\Apps\" + id)) return k != null && Convert.ToInt32(k.GetValue("Updating", 0)) != 0;

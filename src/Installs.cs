@@ -16,10 +16,11 @@ class Install {
   public Game Game; public string Folder = ""; public bool Voices, Update, Launcher, Passive;       // Passive: found in Steam, only watched. Update: the game is here already (a newer version, or a repair). Launcher: only its own launcher can install it
   public volatile State Now = State.Waiting; public volatile string Note = ""; public volatile int Percent = -1; public long Got, Total, Speed; internal volatile bool Stop, Dropped;
   public bool Steam { get { return Game.Store == "Steam"; } }
-  public string Word { get { return Now == State.Paused ? "PAUSED" : Now == State.Failed ? "NEEDS YOU" : Now == State.Waiting ? "WAITING" : Percent >= 0 ? (Update ? "UPDATING " : "INSTALLING ") + Percent + "%" : Update ? "UPDATING" : "INSTALLING"; } }
+  public bool CanDrop { get { return !Update && !Dropped && Now != State.Done; } }
+  public string Word { get { return Dropped ? "CANCELLING" : Now == State.Paused ? "PAUSED" : Now == State.Failed ? "NEEDS YOU" : Now == State.Waiting ? "WAITING" : Percent >= 0 ? (Update ? "UPDATING " : "INSTALLING ") + Percent + "%" : Update ? "UPDATING" : "INSTALLING"; } }
   public string Line {
     get {
-      if (Now == State.Paused) return "Paused" + (Total > 0 ? " at " + Percent + "%" : "") + "."; if (Now != State.Working) return Note;
+      if (Dropped) return Note; if (Now == State.Paused) return "Paused" + (Total > 0 ? " at " + Percent + "%" : "") + "."; if (Now != State.Working) return Note;
       var s = Note; if (Total > 0) s += "  \u00B7  " + Storage.Size(Got) + " of " + Storage.Size(Total);
       if (Speed > 100000) { s += "  \u00B7  " + Storage.Size(Speed) + "/s"; long left = (Total - Got) / Speed; if (Total > Got && left < 360000) s += "  \u00B7  about " + (left >= 3600 ? left / 3600 + " h " + left % 3600 / 60 + " min" : left >= 60 ? left / 60 + " min" : "a minute") + " left"; }
       return s;
@@ -54,12 +55,13 @@ static class Installs {
   public static void Add(Install j) { lock (gate) { if (For(j.Game) != null) return; All().RemoveAll(x => x.Game.Key == j.Game.Key); All().Add(j); } j.Now = Install.State.Waiting; j.Note = "Waiting its turn"; Save(); Log("asked: " + j.Game.Store + " " + j.Game.Name + " to " + j.Folder); Tell(j); if (j.Steam) Start(j); else Pump(); }
   public static void Pause(Install j) { if (j.Steam || (j.Now != Install.State.Working && j.Now != Install.State.Waiting)) return; j.Stop = true; if (j.Now == Install.State.Waiting) { j.Now = Install.State.Paused; Save(); } Tell(j); }
   public static void Resume(Install j) { if (j.Now != Install.State.Paused && j.Now != Install.State.Failed) return; j.Stop = false; j.Now = Install.State.Waiting; j.Note = "Waiting its turn"; Save(); Tell(j); if (j.Steam) Start(j); else Pump(); }
-  // Gives up. Epic: what was downloaded is deleted. Steam: Netbeast only stops watching
+  // Gives up: what was downloaded is deleted. (Steam has to be closed for that, for a moment)
   public static void Drop(Install j) {
-    if (j.Update) return; j.Dropped = j.Stop = true;
+    if (!j.CanDrop) return; j.Dropped = j.Stop = true; j.Note = "Cancelling"; Tell(j);
     ThreadPool.QueueUserWorkItem(delegate {
       for (int i = 0; i < 300 && j.Now == Install.State.Working; i++) Thread.Sleep(100);
-      if (!j.Steam) Program.Try(() => { var p = Kept(j.Game); var log = Path.Combine(Dir(j.Game), "done.txt"); if (p != null && File.Exists(log)) { var right = new HashSet<int>(Before(log)); Remove(j.Folder, p.Files.Where((f, i) => !right.Contains(i)).Select(f => f.Name)); } });
+      if (j.Steam) try { Undo(j); } catch (Exception x) { j.Dropped = j.Stop = false; j.Note = x.Message; j.Now = Install.State.Failed; Save(); Tell(j); return; }
+      else Program.Try(() => { var p = Kept(j.Game); var log = Path.Combine(Dir(j.Game), "done.txt"); if (p != null && File.Exists(log)) { var right = new HashSet<int>(Before(log)); Remove(j.Folder, p.Files.Where((f, i) => !right.Contains(i)).Select(f => f.Name)); } });
       Forget(j); lock (gate) All().Remove(j); Save(); Log("given up: " + j.Game.Name); j.Now = Install.State.Done; Tell(j); Pump();
     });
   }
@@ -144,7 +146,7 @@ static class Installs {
   }
 
   // ---------- Steam ----------
-  static void Start(Install j) { j.Now = Install.State.Working; new Thread(() => { try { Steam(j); } catch (Exception x) { j.Note = x.Message; j.Now = Install.State.Failed; } if (j.Now == Install.State.Failed) Log("stopped: " + j.Game.Name + ": " + j.Note); if (j.Dropped) return; Save(); Tell(j); }) { IsBackground = true }.Start(); }
+  static void Start(Install j) { j.Now = Install.State.Working; new Thread(() => { try { Steam(j); } catch (Exception x) { j.Note = x.Message; j.Now = Install.State.Failed; } if (j.Now == Install.State.Failed) Log("stopped: " + j.Game.Name + ": " + j.Note); if (j.Dropped) { if (j.Now == Install.State.Working) j.Now = Install.State.Paused; return; } Save(); Tell(j); }) { IsBackground = true }.Start(); }
   static string Read(string f) { try { using (var s = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) using (var r = new StreamReader(s)) return r.ReadToEnd(); } catch { return ""; } }
   // Steam's note about a game it has to fetch: it picks it up when it opens, just like after "Install" in its own window
   internal static string Note(string id, string name, string dir) {
@@ -152,6 +154,23 @@ static class Installs {
     return "\"AppState\"\n{\n\t\"appid\"\t\t" + q(id) + "\n\t\"Universe\"\t\t\"1\"\n\t\"name\"\t\t" + q(name) + "\n\t\"StateFlags\"\t\t\"1026\"\n\t\"installdir\"\t\t" + q(dir) + "\n\t\"LastUpdated\"\t\t\"0\"\n\t\"SizeOnDisk\"\t\t\"0\"\n\t\"buildid\"\t\t\"0\"\n\t\"BytesToDownload\"\t\t\"0\"\n\t\"BytesDownloaded\"\t\t\"0\"\n\t\"AutoUpdateBehavior\"\t\t\"0\"\n}\n";
   }
   static bool SteamPlaying() { try { using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam")) return k != null && Convert.ToInt32(k.GetValue("RunningAppID", 0)) != 0; } catch { return false; } }
+  static bool CloseSteam() {
+    Process.Start(new ProcessStartInfo(StoreIcons.LauncherExe("Steam"), "-shutdown") { UseShellExecute = true }); for (int i = 0; i < 90 && LauncherCloser.IsOpen("Steam"); i++) Thread.Sleep(1000); if (LauncherCloser.IsOpen("Steam")) return false; Thread.Sleep(1500); return true;
+  }
+  public static bool SteamBusy(Install j) { return j.Steam && SteamPlaying(); }
+  // Takes back a game Steam was still fetching: its note and what was downloaded. A game that's fully here is never touched
+  static void Undo(Install j) {
+    var lib = FindLib(j.Game.AppId); if (lib == null) return; var note = Path.Combine(lib, "steamapps", "appmanifest_" + j.Game.AppId + ".acf");
+    Func<bool> here = () => { var t = Read(note); return t == "" || ((int)GameUpdate.Number(t, "StateFlags") & 4) != 0 || GameUpdate.Number(t, "SizeOnDisk") > 0; }; if (here()) return;
+    if (SteamPlaying()) throw new Exception("Close the Steam game you're playing first: Steam has to restart to cancel this."); bool open = LauncherCloser.IsOpen("Steam");
+    if (open && !CloseSteam()) throw new Exception("Steam didn't close, so this couldn't be cancelled. Close Steam yourself, then cancel again.");
+    try { if (!here()) Clear(lib, j.Game.AppId, note); } finally { if (open) { LauncherCloser.OpenHidden("Steam"); LauncherCloser.KeepSteamDown(); } }
+  }
+  internal static void Clear(string lib, string id, string note) {
+    if (!Regex.IsMatch(id, "^[0-9]+$")) return; var apps = Path.Combine(lib, "steamapps"); var dir = GameUpdate.Text(Read(note), "installdir"); File.Delete(note);
+    var down = Path.Combine(apps, "downloading"); Program.Try(() => { var d = Path.Combine(down, id); if (Directory.Exists(d)) Directory.Delete(d, true); }); if (Directory.Exists(down)) foreach (var f in Directory.GetFiles(down, "state_" + id + "_*")) Program.Try(() => File.Delete(f));
+    if (dir != "" && dir.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && dir.Trim('.', ' ') != "") Program.Try(() => { var d = Path.Combine(apps, "common", dir); if (Directory.Exists(d) && !Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories).Any()) Directory.Delete(d, true); });      // only if there's nothing in it
+  }
   // The library folder a game was put in, from Steam's notes
   static string FindLib(string id) { return GameUpdate.SteamLibs().FirstOrDefault(l => File.Exists(Path.Combine(l, "steamapps", "appmanifest_" + id + ".acf"))); }
   static void Steam(Install j) {
@@ -162,8 +181,7 @@ static class Installs {
       if (!SteamInfo.Install(Path.Combine(Library.SteamRoot, "appcache", "appinfo.vdf"), g.AppId, out dir, out size)) { j.Launcher = true; throw new Exception("Steam hasn't told this PC enough about this game yet. Install it once from Steam's own window."); }
       if (SteamPlaying()) throw new Exception("Close the Steam game you're playing first: Steam has to restart.");
       if (LauncherCloser.IsOpen("Steam")) {
-        j.Note = "Restarting Steam out of sight"; Tell(j); var exe = StoreIcons.LauncherExe("Steam"); Process.Start(new ProcessStartInfo(exe, "-shutdown") { UseShellExecute = true });
-        for (int i = 0; i < 90 && LauncherCloser.IsOpen("Steam"); i++) { Thread.Sleep(1000); if (j.Stop) return; } if (LauncherCloser.IsOpen("Steam")) throw new Exception("Steam didn't close. Close it yourself, then press Resume."); Thread.Sleep(1500);
+        j.Note = "Restarting Steam out of sight"; Tell(j); if (!CloseSteam()) throw new Exception("Steam didn't close. Close it yourself, then press Resume."); if (j.Stop) { UpdateNow.SteamReady(); LauncherCloser.KeepSteamDown(); return; }
       }
       var apps = Path.Combine(lib, "steamapps"); Directory.CreateDirectory(Path.Combine(apps, "common")); File.WriteAllText(Path.Combine(apps, "appmanifest_" + g.AppId + ".acf"), Note(g.AppId, g.Name, dir), new UTF8Encoding(false)); wrote = true;
     }
@@ -186,6 +204,7 @@ static class Installs {
       Thread.Sleep(2000);
     }
   }
+  public static void Forget(Game g) { var j = For(g); if (j == null) return; lock (gate) All().Remove(j); Save(); j.Dropped = true; j.Now = Install.State.Done; Tell(j); }         // on to Steam's own window: nothing to take back
   // Found by the library: Steam is fetching a game for the first time (also when you started it in Steam itself)
   public static void Seen(Game g) { lock (gate) if (For(g) != null) return; Add(new Install { Game = g.Bare(), Folder = "", Passive = true }); }
 }
