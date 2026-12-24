@@ -69,7 +69,6 @@ static class FpsWatch {
       });
     }
     index = map;
-    if (!Program.Linux) foreach (var g in games) if (!g.NotInstalled) LauncherCloser.NeedsUbisoft(g);      // (which ones open Ubisoft Connect first, known before you press Play)
   }
 
   // Picks the running library game with the highest frame rate.
