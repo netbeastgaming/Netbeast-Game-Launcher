@@ -50,7 +50,7 @@ class MainForm : Form {
   readonly NewsTicker ticker = new NewsTicker();
   readonly NowPlayingBar nowPlaying = new NowPlayingBar();
   readonly NotifyIcon tray = new NotifyIcon { Text = Program.AppName };
-  readonly ToolTip tips = new ToolTip { AutoPopDelay = 30000 };
+  readonly ToolTip tips = new ToolTip { AutoPopDelay = 30000, ShowAlways = true };      // (always: also while a docked chat or page has the keyboard)
   // the hover card: details + achievements after the mouse rests on a game for a moment
   readonly System.Windows.Forms.Timer hoverWait = new System.Windows.Forms.Timer { Interval = 550 };
   GameTile hoverTile;
