@@ -40,6 +40,21 @@ static class FpsWatch {
     return null;
   }
 
+  // The library game whose window is in front, or null
+  [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr h, out int pid);
+  public static Game FrontGame() {
+    if (Program.Linux) return null;
+    int pid; GetWindowThreadProcessId(GetForegroundWindow(), out pid); if (pid <= 4) return null;
+    try {
+      using (var p = Process.GetProcessById(pid)) {
+        var now = PlayTracker.Current; var name = p.ProcessName.ToLowerInvariant(); Game g;
+        if (index.TryGetValue(name, out g)) return PlayTracker.FromGame(p, g) ? g : null;
+        return now != null && PlayTracker.Detected && PlayTracker.GameNames.Contains(name) ? now : null;      // emulators and games you added
+      }
+    } catch { return null; }
+  }
+
   // Built in the background after each library scan
   public static void Build(List<Game> games) {
     var map = new Dictionary<string, Game>();
@@ -68,7 +83,8 @@ static class FpsWatch {
       Game g = null;
       if (nowPlaying != null && nowPlayingNames != null && (nowPlayingNames.Contains(name) || nowPlayingNames.Contains(name + ".exe"))) g = nowPlaying;
       else index.TryGetValue(name, out g);
-      if (g != null && kv.Value > bestFps) { best = g; bestFps = kv.Value; }
+      if (g == null) continue; bool mine = g == nowPlaying, had = best != null && best == nowPlaying;             // the game you're in, even when another one behind it draws faster
+      if ((mine && !had) || (mine == had && kv.Value > bestFps)) { best = g; bestFps = kv.Value; }
     }
     return best == null ? (KeyValuePair<Game, int>?)null : new KeyValuePair<Game, int>(best, bestFps);
   }
