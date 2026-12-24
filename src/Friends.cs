@@ -315,11 +315,12 @@ class FriendsPanel : Panel {
       if (g == 2 && !Settings.FriendsOffline) continue;
       var row = new FriendRow(f) { Location = new Point(0, y), Width = list.ClientSize.Width - 4, Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right };
       tips.SetToolTip(row, "Double-click to chat. Right-click for more.");
-      row.DoubleClick += delegate { SteamChat.Open(f.Id, f.Name); };
+      row.DoubleClick += delegate { if (Settings.SteamAppChat) SteamChat.InSteam(f.Id); else SteamChat.Open(f.Id, f.Name); };
       var menu = new ContextMenuStrip { Renderer = new DarkMenu() };
-      menu.Items.Add("Chat", null, delegate { SteamChat.Open(f.Id, f.Name); });
+      menu.Items.Add("Chat in Netbeast", null, delegate { SteamChat.Open(f.Id, f.Name); });
       menu.Items.Add("Chat in the Steam app", null, delegate { SteamChat.InSteam(f.Id); });
       menu.Items.Add("View Steam profile", null, delegate { Program.Try(() => Program.Open("https://steamcommunity.com/profiles/" + f.Id)); });
+      var always = new ToolStripMenuItem("Double-click opens the Steam app"); always.Click += delegate { Settings.SteamAppChat = !Settings.SteamAppChat; Settings.Save(); }; menu.Items.Add(always); menu.Opening += delegate { always.Checked = Settings.SteamAppChat; };
       var signOut = new ToolStripMenuItem("Sign out of Steam chat"); signOut.Click += delegate { SteamChat.SignOut(FindForm()); };
       var quit = new ToolStripMenuItem("Close Steam chat completely"); quit.Click += delegate { SteamChat.Quit(); }; menu.Items.Add(quit);
       menu.Items.Add(signOut); menu.Opening += delegate { signOut.Visible = SteamChat.SignedInBefore; quit.Visible = SteamChat.Running; };
