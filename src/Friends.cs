@@ -308,7 +308,8 @@ class FriendsPanel : Panel {
       menu.Items.Add("Chat in the Steam app", null, delegate { SteamChat.InSteam(f.Id); });
       menu.Items.Add("View Steam profile", null, delegate { Program.Try(() => Program.Open("https://steamcommunity.com/profiles/" + f.Id)); });
       var signOut = new ToolStripMenuItem("Sign out of Steam chat"); signOut.Click += delegate { SteamChat.SignOut(FindForm()); };
-      menu.Items.Add(signOut); menu.Opening += delegate { signOut.Visible = SteamChat.SignedInBefore; };
+      var quit = new ToolStripMenuItem("Close Steam chat completely"); quit.Click += delegate { SteamChat.Quit(); }; menu.Items.Add(quit);
+      menu.Items.Add(signOut); menu.Opening += delegate { signOut.Visible = SteamChat.SignedInBefore; quit.Visible = SteamChat.Running; };
       row.ContextMenuStrip = menu;
       list.Controls.Add(row); y += row.Height + 4;
     }
