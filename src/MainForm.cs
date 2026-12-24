@@ -239,7 +239,7 @@ class MainForm : Form {
     }
     flow.Controls.Add(storeGrid);
     var add = Theme.MenuButton("+  Add a game", 186, 30); add.Margin = new Padding(0, 6, 0, 2); add.Click += delegate { AddGame(); };
-    var rescan = Theme.MenuButton("\u21BB  Rescan library", 186, 30); rescan.Margin = new Padding(0, 0, 0, 2); rescan.Click += delegate { Rescan(); };
+    var rescan = Theme.MenuButton("\u21BB  Rescan library", 186, 30); rescan.Margin = new Padding(0, 0, 0, 2); rescan.Click += delegate { Rescan(false, true); };
     updatesMenu = Theme.MenuButton("\u2B07  Game updates", 186, 30); updatesMenu.Margin = new Padding(0, 0, 0, 2); updatesMenu.Click += delegate { UpdatesWindow.Open(this, games); };
     ownedMenu = Theme.MenuButton("\u2601  Not installed", 186, 30); ownedMenu.Margin = new Padding(0, 0, 0, 2); ownedMenu.Click += delegate { Docking.Hide(); filter = filter == "owned" ? "All" : "owned"; ShowGames(); };
     updatesMenu.Paint += (o, e) => {                        // how many are waiting, in a small gold pill
@@ -912,7 +912,7 @@ class MainForm : Form {
     if (cmd == "/settings") OpenSettings();
     else if (cmd == "/upcoming") UpcomingWindow.Open(this);
     else if (cmd == "/tools") ToolsWindow.Open(this, games.Where(g => !Settings.Hidden.Contains(g.Store)).ToList());
-    else if (cmd == "/rescan") Rescan(true);
+    else if (cmd == "/rescan") Rescan(true, true);
   }
 
   // The right-click menu on Netbeast's taskbar button (Windows' jump list). Set up through Windows' own shell classes,
@@ -947,7 +947,7 @@ class MainForm : Form {
     tray.ContextMenuStrip.Items.Add("\u2699  Settings", null, delegate { ShowFromTray(); OpenSettings(); });
     tray.ContextMenuStrip.Items.Add("\uD83D\uDCC5  Upcoming games", null, delegate { ShowFromTray(); UpcomingWindow.Open(this); });
     tray.ContextMenuStrip.Items.Add("\uD83D\uDCBE  Saves && shader cache", null, delegate { ShowFromTray(); RunCommand("/tools"); });
-    tray.ContextMenuStrip.Items.Add("\u21BB  Rescan library", null, delegate { Rescan(true); });
+    tray.ContextMenuStrip.Items.Add("\u21BB  Rescan library", null, delegate { Rescan(true, true); });
     tray.ContextMenuStrip.Items.Add(new ToolStripSeparator());
     tray.ContextMenuStrip.Items.Add("Exit", null, delegate { exiting = true; Close(); });
     foreach (ToolStripItem i in tray.ContextMenuStrip.Items) i.ForeColor = Color.White;
@@ -1096,25 +1096,44 @@ class MainForm : Form {
   }
 
   // ---------- games ----------
-  void Rescan(bool force = false) {
+  // Looks for games in the background. What's on screen stays until something has really changed; when Netbeast starts, that's last time's library.
+  // again: the Rescan button, which looks up every cover again too
+  bool looked;
+  void Rescan(bool force = false, bool again = false) {
     if ((scanning && !force) || sampleMode) return;
     scanning = true;
-    int round = ++scanRound;
-    summaryBar.Text = "Scanning your library...";
-    ShowGames();
+    int round = ++scanRound; bool first = !looked; looked = true;
+    summaryBar.Text = games.Count == 0 ? "Scanning your library..." : "Looking for new games...";
+    if (games.Count == 0) ShowGames();
     ThreadPool.QueueUserWorkItem(delegate {
-      List<Game> list;
-      try { list = Library.Scan(); } catch { list = new List<Game>(); }
-      ui.Post(delegate { if (round != scanRound) return; scanning = false; games = list; OwnedChanged(); UpdatesChanged(); StoreIcons.Refresh(); foreach (var b in tabs.Values) b.Invalidate(); ShowGames(); NewsChanged(); if (Settings.VoiceCommands) ApplyVoice(false); }, null);
-      Program.Try(() => FpsWatch.Build(list));
-      foreach (var g in list) {
-        if (round != scanRound) return;
-        Library.LoadArt(g);
-        if (g.Cover != null || g.Logo != null) { var game = g; ui.Post(delegate { grid.Repaint(game); RepaintRecent(game); }, null); }
+      if (first) {
+        var last = Remembered.Load();
+        if (last.Count > 0) ui.Post(delegate { if (IsDisposed || games.Count > 0) return; games = last; OwnedChanged(); ShowGames(); if (scanning) summaryBar.Text = "Looking for new games..."; }, null);
       }
-      ui.Post(delegate { LookAround(true); }, null);
-      MemoryUse.Tidy(); if (!sampleMode) { MemoryUse.Start(); UiWatch.Start(ui); }
+      List<Game> list = null;
+      Program.Try(() => list = Library.Scan());
+      ui.Post(delegate {
+        if (round != scanRound || IsDisposed) return;
+        scanning = false;
+        var before = Remembered.Look(games); if (list != null) games = Remembered.Merge(games, list);      // (a scan that failed changes nothing)
+        OwnedChanged(); UpdatesChanged(); StoreIcons.Refresh(); foreach (var b in tabs.Values) b.Invalidate();
+        if (games.Count == 0 || filter == "owned" || search.Text.Trim() != "" || Remembered.Look(games) != before) ShowGames(); else SummaryText();
+        NewsChanged(); if (Settings.VoiceCommands) ApplyVoice(false);
+        var now = games.ToList(); if (list != null) ThreadPool.QueueUserWorkItem(delegate { Remembered.Save(now); });
+        ThreadPool.QueueUserWorkItem(delegate { Program.Try(() => FpsWatch.Build(now)); });                 // (reads every game's folder: the covers don't wait for it)
+        ThreadPool.QueueUserWorkItem(delegate { Covers(now, round, again); });
+      }, null);
     });
+  }
+  // Covers for games without one first, the last played ones ahead; then last time's are looked up again
+  void Covers(List<Game> list, int round, bool again) {
+    foreach (var g in list.Where(g => again || g.OldArt || g.Cover == null).OrderBy(g => g.Cover != null || g.Logo != null).ThenByDescending(g => g.LastPlayed ?? DateTime.MinValue).ToList()) {
+      if (round != scanRound) return;
+      var game = g; bool changed = false; Program.Try(() => changed = Remembered.LoadArt(game));
+      if (changed) ui.Post(delegate { if (IsDisposed) return; grid.Repaint(game); RepaintRecent(game); }, null);
+    }
+    ui.Post(delegate { LookAround(true); }, null);
+    MemoryUse.Tidy(); if (!sampleMode) { MemoryUse.Start(); UiWatch.Start(ui); }
   }
 
   void ShowGames() {
@@ -1159,9 +1178,14 @@ class MainForm : Form {
     grid.Visible = !empty.Visible;
     empty.Text = scanning ? "Scanning your library..." : games.Count == 0 ? "No games found yet.\nUse \u201C+ Add a game\u201D to add one." : filter == "owned" && search.Text.Trim() == "" ? "Nothing here: every game Netbeast knows you own is installed.\nConnect Steam in the friends list, and your other launchers in Settings \u2192 Games, to see everything you own." : "No games match.";
     summaryBar.Cursor = driveFilter != null ? Cursors.Hand : Cursors.Default;
+    shownCount = shown.Count; matchCount = matching; SummaryText();
+  }
+  int shownCount, matchCount;
+  void SummaryText() {
+    int matching = matchCount;
     if (!scanning && padUsed) summaryBar.Text = PadHint;
     else if (!scanning && filter == "owned")
-      summaryBar.Text = matching == 0 ? "Connect Steam in the friends list, and your other launchers in Settings \u2192 Games" : (shown.Count < matching ? "Showing " + shown.Count + " of " + matching : matching.ToString()) + (matching == 1 ? " game" : " games") + " you own but haven\u2019t installed   \u00B7   click one to install it" + (shown.Count < matching ? "   \u00B7   search to find the rest" : "");
+      summaryBar.Text = matching == 0 ? "Connect Steam in the friends list, and your other launchers in Settings \u2192 Games" : (shownCount < matching ? "Showing " + shownCount + " of " + matching : matching.ToString()) + (matching == 1 ? " game" : " games") + " you own but haven\u2019t installed   \u00B7   click one to install it" + (shownCount < matching ? "   \u00B7   search to find the rest" : "");
     else if (!scanning)
       summaryBar.Text = (driveFilter != null ? "Showing games on " + Storage.Short(driveFilter) + " \u2014 click here to show all drives   \u00B7   " : "") + games.Count + " games   \u00B7   " + (Library.EpicNote != "" ? Library.EpicNote + "   \u00B7   " : "") + "right-click a game for more";
   }

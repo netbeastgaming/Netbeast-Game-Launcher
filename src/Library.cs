@@ -20,6 +20,8 @@ class Game {
   public double OwnMinutes, SteamMinutes;      // time played: counted by Netbeast, and by Steam itself
   public double MinutesPlayed { get { return Math.Max(OwnMinutes, SteamMinutes); } }      // (Steam counts the games started from Netbeast too, so they aren't added up)
   public Image Cover, Logo;
+  internal bool OldArt;                // its picture is last time's: looked up again after the scan
+  internal Game Bare() { var g = (Game)MemberwiseClone(); g.Cover = null; g.Logo = null; return g; }
   public bool NoLauncher;
   public bool NotInstalled;            // owned on a store (GOG) but not installed on this PC
   public string DirectExe, DirectArgs = "", DirectDir;
