@@ -23,7 +23,7 @@ class WebPane : Panel {
   readonly Panel head = new Panel { Dock = DockStyle.Top, Height = 38, BackColor = Theme.Panel };
   readonly Label title = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(12, 0, 0, 0), ForeColor = Color.White, Font = Theme.Font(10.5f, FontStyle.Bold), UseMnemonic = false, AutoEllipsis = true };
   readonly Label note = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Theme.Dim, Font = Theme.Font(11), UseMnemonic = false };
-  readonly Button move, hide; readonly ToolTip tips = new ToolTip(); readonly string name;
+  readonly Button move, hide; readonly ToolTip tips = new ToolTip { ShowAlways = true }; readonly string name;
   readonly FlowLayoutPanel right = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 252, FlowDirection = FlowDirection.RightToLeft, WrapContents = false };
   bool inMain;
   public readonly int Narrowest;                    // the width it needs to share the main window with the friends list
