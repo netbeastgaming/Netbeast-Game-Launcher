@@ -1369,6 +1369,7 @@ int updatesCount;
     m.Items.Add((GameNotes.Has(g) ? "\uD83D\uDCDD  Notes (saved)\u2026" : "\uD83D\uDCDD  Notes\u2026"), null, delegate { BeginInvoke((Action)(() => NotesWindow.Open(this, g))); });
 
     if (g.Store == "Steam" && !g.NotInstalled) m.Items.Add("\uD83D\uDCF0  What\u2019s new" + (GameNews.IsNew(g) ? "  \u2022" : "\u2026"), null, delegate { BeginInvoke((Action)(() => GameNewsWindow.Open(this, games, g))); });
+    if (g.Store == "Steam" && !g.NotInstalled && !Program.Linux) m.Items.Add("\uD83D\uDD27  Check its files", null, delegate { BeginInvoke((Action)(() => CheckFiles(g))); });
     if (g.Store != "Emulators") m.Items.Add("\uD83D\uDDA5  Can my PC run it?", null, delegate { BeginInvoke((Action)(() => CanRunWindow.Open(this, g.Name, g.Store == "Steam" ? g.AppId : null, !g.NotInstalled, OpenSpace))); });
 
     // completion status
@@ -1490,6 +1491,15 @@ int updatesCount;
     LaunchStop.Watch(g, closed => { if (closed) Program.Try(() => BeginInvoke((Action)(() => { if (!PlayTracker.On(g)) status.Text = g.Name + " opened anyway, so Netbeast closed it."; }))); });
     return true;
   }
+  public void PlayNow(Game g) { if (!PlayTracker.On(g)) Play(g); }
+  // Steam checks the game's files with its window out of the way; Netbeast says when it's done
+  public void CheckFiles(Game g) {
+    status.Text = "Steam is checking " + g.Name + "'s files\u2026";
+    FileCheck.Start(g, (launch, w) => BeginInvoke((Action)(() => {
+      LaunchNotice.Sync(launch, w, this); if (w.What != LaunchWait.Kind.Checked) return;
+      status.Text = g.Name + ": " + w.Text; if (LaunchNotice.Hidden(this)) Program.Try(() => tray.ShowBalloonTip(8000, g.Name, w.Head + ". " + w.Text, ToolTipIcon.Info));      // you're in a game: Windows keeps it for later
+    })));
+  }
   // Asks Steam to start a game (again). Any thread.
   public static void AskSteam(Game g) { if (g.Target == null) return; if (g.Target.Contains("://")) Program.Open(g.Target); else Process.Start(new ProcessStartInfo(g.Target, ArgsFor(g)) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(g.Target) }); }
 
@@ -1523,6 +1533,15 @@ int updatesCount;
     }
     if (EpicLaunch.CanTry(g)) { PlayEpic(g); return; }
     if (PlayDirect(g)) return;
+    if (g.Store == "Steam" && LauncherCloser.ViaUbisoft(g) && !LauncherCloser.IsOpen("Ubisoft")) {      // one of Ubisoft's: Ubisoft Connect first, then Steam
+      status.Text = "Opening Ubisoft Connect for " + g.Name + "\u2026"; PlayTracker.Begin(g);
+      ThreadPool.QueueUserWorkItem(delegate {
+        string problem = null; if (!LauncherCloser.UbisoftFirst(g, () => PlayTracker.On(g))) return;
+        try { AskSteam(g); LauncherCloser.Watch(g); LauncherCloser.Minimize(g); } catch (Exception x) { problem = x.Message; }
+        ui.Post(delegate { if (problem == null) status.Text = "Started " + g.Name; else { PlayTracker.Cancel(g); MessageBox.Show(this, problem, "Couldn't start " + g.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning); } }, null);
+      });
+      return;
+    }
     try {
       var dir = File.Exists(g.Target) ? Path.GetDirectoryName(g.Target) : null;
       if (Program.Linux) {
@@ -1539,7 +1558,6 @@ int updatesCount;
       PlayTracker.Begin(g);
       LauncherCloser.Watch(g);
       LauncherCloser.Minimize(g);
-      LauncherCloser.Helper(g);
     } catch (Exception x) {
       MessageBox.Show(this, x.Message, "Couldn't start " + g.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
@@ -1727,21 +1745,21 @@ int updatesCount;
   void PlayEpic(Game g) {
     status.Text = "Starting " + g.Name + " without the Epic launcher\u2026";
     ThreadPool.QueueUserWorkItem(delegate {
-      string reason = null; ProcessStartInfo start = null;
+      string reason = null; ProcessStartInfo start = null; LauncherCloser.UbisoftFirst(g, () => true);      // (one of Ubisoft's games: Ubisoft Connect goes first)
       try { start = EpicLaunch.Prepare(g, out reason); } catch (Exception x) { reason = x.Message; }
       ui.Post(delegate {
         if (start != null) {
           try {
             Process.Start(start);
             status.Text = "Started " + g.Name + " without the Epic launcher";
-            PlayTracker.Begin(g); LauncherCloser.Helper(g);
+            PlayTracker.Begin(g);
             return;
           } catch (Exception x) { reason = x.Message; }
         }
         try {
           Process.Start(new ProcessStartInfo(g.Target) { UseShellExecute = true });
           status.Text = "Started " + g.Name + (g.Target.StartsWith("heroic://") ? " through Heroic" : " with the Epic launcher") + (reason != null ? " \u2014 " + reason : "");
-          PlayTracker.Begin(g); LauncherCloser.Helper(g);
+          PlayTracker.Begin(g);
           LauncherCloser.Watch(g);
           LauncherCloser.Minimize(g);
         } catch (Exception x) { MessageBox.Show(this, x.Message, "Couldn't start " + g.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning); }

@@ -51,10 +51,12 @@ static class UpdateNow {
         Game g; lock (gate) { if (steam.Count == 0) { steamOn = false; return; } g = steam[0]; steam.RemoveAt(0); }
         if (!open) { Say(g, "Open Steam and sign in, then try again", true, 1); continue; }
         var w = GameUpdate.Check(g); if (w != null && w.What == LaunchWait.Kind.Updating) { Say(g, "", false, 0); continue; }      // started by itself meanwhile
-        Program.Open("steam://validate/" + g.AppId); Log("Steam asked: " + g.Name); Say(g, "Steam is checking its files\u2026", false, 10); Thread.Sleep(4000);
+        Program.Open("steam://validate/" + g.AppId); LauncherCloser.KeepSteamDown(); Log("Steam asked: " + g.Name); Say(g, "Steam is checking its files\u2026", false, 10); Thread.Sleep(4000);
       }
     } catch (Exception x) { Log("Steam: " + x.Message); lock (gate) { steam.Clear(); steamOn = false; } }
   }
+  // Open (out of sight) and signed in. Background thread
+  public static bool SteamReady() { bool was = LauncherCloser.IsOpen("Steam"); return LauncherCloser.OpenHidden("Steam") && SignedIn(was); }
   // Steam says who's signed in once it's ready to take requests. Up to 2 minutes
   static bool SignedIn(bool was) {
     if (Program.Linux) return true;
