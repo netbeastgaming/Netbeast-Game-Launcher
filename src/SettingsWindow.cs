@@ -883,25 +883,38 @@ class SettingsWindow : Form {
   }
 
   Control DiscordSection() {
-    var box = Section("\uD83C\uDFAE  Discord", 348);
-    box.Controls.Add(Note("Turn Discord Rich Presence on or off in Settings \u2192 Plugins.", 16, 42));
-    var reqNote = Note("Rich Presence (the \u201CPlaying <game>\u201D line on your profile) requires the official Discord DESKTOP app to be installed and running on this PC \u2014 the browser version won't work. It also needs a Discord Application ID (free, below).", 38, 68, 452);
-    reqNote.Height = 50; reqNote.ForeColor = Theme.Gold; box.Controls.Add(reqNote);
-    var idLabel = new Label { Text = "Discord Application (client) ID:", AutoSize = true, Location = new Point(38, 120), ForeColor = Theme.Dim, Font = Theme.Font(8.5f) };
-    var id = new TextBox { Location = new Point(38, 142), Width = 230, BackColor = Theme.PanelHi, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
-    if (Settings.DiscordAppId != "") id.Text = Settings.DiscordAppId; else Theme.Placeholder(id, "e.g. 1234567890123456789");
-    id.Leave += delegate { Settings.DiscordAppId = id.Text.Trim(); Settings.Save(); };
+    var box = Section("\uD83C\uDFAE  Discord", 404);
+    var about = Note("Shows \u201CPlaying <game>\u201D on your Discord profile while you play. You don\u2019t need the Discord app: link your account once, on Discord\u2019s own page in your browser. When the Discord app is open, Netbeast uses that instead. Turn it on or off in Settings \u2192 Plugins.", 16, 42, 450);
+    about.Height = 66; box.Controls.Add(about);
+    var state = new Label { Location = new Point(16, 116), Size = new Size(286, 40), Font = Theme.Font(9.5f, FontStyle.Bold), UseMnemonic = false };
+    var link = Theme.FlatButton("", 150, 34); link.TextAlign = ContentAlignment.MiddleCenter; link.Padding = Padding.Empty; link.Location = new Point(310, 114);
+    box.Controls.Add(state); box.Controls.Add(link);
+    Action show = () => {
+      bool can = DiscordLink.Possible, on = DiscordLink.Linked, busy = DiscordLink.Linking;
+      state.Text = busy ? "Approve it on Discord\u2019s page in your browser\u2026" : DiscordLink.Problem != "" ? DiscordLink.Problem : on ? (Settings.DiscordRpc ? "Linked to Discord" : "Linked, but turned off in Plugins") : can ? "Not linked to Discord" : "This copy of Netbeast needs the Discord app";
+      state.ForeColor = !busy && DiscordLink.Problem != "" ? Theme.Gold : Color.White;
+      link.Visible = can || on; link.Text = busy ? "Cancel" : on ? "Unlink" : "Link Discord\u2026"; link.BackColor = busy || on ? Theme.PanelHi : Theme.Accent;
+    };
+    show();
+    Action heard = () => Program.Try(() => { if (box.IsHandleCreated && !box.IsDisposed) box.BeginInvoke((Action)(() => { if (!box.IsDisposed) show(); })); });
+    DiscordLink.Changed += heard; box.Disposed += delegate { DiscordLink.Changed -= heard; };
+    link.Click += delegate { if (DiscordLink.Linking) DiscordLink.Cancel(); else if (DiscordLink.Linked) DiscordLink.Unlink(); else DiscordLink.Link(); show(); };
+
+    var idLabel = new Label { Text = "Your own Discord app ID (optional \u2014 Netbeast has its own):", AutoSize = true, Location = new Point(16, 170), ForeColor = Theme.Dim, Font = Theme.Font(8.5f) };
+    var id = new TextBox { Location = new Point(16, 192), Width = 252, BackColor = Theme.PanelHi, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
+    if (Settings.DiscordAppId != "") id.Text = Settings.DiscordAppId; else Theme.Placeholder(id, "Leave empty to use Netbeast\u2019s");
+    id.Leave += delegate { var was = Discord.AppId; Settings.DiscordAppId = System.Text.RegularExpressions.Regex.IsMatch(id.Text.Trim(), @"^\d{15,22}$") ? id.Text.Trim() : ""; Settings.Save(); if (was != Discord.AppId) { DiscordLink.Reset(); Discord.Again(); } show(); };
     var portal = Theme.FlatButton("Open Developer Portal", 180, 30);
-    portal.TextAlign = ContentAlignment.MiddleCenter; portal.Padding = Padding.Empty; portal.BackColor = Theme.PanelHi; portal.Location = new Point(280, 141);
+    portal.TextAlign = ContentAlignment.MiddleCenter; portal.Padding = Padding.Empty; portal.BackColor = Theme.PanelHi; portal.Location = new Point(280, 191);
     portal.Click += delegate { Program.Try(() => Program.Open("https://discord.com/developers/applications")); };
     box.Controls.AddRange(new Control[] { idLabel, id, portal });
 
-    var announce = Check("\u201CNow playing\u201D to a channel \u2014 works WITHOUT the Discord app", Settings.DiscordAnnounce, 196);
+    var announce = Check("\u201CNow playing\u201D to a channel", Settings.DiscordAnnounce, 246);
     announce.CheckedChanged += delegate { Settings.DiscordAnnounce = announce.Checked; Settings.Save(); };
     box.Controls.Add(announce);
-    box.Controls.Add(Note("Posts \u201C\uD83C\uDFAE Now playing: <game>\u201D to a Discord channel when you start a game (and when you finish), using a channel webhook \u2014 no Discord install needed.", 38, 222, 452));
-    var hookLabel = new Label { Text = "Channel webhook URL:", AutoSize = true, Location = new Point(38, 274), ForeColor = Theme.Dim, Font = Theme.Font(8.5f) };
-    var hook = new TextBox { Location = new Point(38, 296), Width = 420, BackColor = Theme.PanelHi, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
+    box.Controls.Add(Note("Posts \u201C\uD83C\uDFAE Now playing: <game>\u201D to a Discord channel when you start a game (and when you finish), using a channel webhook.", 38, 272, 430));
+    var hookLabel = new Label { Text = "Channel webhook URL:", AutoSize = true, Location = new Point(38, 326), ForeColor = Theme.Dim, Font = Theme.Font(8.5f) };
+    var hook = new TextBox { Location = new Point(38, 348), Width = 420, BackColor = Theme.PanelHi, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
     if (Settings.DiscordAnnounceWebhook != "") hook.Text = Settings.DiscordAnnounceWebhook; else Theme.Placeholder(hook, "https://discord.com/api/webhooks/\u2026");
     hook.Leave += delegate { Settings.DiscordAnnounceWebhook = hook.Text.Trim(); Settings.Save(); };
     box.Controls.AddRange(new Control[] { hookLabel, hook });
@@ -1069,7 +1082,7 @@ class SettingsWindow : Form {
   // The module hub: Netbeast's own optional features, turned on and off in one place.
   Control PluginsSection() {
     string[][] mods = {
-      new[] { "discord", "Discord Rich Presence", "Show the game you're playing on your Discord profile." },
+      new[] { "discord", "Discord Rich Presence", "Show your game on your Discord profile. Link it on the General page." },
       new[] { "news", "News ticker", "Scrolling gaming headlines along the bottom of the window." },
       new[] { "controller", "Controller navigation", "Drive Netbeast with a gamepad." },
       new[] { "autoclose", "Close launchers after playing", "Close a game's store launcher after you quit the game, and any launcher left open that nothing needs." },
@@ -1091,6 +1104,7 @@ class SettingsWindow : Form {
       else if (k == "autoclose") Settings.AutoClose = v; else if (k == "holiday") Settings.HolidayThemes = v; else if (k == "streamer") Settings.StreamerMode = v;
       else if (k == "hover") Settings.HoverCard = v; else if (k == "backup") Settings.AutoBackup = v; else if (k == "voice") Settings.VoiceCommands = v; else if (k == "overlay") Settings.Overlay = v; else Settings.DisplayProfilesOn = v;
       Settings.Save();
+      if (k == "discord") Discord.Again();
       if (k == "news" && newsChanged != null) newsChanged();      // ticker shows/hides right away
       if (k == "hover" || k == "controller") launchersChanged = true;   // the grid refreshes when Settings closes
     };
@@ -1113,7 +1127,7 @@ class SettingsWindow : Form {
       box.Controls.Add(row);
       y += 54;
     }
-    box.Controls.Add(Note("Discord presence and controller navigation finish applying next time Netbeast starts.", 16, y + 2, 448));
+    box.Controls.Add(Note("Controller navigation finishes applying next time Netbeast starts.", 16, y + 2, 448));
     return box;
   }
 

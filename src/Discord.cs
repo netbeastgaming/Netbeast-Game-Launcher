@@ -1,6 +1,6 @@
 // Netbeast - Discord Rich Presence: shows the game you're playing on your Discord profile while it runs.
-// Talks to the local Discord client over its IPC pipe. Needs a Discord application (client) ID, set in Settings
-// (or baked into BuiltInKeys for the official build). Entirely optional and off until an ID is provided.
+// Talks to the Discord app over its IPC pipe when it's open, and otherwise straight to Discord once you've linked it (DiscordLink.cs).
+// Needs a Discord application (client) ID: the official build has its own, and you can set another in Settings. Off until you turn it on.
 using System;
 using System.Diagnostics;
 using System.IO.Pipes;
@@ -17,18 +17,20 @@ static class Discord {
   static int turn;
   static void Do(Action say) { int mine = Interlocked.Increment(ref turn); ThreadPool.QueueUserWorkItem(delegate { Program.Try(() => { lock (gate) if (mine == Thread.VolatileRead(ref turn)) say(); }); }); }
 
-  static string AppId { get { return !string.IsNullOrEmpty(Settings.DiscordAppId) ? Settings.DiscordAppId.Trim() : BuiltInKeys.DiscordAppId; } }
+  public static string AppId { get { return !string.IsNullOrEmpty(Settings.DiscordAppId) ? Settings.DiscordAppId.Trim() : BuiltInKeys.DiscordAppId; } }
   static bool Ready { get { return !Program.Linux && Settings.DiscordRpc && !string.IsNullOrEmpty(AppId); } }
 
   // Call when a game starts: set the presence to "Playing <game>".
   public static void Playing(Game g) {
     if (!Ready || g == null) return;
-    long start = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
+    var from = PlayTracker.Current == g && PlayTracker.Started > DateTime.Now.AddDays(-2) && PlayTracker.Started <= DateTime.Now ? PlayTracker.Started : DateTime.Now;
+    long start = (long)(from.ToUniversalTime() - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
     Do(() => {
-        if (!EnsureConnected()) return;
         // keep the activity minimal: details + state + elapsed time. (No assets block: a large_text without a large_image makes Discord drop the whole activity.)
         string activity = "{\"details\":" + J("Playing " + Clip(g.Name, 110)) + ",\"state\":\"via Netbeast\",\"timestamps\":{\"start\":" + start + "}}";
-        Frame(1, "{\"cmd\":\"SET_ACTIVITY\",\"args\":{\"pid\":" + Process.GetCurrentProcess().Id + ",\"activity\":" + activity + "},\"nonce\":\"" + Guid.NewGuid() + "\"}");
+        for (int i = 0; i < 2 && EnsureConnected(); i++)      // twice: the app may have been closed or restarted since the last game
+          if (Program.Try2(() => Frame(1, "{\"cmd\":\"SET_ACTIVITY\",\"args\":{\"pid\":" + Process.GetCurrentProcess().Id + ",\"activity\":" + activity + "},\"nonce\":\"" + Guid.NewGuid() + "\"}"))) { DiscordLink.Hide(); return; } else Disconnect();
+        DiscordLink.Show(Clip(g.Name, 110), from);            // no Discord app: straight to Discord, if it's linked
     });
   }
 
@@ -52,10 +54,14 @@ static class Discord {
   public static void Clear() {
     if (Program.Linux) return;
     Do(() => {
+        DiscordLink.Hide();
         if (pipe == null || !pipe.IsConnected) return;
         Frame(1, "{\"cmd\":\"SET_ACTIVITY\",\"args\":{\"pid\":" + Process.GetCurrentProcess().Id + ",\"activity\":null},\"nonce\":\"" + Guid.NewGuid() + "\"}");
     });
   }
+
+  // The switch, the account or the ID was changed: what shows on Discord follows right away
+  public static void Again() { var g = PlayTracker.Shown; if (Ready && g != null) Playing(g); else Clear(); }
 
   static bool EnsureConnected() {
     if (pipe != null && pipe.IsConnected) return true;

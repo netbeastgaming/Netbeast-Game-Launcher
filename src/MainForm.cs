@@ -1080,7 +1080,7 @@ class MainForm : Form {
     Sensor.WantFps(false);
     Sensor.StopLocalFps();
     Sensor.RequestStop();
-    Voice.Quit();
+    Voice.Quit(); DiscordLink.Quit();
     tray.Visible = false; tray.Dispose(); statsTimer.Dispose();
     base.OnFormClosed(e);
   }
