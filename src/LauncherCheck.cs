@@ -39,10 +39,10 @@ static class LauncherCheck {
       if (!LauncherCloser.IsOpen(store)) { lock (all) { var g = For(store); g.Idle = DateTime.UtcNow; g.Written = -1; g.Said = ""; if (g.Used && DateTime.UtcNow - g.Use > TimeSpan.FromMinutes(3)) { g.Used = false; Save(); } } continue; }
       if (!looked) { looked = true; game = FpsWatch.RunningGame(); }
       Seen s; lock (all) s = For(store); long w = InstallWatch.Written(store); bool writing = w >= 0 && s.Written >= 0 && w - s.Written > 3000000; s.Written = w;
-      var k = new Look { Steam = store == "Steam", Used = s.Used, Autostart = !Settings.CloseStartupLaunchers && LauncherStartup.Starts(store) }; LauncherCloser.Windows(store, out k.Showing, out k.Minimized); k.Busy = game != null ? "a game is running (" + game.Name + ")" : Busy(store) ?? (writing ? "it's downloading" : null);
+      var k = new Look { Steam = store == "Steam", Used = s.Used, Autostart = !Settings.CloseStartupLaunchers && LauncherStartup.Starts(store) }; LauncherCloser.Windows(store, out k.Showing, out k.Minimized); k.Busy = For(store, game) ? "a game is running (" + game.Name + ")" : Busy(store) ?? (writing ? "it's downloading" : null);
       var now = DateTime.UtcNow; if (k.Busy != null) s.Idle = now; k.Idle = (int)(now - s.Idle).TotalSeconds; int may = Allowed(k);
       if (k.Busy != null || may < 0 || k.Idle < may || now < s.Until) { var why = k.Busy ?? (may < 0 ? (k.Showing ? "its window is open" : "it's set to start with Windows") : null); if (k.Busy == null && may < 0 && !k.Showing) Tip(store); if (why != null && why != s.Said) { s.Said = why; LauncherCloser.Log(store + " stays: " + why); } continue; }
-      if (FpsWatch.RunningGame() != null || Busy(store) != null) continue;                     // once more, right before
+      if (For(store, FpsWatch.RunningGame()) || Busy(store) != null) continue;                     // once more, right before
       int n = LauncherCloser.Close(store); s.Idle = now; s.Until = now.AddMinutes(5); s.Said = ""; Thread.Sleep(10000);
       LauncherCloser.Log(store + " wasn't needed for " + k.Idle / 60 + " min: " + (n == 0 ? "couldn't be closed" : LauncherCloser.IsOpen(store) ? "asked to close, still open" : "closed"));
     }
@@ -52,9 +52,12 @@ static class LauncherCheck {
   static void Tip(string store) {
     var f = Path.Combine(Program.DataDir, "startup-tips.txt"); if (File.Exists(f) && File.ReadAllLines(f).Contains(store)) return; File.AppendAllText(f, store + Environment.NewLine); var c = Startup; if (c != null) c(store);
   }
+  // Does the game that's on have anything to do with this launcher? Steam and Epic are only kept for their own games (and ones you added yourself: those can be from anywhere).
+  // The others stay during any game, because Steam and Epic sell games that need them
+  internal static bool For(string store, Game g) { return g != null && ((store != "Steam" && store != "Epic") || g.Store == store || g.Store == "Added" || (g.Target ?? "").StartsWith("heroic://")); }
   // What needs this launcher, besides a game that's running
   static string Busy(string store) {
-    if (PlayTracker.Current != null || PlayTracker.Pending != null) return "a game is starting"; if (LauncherCloser.Watching(store)) return "a game was started with it"; if (LauncherCloser.AskedFor) return "you asked to see it"; if (InstallWatch.On(store)) return "it's installing a game";
+    if (For(store, PlayTracker.Current) || For(store, PlayTracker.Pending)) return "a game is starting"; if (LauncherCloser.Watching(store)) return "a game was started with it"; if (LauncherCloser.AskedFor) return "you asked to see it"; if (InstallWatch.On(store)) return "it's installing a game";
     if (store != "Steam") return null;
     return Installs.SteamPlaying() ? "a Steam game is running" : SteamDock.Running ? "a chat is open" : FileCheck.Any ? "it's checking a game's files" : Installs.List().Any(j => j.Game.Store == "Steam" && j.Now == Install.State.Working) ? "it's installing a game" : GameUpdate.SteamWorking() ? "it's downloading" : null;
   }

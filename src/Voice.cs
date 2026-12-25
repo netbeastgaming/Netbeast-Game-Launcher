@@ -23,6 +23,7 @@ static class Voice {
   static string[] AllMedia { get { return NextWords.Concat(PrevWords).Concat(PauseWords).Concat(ResumeWords).ToArray(); } }
 
   public static bool Listening { get; private set; }
+  public static bool KeyTaken;                       // the on/off key belongs to another app
   public static string Problem = "";                // why voice commands couldn't start ("" = fine)
   public static Action<Game> OnOpen;                 // called on the window's thread
   public static Action<Game> OnClose;                // null game = whichever game is running

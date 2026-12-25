@@ -337,7 +337,7 @@ static class StoreIcons {
           using (var dark = new SolidBrush(c)) { g.FillRectangle(dark, 7, 12.5f, 5, 2); g.FillRectangle(dark, 8.5f, 11, 2, 5); g.FillEllipse(dark, 15, 11, 2.5f, 2.5f); g.FillEllipse(dark, 17.5f, 13.5f, 2.5f, 2.5f); }
         }
       } else {                              // initials of the store's name
-        var text = store == "Battle.net" ? "B" : store == "Xbox" ? "X" : store == "Ubisoft" ? "U" : store == "Rockstar" ? "R" : store == "Amazon" ? "a" : store.Length <= 3 ? store : store.Substring(0, 1);
+        var text = store == "Battle.net" ? "B" : store == "Xbox" ? "X" : store == "Ubisoft" ? "U" : store == "Rockstar" ? "R" : store == "Amazon" ? "a" : OtherStores.Is(store) && store.Contains(" ") ? store.Substring(0, 1) + store[store.IndexOf(' ') + 1] : store.Length <= 3 ? store : store.Substring(0, 1);
         var f = Theme.Font(text.Length >= 3 ? 7f : text.Length == 2 ? 8.5f : 11f, FontStyle.Bold);   // shared font: not disposed
         using (var mid = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
           g.DrawString(text, f, Brushes.White, new RectangleF(0, 1, Size, Size), mid);

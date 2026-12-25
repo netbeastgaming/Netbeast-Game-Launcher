@@ -40,7 +40,7 @@ class MainForm : Form {
   // the summary bar under the games: the persistent "N games · …" line; the status line (bottom bar) is only for one-off task messages
   readonly Label summaryBar = new Label { Dock = DockStyle.Bottom, Height = 30, ForeColor = Theme.Dim, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(22, 0, 0, 0) };
   // the running game's FPS, shown in the sidebar under the star legend (moved here from the bottom bar)
-  readonly Label sideFps = new Label { Dock = DockStyle.Bottom, AutoSize = false, Height = 26, Padding = new Padding(20, 0, 4, 0), ForeColor = Theme.Dim, Font = Theme.Font(9f, FontStyle.Bold), TextAlign = ContentAlignment.MiddleLeft, Visible = false };
+  readonly FpsLine sideFps = new FpsLine { Dock = DockStyle.Bottom, Height = 26, Font = Theme.Font(9f, FontStyle.Bold), Visible = false };
   DateTime statusStamp;                   // when the status text last changed, so a finished task's message can time out
   string voicePrompt = "";                // the "Listening…" prompt text, which stays while voice is actually listening
   readonly System.Windows.Forms.Timer statusRevert = new System.Windows.Forms.Timer { Interval = 1000 };
@@ -244,7 +244,7 @@ class MainForm : Form {
     var rescan = Theme.MenuButton("\u21BB  Rescan library", 186, 30); rescan.Margin = new Padding(0, 0, 0, 2); rescan.Click += delegate { Rescan(false, true); };
     updatesMenu = Theme.MenuButton("\u2B07  Updates & Downloads", 186, 30); updatesMenu.Margin = new Padding(0, 0, 0, 2); updatesMenu.Click += delegate { UpdatesWindow.Open(this, games); };
     Action room = () => { float want = updatesMenu.Width < 215 ? 8.5f : 10; if (updatesMenu.Font.Size != want) updatesMenu.Font = Theme.Font(want); }; updatesMenu.SizeChanged += delegate { room(); }; room();      // room for the number beside it
-    ownedMenu = Theme.MenuButton("\u2601  Not installed", 186, 30); ownedMenu.Margin = new Padding(0, 0, 0, 2); ownedMenu.Click += delegate { Docking.Hide(); filter = filter == "owned" ? "All" : "owned"; ShowGames(); };
+    ownedMenu = Theme.MenuButton("\u2601  Not installed", 186, 30); ownedMenu.Margin = new Padding(0, 0, 0, 2); ownedBack = ownedMenu.BackColor; ownedMenu.Click += delegate { Docking.Hide(); filter = "owned"; driveFilter = null; if (search.Text != "") search.Text = ""; ShowGames(); };
     updatesMenu.Paint += (o, e) => {                        // how many are waiting, in a small gold pill
       if (updatesCount == 0) return;
       var t = updatesCount > 99 ? "99+" : updatesCount.ToString(); var font = Theme.Font(8.5f, FontStyle.Bold); int w = Math.Max(20, TextRenderer.MeasureText(t, font).Width + 6), h = 18;
@@ -1049,14 +1049,23 @@ class MainForm : Form {
   }
 
   // The clip button's key: only taken from other apps while it's turned on
-  const int HOTKEY_CLIP = 0xB1E; bool clipKeyOn;
+  const int HOTKEY_CLIP = 0xB1E, HOTKEY_VOICE = 0xB1F; bool clipKeyOn, voiceKeyOn;
   void RegisterClipKey() {
-    if (Program.Linux || sampleMode || !IsHandleCreated) return; if (clipKeyOn) { Program.Try(() => UnregisterHotKey(Handle, HOTKEY_CLIP)); clipKeyOn = false; } Clips.KeyTaken = false; if (!Settings.ClipOn) return;
-    var k = Clips.Picked; Program.Try(() => clipKeyOn = RegisterHotKey(Handle, HOTKEY_CLIP, k.Mod | 0x4000, k.Vk)); Clips.KeyTaken = !clipKeyOn;      // 0x4000: holding it down counts once
+    if (Program.Linux || sampleMode || !IsHandleCreated) return; uint mod, vk;
+    if (clipKeyOn) Program.Try(() => UnregisterHotKey(Handle, HOTKEY_CLIP)); if (voiceKeyOn) Program.Try(() => UnregisterHotKey(Handle, HOTKEY_VOICE)); clipKeyOn = voiceKeyOn = Clips.KeyTaken = Voice.KeyTaken = false;
+    if (Settings.ClipOn && HotKeys.Parse(Settings.ClipKey, out mod, out vk)) { uint a = mod, b = vk; Program.Try(() => clipKeyOn = RegisterHotKey(Handle, HOTKEY_CLIP, a | 0x4000, b)); Clips.KeyTaken = !clipKeyOn; }      // 0x4000: holding it down counts once
+    if (HotKeys.Parse(Settings.VoiceKey, out mod, out vk)) { uint a = mod, b = vk; Program.Try(() => voiceKeyOn = RegisterHotKey(Handle, HOTKEY_VOICE, a | 0x4000, b)); Voice.KeyTaken = !voiceKeyOn; }
+  }
+  // The voice key: off when it's listening, on when it isn't
+  void SwitchVoice() {
+    if (Settings.Minimal) { ClipNote.Pop("Voice commands", "They\u2019re off in minimal mode."); return; }
+    Settings.VoiceCommands = !Settings.VoiceCommands; Settings.Save(); ApplyVoice(false);
+    ClipNote.Pop(Settings.VoiceCommands ? "Voice commands on" : "Voice commands off", Settings.VoiceCommands ? "Say " + (Settings.VoiceWake ? "\u201CNetbeast, open\u201D" : "\u201COpen\u201D") + " and a game\u2019s name." : "Press " + Settings.VoiceKey + " to turn them on again.");
   }
 
   protected override void WndProc(ref Message m) {
     base.WndProc(ref m);
+    if (m.Msg == WM_HOTKEY && m.WParam.ToInt32() == HOTKEY_VOICE) Program.Try(SwitchVoice);
     if (m.Msg == WM_HOTKEY && m.WParam.ToInt32() == HOTKEY_CLIP) Clips.Take((title, text) => ui.Post(delegate { if (!IsDisposed) ClipNote.Pop(title, text); }, null));
     // Windows re-creates the notification area (Explorer restart, etc.) and drops our tray icon - put it back.
     if (wmTaskbarCreated != 0 && m.Msg == wmTaskbarCreated) Program.Try(() => { tray.Visible = false; tray.Visible = true; });
@@ -1079,7 +1088,7 @@ class MainForm : Form {
 
   protected override void OnFormClosed(FormClosedEventArgs e) {
     hoverWait.Stop(); HoverCard.HideNow();
-    if (hotkeyOn) Program.Try(() => UnregisterHotKey(Handle, HOTKEY_QUICK)); if (clipKeyOn) Program.Try(() => UnregisterHotKey(Handle, HOTKEY_CLIP));
+    if (hotkeyOn) Program.Try(() => UnregisterHotKey(Handle, HOTKEY_QUICK)); if (clipKeyOn) Program.Try(() => UnregisterHotKey(Handle, HOTKEY_CLIP)); if (voiceKeyOn) Program.Try(() => UnregisterHotKey(Handle, HOTKEY_VOICE));
     Overlay.Close();
     Sensor.WantFps(false);
     Sensor.StopLocalFps();
@@ -1153,6 +1162,7 @@ class MainForm : Form {
   // Ubisoft's button also has Ubisoft's games you own on Steam or Epic (they're under those as well)
   static bool InStore(Game g, string store) { return g.Store == store || (store == "Ubisoft" && LauncherCloser.ViaUbisoft(g)); }
   void ShowTabs() {
+    if (ownedMenu != null) { var c = filter == "owned" ? Theme.Accent : ownedBack; if (ownedMenu.BackColor != c) ownedMenu.BackColor = c; }
     counts.Clear();
     counts["All"] = games.Count(g => !Settings.Hidden.Contains(g.Store));
     foreach (var s in stores.Skip(1)) counts[s] = s == "Favorites" ? games.Count(g => !Settings.Hidden.Contains(g.Store) && Settings.Favorites.Contains(g.Key)) : games.Count(g => InStore(g, s) && !Settings.Hidden.Contains(g.Store));
@@ -1218,10 +1228,10 @@ class MainForm : Form {
       Overlay.Update(fps >= 0 && game != null, fps, s.CpuTemp, s.Cpu, s.Gpu, s.GpuTemp);   // the on-screen overlay, shown only over the game
       if (fps >= 0 && game != null) {
         sideFps.ForeColor = fps >= 60 ? Color.FromArgb(70, 230, 140) : fps >= 30 ? Theme.Gold : Color.FromArgb(255, 100, 100);
-        sideFps.Text = "\u25B6 " + game + "   \u2022   " + fps + " FPS"; sideFps.Visible = true;
+        sideFps.Say(game, fps + " FPS"); sideFps.Visible = true;
       } else if (noFps != null) {
-        sideFps.ForeColor = Theme.Dim; sideFps.Text = "\u25B6 " + noFps + "  \u2014  FPS off"; sideFps.Visible = true;
-      } else { sideFps.Visible = false; sideFps.Text = ""; }
+        sideFps.ForeColor = Theme.Dim; sideFps.Say(noFps, "FPS off"); sideFps.Visible = true;
+      } else { sideFps.Visible = false; }
     }));
   }
 
@@ -1315,7 +1325,7 @@ class MainForm : Form {
 
   void OpenSpace() { OpenStorage(1); }
   // how many games were updated lately, on the menu row; and the dots on the tiles
-  Button updatesMenu, ownedMenu;
+  Button updatesMenu, ownedMenu; Color ownedBack;
 int updatesCount;
   void UpdatesChanged() {
     if (IsDisposed || updatesMenu == null) return;
@@ -1869,6 +1879,19 @@ int updatesCount;
   internal void ShowSamplePlaying(Game g) { PlayTracker.Current = g; PlayTracker.Started = DateTime.Now.AddMinutes(-23).AddSeconds(-7); PlayTracker.Detected = true; PlayChanged(); }
   internal void ShowSampleStarting(Game g) { PlayTracker.Current = g; PlayTracker.Started = DateTime.Now.AddSeconds(-6); PlayTracker.Detected = false; PlayChanged(); }
   internal void ShowSample(List<Game> list) { sampleMode = true; scanRound++; statsTimer.Stop(); games = list; scanning = false; ShowGames(); }
+}
+
+// "> Game   60 FPS": a long name is cut short, the number always fits
+class FpsLine : Control {
+  string game = "", value = "";
+  public FpsLine() { SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true); }
+  public void Say(string g, string v) { if (g == game && v == value) { Invalidate(); return; } game = g; value = v; Text = g + " " + v; Invalidate(); }
+  protected override void OnPaint(PaintEventArgs e) {
+    e.Graphics.Clear(Parent != null ? Parent.BackColor : BackColor); const TextFormatFlags f = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding;
+    int w = TextRenderer.MeasureText(e.Graphics, value, Font, Size.Empty, f).Width, left = 20, room = Width - left - 8 - w - 10; if (room < 0) room = 0;
+    var name = "\u25B6 " + game; int n = Math.Min(room, TextRenderer.MeasureText(e.Graphics, name, Font, Size.Empty, f).Width);
+    TextRenderer.DrawText(e.Graphics, name, Font, new Rectangle(left, 0, n, Height), ForeColor, f | TextFormatFlags.EndEllipsis); TextRenderer.DrawText(e.Graphics, value, Font, new Rectangle(left + n + 10, 0, w + 4, Height), ForeColor, f);
+  }
 }
 
 class GameGrid : FlowLayoutPanel {

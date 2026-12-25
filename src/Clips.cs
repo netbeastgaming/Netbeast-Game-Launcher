@@ -11,9 +11,6 @@ using System.Windows.Forms;
 
 static class Clips {
   public static string List { get { return Path.Combine(Program.DataDir, "moments.txt"); } }
-  public class Key { public string Name; public uint Mod, Vk; }
-  public static readonly Key[] Keys = { new Key { Name = "Ctrl+Alt+C", Mod = 3, Vk = 0x43 }, new Key { Name = "Ctrl+Alt+M", Mod = 3, Vk = 0x4D }, new Key { Name = "Ctrl+Shift+F9", Mod = 6, Vk = 0x78 }, new Key { Name = "Alt+F10", Mod = 1, Vk = 0x79 }, new Key { Name = "F9", Mod = 0, Vk = 0x78 }, new Key { Name = "F10", Mod = 0, Vk = 0x79 }, new Key { Name = "Pause", Mod = 0, Vk = 0x13 } };
-  public static Key Picked { get { return Keys.FirstOrDefault(k => k.Name == Settings.ClipKey) ?? Keys[0]; } }
   public static event Action KeyChanged; public static void Tell() { var h = KeyChanged; if (h != null) h(); }
   public static bool KeyTaken;                                  // another app has it
   static int busy; static DateTime last;

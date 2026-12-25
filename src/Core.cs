@@ -173,7 +173,7 @@ static class Settings {
   public static HashSet<string> Subscriptions = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // game keys you have through a subscription (Game Pass, EA Play, Ubisoft+)
   public static List<string> WishlistExtra = new List<string>();                                     // free-text wishlist entries (games not in the library)
   public static bool DiscordRpc = false;                                                             // show the game you're playing on your Discord profile (linked to Discord, or with the Discord app open)
-  public static bool ObsOn = false, ClipOn = false; public static string ClipKey = "Ctrl+Alt+C";      // OBS connected; the clip button and its key
+  public static bool ObsOn = false, ClipOn = false; public static string ClipKey = "Ctrl+Alt+C", VoiceKey = "";      // OBS connected; the clip button and its key
   public static bool StoreSaves = false;                                                             // Epic's and GOG's cloud saves, for games started without their launcher
   public static string SkipVersion = "";                                                             // the version you went back from: not offered again
   public static bool DiscordIdle = false;                                                            // and Netbeast itself when no game is running
@@ -277,6 +277,7 @@ static class Settings {
         else if (k == "obsOn") ObsOn = v == "1";
         else if (k == "clipOn") ClipOn = v == "1";
         else if (k == "clipKey") ClipKey = v;
+        else if (k == "voiceKey") VoiceKey = v;
         else if (k == "storeSaves") StoreSaves = v == "1";
         else if (k == "skipVersion") SkipVersion = v.Trim();
         else if (k == "discordIdle") DiscordIdle = v == "1";
@@ -363,7 +364,7 @@ static class Settings {
   public static void Save() {
     if (Frozen) return;
     try {
-      var lines = new List<string> { Since12, "city=" + City, "autoClose=" + (AutoClose ? "1" : "0"), "checkUpdates=" + (CheckUpdates ? "1" : "0"), "showNews=" + (ShowNews ? "1" : "0"), "driveRescan=" + (DriveRescan ? "1" : "0"), "controller=" + (Controller ? "1" : "0"), "epicDirect=" + (EpicDirect ? "1" : "0"), "steamDirect=" + (SteamDirect ? "1" : "0"), "listView=" + (ListView ? "1" : "0"), "cpuTemp=" + (CpuTemp ? "1" : "0"), "theme=" + Theme, "accent=" + Accent, "priority=" + Priority, "monitor=" + Monitor, "lastBounds=" + LastBounds, "hidden=" + string.Join(",", Hidden.ToArray()), "favorites=" + string.Join("|", Favorites.ToArray()), "wishlist=" + string.Join("|", Wishlist.ToArray()), "hiddenGames=" + string.Join("|", HiddenGames.ToArray()), "subscriptions=" + string.Join("|", Subscriptions.ToArray()), "discordRpc=" + (DiscordRpc ? "1" : "0"), "obsOn=" + (ObsOn ? "1" : "0"), "clipOn=" + (ClipOn ? "1" : "0"), "clipKey=" + ClipKey, "storeSaves=" + (StoreSaves ? "1" : "0"), "skipVersion=" + SkipVersion, "discordIdle=" + (DiscordIdle ? "1" : "0"), "discordAppId=" + DiscordAppId, "discordAnnounce=" + (DiscordAnnounce ? "1" : "0"), "discordAnnounceWebhook=" + DiscordAnnounceWebhook, "completion=" + string.Join("|", Completion.Select(kv => kv.Key + ">" + kv.Value).ToArray()), "ratings=" + string.Join("|", Ratings.Select(kv => kv.Key + ">" + kv.Value).ToArray()), "sort=" + Sort, "backupDir=" + BackupDir, "autoBackup=" + (AutoBackup ? "1" : "0"), "hoverCard=" + (HoverCard ? "1" : "0"), "transparent=" + (Transparent ? "1" : "0"), "opacity=" + OpacityLevel, "hidusbf=" + HidusbfSetup, "streamerMode=" + (StreamerMode ? "1" : "0"), "helperAtStartup=" + (HelperAtStartup ? "1" : "0"), "perfGroup=" + (PerfGroupJoined ? "1" : "0"), "overlay=" + (Overlay ? "1" : "0"), "overlayCorner=" + OverlayCorner, "minimizeLaunchers=" + (MinimizeLaunchers ? "1" : "0"), "streamTwitch=" + (StreamTwitch ? "1" : "0"), "streamOnlyLive=" + (StreamOnlyLive ? "1" : "0"),
+      var lines = new List<string> { Since12, "city=" + City, "autoClose=" + (AutoClose ? "1" : "0"), "checkUpdates=" + (CheckUpdates ? "1" : "0"), "showNews=" + (ShowNews ? "1" : "0"), "driveRescan=" + (DriveRescan ? "1" : "0"), "controller=" + (Controller ? "1" : "0"), "epicDirect=" + (EpicDirect ? "1" : "0"), "steamDirect=" + (SteamDirect ? "1" : "0"), "listView=" + (ListView ? "1" : "0"), "cpuTemp=" + (CpuTemp ? "1" : "0"), "theme=" + Theme, "accent=" + Accent, "priority=" + Priority, "monitor=" + Monitor, "lastBounds=" + LastBounds, "hidden=" + string.Join(",", Hidden.ToArray()), "favorites=" + string.Join("|", Favorites.ToArray()), "wishlist=" + string.Join("|", Wishlist.ToArray()), "hiddenGames=" + string.Join("|", HiddenGames.ToArray()), "subscriptions=" + string.Join("|", Subscriptions.ToArray()), "discordRpc=" + (DiscordRpc ? "1" : "0"), "obsOn=" + (ObsOn ? "1" : "0"), "clipOn=" + (ClipOn ? "1" : "0"), "clipKey=" + ClipKey, "voiceKey=" + VoiceKey, "storeSaves=" + (StoreSaves ? "1" : "0"), "skipVersion=" + SkipVersion, "discordIdle=" + (DiscordIdle ? "1" : "0"), "discordAppId=" + DiscordAppId, "discordAnnounce=" + (DiscordAnnounce ? "1" : "0"), "discordAnnounceWebhook=" + DiscordAnnounceWebhook, "completion=" + string.Join("|", Completion.Select(kv => kv.Key + ">" + kv.Value).ToArray()), "ratings=" + string.Join("|", Ratings.Select(kv => kv.Key + ">" + kv.Value).ToArray()), "sort=" + Sort, "backupDir=" + BackupDir, "autoBackup=" + (AutoBackup ? "1" : "0"), "hoverCard=" + (HoverCard ? "1" : "0"), "transparent=" + (Transparent ? "1" : "0"), "opacity=" + OpacityLevel, "hidusbf=" + HidusbfSetup, "streamerMode=" + (StreamerMode ? "1" : "0"), "helperAtStartup=" + (HelperAtStartup ? "1" : "0"), "perfGroup=" + (PerfGroupJoined ? "1" : "0"), "overlay=" + (Overlay ? "1" : "0"), "overlayCorner=" + OverlayCorner, "minimizeLaunchers=" + (MinimizeLaunchers ? "1" : "0"), "streamTwitch=" + (StreamTwitch ? "1" : "0"), "streamOnlyLive=" + (StreamOnlyLive ? "1" : "0"),
       "steamChatApp=" + (SteamChatApp ? "1" : "0"), "closeStartupLaunchers=" + (CloseStartupLaunchers ? "1" : "0"), "downloadLimit=" + DownloadLimit, "holdPlaying=" + (HoldPlaying ? "1" : "0"), "holdStreaming=" + (HoldStreaming ? "1" : "0"), "introSound=" + (IntroSound ? "1" : "0"), "streamPlaying=" + StreamPlayingTitle, "streamIdle=" + StreamIdleTitle, "streamKick=" + (StreamKick ? "1" : "0"), "streamYouTube=" + (StreamYouTube ? "1" : "0"), "streamRumble=" + (StreamRumble ? "1" : "0"), "streamTikTok=" + (StreamTikTok ? "1" : "0"), "tiktokCategories=" + TikTokCategories, "playerSpotify=" + PlayerSpotify, "playerOpen=" + (PlayerOpen ? "1" : "0"), "miniPlayer=" + (MiniPlayer ? "1" : "0"), "menuSounds=" + (MenuSounds ? "1" : "0"), "sendCrashReports=" + (SendCrashReports ? "1" : "0"), "crashWebhook=" + CrashWebhook, "minimalMode=" + (Minimal ? "1" : "0"), "friendsOpen=" + (FriendsOpen ? "1" : "0"), "friendsOffline=" + (FriendsOffline ? "1" : "0"), "streamPrivate=" + (StreamPrivate ? "1" : "0"), "discordDocked=" + (DiscordDocked ? "1" : "0"), "steamChatDocked=" + (SteamChatDocked ? "1" : "0"), "defenderAsked=" + (DefenderAsked ? "1" : "0"), "useAntiMicro=" + (UseAntiMicro ? "1" : "0"), "holidayThemes=" + (HolidayThemes ? "1" : "0"), "voiceCommands=" + (VoiceCommands ? "1" : "0"), "voiceWake=" + (VoiceWake ? "1" : "0"),
       "streamChangeTitle=" + (StreamChangeTitle ? "1" : "0"), "streamIdleCategory=" + StreamIdleCategory, "profiles=" + string.Join("\t", Profiles.Select(kv => kv.Key + "|" + kv.Value).ToArray()),
       "wrappedShown=" + WrappedShown, "voiceDevice=" + VoiceDevice, "voiceStrictness=" + VoiceStrictness, "voiceGames=" + (VoiceGames ? "1" : "0"), "voiceConfirmOpen=" + (VoiceConfirmOpen ? "1" : "0"), "displayProfilesOn=" + (DisplayProfilesOn ? "1" : "0"), "displayProfiles=" + string.Join("\t", DisplayProfiles.Select(kv => kv.Key + "|" + kv.Value).ToArray()) };
@@ -418,6 +419,22 @@ static class Theme {
       case "Amazon": return Color.FromArgb(0, 168, 225);
       case "Xbox": return Color.FromArgb(16, 124, 16);
       case "itch.io": return Color.FromArgb(250, 90, 95);
+      case "Riot Games": return Color.FromArgb(208, 40, 46);
+      case "HoYoPlay": return Color.FromArgb(72, 104, 208);
+      case "Minecraft": return Color.FromArgb(70, 140, 60);
+      case "Roblox": return Color.FromArgb(88, 94, 108);
+      case "Meta Quest": return Color.FromArgb(0, 110, 220);
+      case "Humble": return Color.FromArgb(190, 58, 46);
+      case "Game Jolt": return Color.FromArgb(44, 140, 80);
+      case "IndieGala": return Color.FromArgb(180, 46, 90);
+      case "Google Play": return Color.FromArgb(0, 135, 95);
+      case "STOVE": return Color.FromArgb(236, 90, 30);
+      case "Viveport": return Color.FromArgb(0, 140, 170);
+      case "Big Fish": return Color.FromArgb(0, 110, 170);
+      case "Legacy Games": return Color.FromArgb(130, 90, 50);
+      case "LoadingBay": return Color.FromArgb(200, 60, 60);
+      case "Robot Cache": return Color.FromArgb(90, 80, 180);
+      case "Hikari Field": return Color.FromArgb(190, 80, 140);
       case "Emulators": return Color.FromArgb(0, 150, 136);
       default: return Accent;
     }
