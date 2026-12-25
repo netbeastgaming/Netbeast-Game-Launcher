@@ -53,8 +53,9 @@ class ClipNote : Form {
   static ClipNote now; readonly System.Windows.Forms.Timer end = new System.Windows.Forms.Timer { Interval = 3500 };
   ClipNote(string title, string text) {
     FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.Manual; ShowInTaskbar = false; TopMost = true; BackColor = Color.FromArgb(18, 18, 24); ForeColor = Color.White;
-    var t = new Label { Text = title, AutoSize = true, Location = new Point(18, 12), Font = Theme.Font(12, FontStyle.Bold), ForeColor = Color.FromArgb(120, 220, 140) }; var d = new Label { Text = text, AutoSize = true, MaximumSize = new Size(300, 0), Location = new Point(18, 38), Font = Theme.Font(9.5f), ForeColor = Color.Gainsboro, UseMnemonic = false };
-    Controls.Add(t); Controls.Add(d); ClientSize = new Size(336, 38 + d.GetPreferredSize(new Size(300, 0)).Height + 14); using (var p = Theme.Round(new RectangleF(0, 0, Width, Height), 10)) Region = new Region(p);
+    var t = new Label { Text = title, AutoSize = true, Location = new Point(18, 12), Font = Theme.Font(12, FontStyle.Bold), ForeColor = Color.FromArgb(120, 220, 140) }; var f = Theme.Font(9.5f); int tall = TextRenderer.MeasureText(text, f, new Size(290, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + 6;
+    var d = new Label { Text = text, AutoSize = false, Bounds = new Rectangle(18, 38, 306, tall), Font = f, ForeColor = Color.Gainsboro, UseMnemonic = false };
+    Controls.Add(t); Controls.Add(d); ClientSize = new Size(336, 38 + tall + 12); using (var p = Theme.Round(new RectangleF(0, 0, Width, Height), 10)) Region = new Region(p);
     end.Tick += delegate { Close(); }; FormClosed += delegate { end.Dispose(); if (now == this) now = null; };
   }
   protected override bool ShowWithoutActivation { get { return true; } }

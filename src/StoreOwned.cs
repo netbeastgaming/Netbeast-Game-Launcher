@@ -1,4 +1,4 @@
-// Netbeast - the Epic, EA and Ubisoft games you own but haven't installed. (Steam's are in SteamOwned.cs, GOG's in Gog.cs.)
+// Netbeast - the Epic, Amazon, EA and Ubisoft games you own but haven't installed. (Steam's are in SteamOwned.cs, GOG's in Gog.cs.)
 // Epic: with the Epic sign-in from Settings. EA and Ubisoft: you sign in on their own page in StoreSignInWindow, and that page hands over the list of your games:
 // no password and no key ever reaches Netbeast. The lists are kept in owned-<store>.txt.
 using System;
@@ -16,8 +16,8 @@ static class StoreOwned {
   public class Own { public string Id = "", Name = "", Link = "", Ns = "", Item = ""; }      // Link: what to install it with (Ubisoft: its number, EA: its content id)
   static readonly object gate = new object(), asking = new object();
   static readonly Dictionary<string, List<Own>> lists = new Dictionary<string, List<Own>>(); static readonly Dictionary<string, Game> cards = new Dictionary<string, Game>();
-  static DateTime epicAt = DateTime.MinValue;
-  public static readonly string[] Stores = { "Epic", "EA", "Ubisoft" };
+  static DateTime epicAt = DateTime.MinValue, amazonAt = DateTime.MinValue;
+  public static readonly string[] Stores = { "Epic", "EA", "Ubisoft", "Amazon" };
   public static event Action Changed;
 
   static string FileFor(string store) { return Path.Combine(Program.DataDir, "owned-" + store.ToLowerInvariant() + ".txt"); }
@@ -44,6 +44,7 @@ static class StoreOwned {
   // Background thread: Epic's list, every few hours at most
   public static void Refresh() {
     lock (asking) {
+      Program.Try(() => { lock (gate) if (Program.Linux || !AmazonAccount.SignedIn || DateTime.UtcNow - amazonAt < TimeSpan.FromHours(3)) return; Amazon(); });
       lock (gate) if (DateTime.UtcNow - epicAt < TimeSpan.FromHours(3)) return;
       if (Program.Linux || !EpicAccount.SignedIn) return;
       List<Own> all; try { all = EpicAccount.Library(); } catch { return; }                   // offline, or the sign-in ran out: the last list stays
@@ -54,6 +55,7 @@ static class StoreOwned {
       if (EpicAccount.SignedIn) Keep("Epic", Named(all));
     }
   }
+  public static void Amazon() { var l = AmazonAccount.Library(); lock (gate) amazonAt = DateTime.UtcNow; if (AmazonAccount.SignedIn) Keep("Amazon", l); }
   static List<Own> Named(List<Own> all) {
     var o = new List<Own>(); var seen = new HashSet<string>();
     foreach (var x in all) { var i = EpicArt.Find(x.Id, x.Ns, x.Item); if (i == null || i.Extra || !seen.Add(x.Item)) continue; o.Add(new Own { Id = x.Id, Name = i.Title, Ns = x.Ns, Item = x.Item }); }      // (add-ons are left out)
@@ -70,7 +72,7 @@ static class StoreOwned {
       foreach (var w in Load(store)) {
         if (ids.Contains(w.Id) || (w.Item != "" && ids.Contains(w.Item)) || (w.Link != "" && ids.Contains(w.Link)) || names.Contains(Key(w.Name)) || !seen.Add(w.Name)) continue;
         Game g; if (!cards.TryGetValue(store + w.Id, out g)) cards[store + w.Id] = g = new Game { Store = store, AppId = w.Id, NotInstalled = true };
-        g.Name = w.Name; g.Target = InstallLink(store, w); if (store == "Epic") { g.EpicNs = w.Ns; g.EpicItem = w.Item; } o.Add(g);
+        g.Name = w.Name; g.Target = InstallLink(store, w); if (store == "Epic" || store == "Amazon") { g.EpicNs = w.Ns; g.EpicItem = w.Item; } o.Add(g);
       }
     }
     return o;
@@ -78,6 +80,7 @@ static class StoreOwned {
   // Epic's documented "installer" request; EA's and Ubisoft's own links. Ubisoft: only when its number is known, else its launcher is opened
   internal static string InstallLink(string store, Own w) {
     if (store == "Epic") return "com.epicgames.launcher://apps/" + (w.Ns != "" && w.Item != "" ? Uri.EscapeDataString(w.Ns) + "%3A" + Uri.EscapeDataString(w.Item) + "%3A" : "") + Uri.EscapeDataString(w.Id) + "?action=installer";
+    if (store == "Amazon") return "amazon-games://";
     if (store == "EA") return "origin2://game/launch?offerIds=" + Uri.EscapeDataString(w.Link != "" ? w.Link : w.Id) + "&autoDownload=1";
     return Regex.IsMatch(w.Link, "^[0-9]+$") ? "uplay://install/" + w.Link : "uplay://";
   }
@@ -96,14 +99,14 @@ static class StoreOwned {
 class StoreSignInWindow : Form {
   readonly string store; readonly Label note = new Label(); readonly WebView2 view; bool done, went, asked; readonly System.Windows.Forms.Timer slow = new System.Windows.Forms.Timer { Interval = 30000 };
   public static string Folder(string store) { return Path.Combine(Program.DataDir, "store-signin", store.ToLowerInvariant()); }
-  static string Launcher(string store) { return store == "EA" ? "EA" : "Ubisoft"; }
+  static string Launcher(string store) { return store == "EA" ? "EA" : store == "Amazon" ? "Amazon" : "Ubisoft"; }
 
   // true when the list was read. Window thread
   public static bool Open(IWin32Window owner, string store) { try { using (var w = new StoreSignInWindow(store)) { w.ShowDialog(owner); return w.done; } } catch (Exception x) { MessageBox.Show(owner, "Couldn't open the sign-in page: " + x.Message, Launcher(store), MessageBoxButtons.OK, MessageBoxIcon.Information); return false; } }
   // Forgets the list and the page's own sign-in
   public static void SignOut(string store) {
     StoreOwned.Forget(store); var f = Folder(store);
-    ThreadPool.QueueUserWorkItem(delegate { for (int i = 0; i < 12 && Directory.Exists(f); i++) { try { Directory.Delete(f, true); } catch { Thread.Sleep(700); } } });
+    ThreadPool.QueueUserWorkItem(delegate { if (store == "Amazon") Program.Try(AmazonAccount.SignOut); for (int i = 0; i < 12 && Directory.Exists(f); i++) { try { Directory.Delete(f, true); } catch { Thread.Sleep(700); } } });
   }
 
   StoreSignInWindow(string which) {
@@ -121,12 +124,14 @@ class StoreSignInWindow : Form {
 
   async void Start() {
     try {
+      if (store == "Amazon" && AmazonAccount.SignedIn) { AmazonIn(null); return; }                 // only the list again
       WebView2Files.PrepareLoader(); Directory.CreateDirectory(Folder(store));
       var env = await CoreWebView2Environment.CreateAsync(null, Folder(store)); if (IsDisposed) return;
       view.Visible = true; await view.EnsureCoreWebView2Async(env); if (IsDisposed) return;
       var web = view.CoreWebView2; web.Settings.AreDevToolsEnabled = false; web.Settings.IsPasswordAutosaveEnabled = false;
       web.WebMessageReceived += (o, e) => { var h = Host(e.Source); if (h == (store == "EA" ? "www.ea.com" : "connect.ubisoft.com")) Program.Try(() => Got(e.TryGetWebMessageAsString())); };
       web.NewWindowRequested += (o, e) => { e.Handled = true; if (Host(e.Uri) != "") web.Navigate(e.Uri); };
+      if (store == "Amazon") { web.NavigationStarting += (o, e) => { var c = AmazonAccount.CodeIn(e.Uri); if (c == "") return; e.Cancel = true; AmazonIn(c); }; web.NavigationCompleted += (o, e) => { if (!IsDisposed && !asked) Say("Sign in on Amazon's own page below. Netbeast can't see your password. It shows up among your Amazon devices until you sign out here.", false); }; web.Navigate(AmazonAccount.Begin()); return; }
       web.NavigationStarting += (o, e) => { if (store == "Ubisoft" && ShopFront(e.Uri)) e.Cancel = true; };
       web.LaunchingExternalUriScheme += (o, e) => { e.Cancel = true; };
       web.NavigationCompleted += async (o, e) => { if (IsDisposed) return; if (!asked) Say("Sign in on " + Launcher(store) + "'s own page below. Netbeast can't see your password and only gets the list of your games.", false); if (store == "EA" && e.IsSuccess && Host(web.Source) == "www.ea.com") { asked = true; if (!went) Say("Checking if you're signed in\u2026", false); else { Say("Reading your games\u2026", false); slow.Start(); } try { await web.ExecuteScriptAsync(Pages.Ea); } catch { } } };
@@ -135,6 +140,10 @@ class StoreSignInWindow : Form {
     }
     catch (WebView2RuntimeNotFoundException) { Say("This needs Microsoft Edge WebView2, a free part of Windows. Install it from microsoft.com, then try again.", true); }
     catch (Exception x) { if (!IsDisposed) Say("Couldn't open the page: " + x.Message, true); }
+  }
+  void AmazonIn(string code) {
+    if (asked) return; asked = true; view.Visible = false; Say("Reading your games\u2026", false);
+    ThreadPool.QueueUserWorkItem(delegate { string bad = null; try { if (code != null) AmazonAccount.Finish(code); StoreOwned.Amazon(); } catch (Exception x) { bad = x.Message; } Program.Try(() => BeginInvoke((Action)(() => { if (IsDisposed) return; if (AmazonAccount.SignedIn) { done = true; DialogResult = DialogResult.OK; if (bad == null) { Close(); return; } } Say((AmazonAccount.SignedIn ? "You\u2019re signed in, but your games couldn\u2019t be read yet (" : "That didn\u2019t work (") + bad.TrimEnd('.') + "). Close this window and try again.", true); }))); });
   }
   void Got(string json) {
     if (done || IsDisposed || string.IsNullOrEmpty(json)) return; string why; var list = StoreOwned.Read(json, out why);

@@ -1358,7 +1358,7 @@ int updatesCount;
   }
   // Uninstall a game using its own uninstaller / the store, or Windows "Apps & features" as a fallback. Netbeast only deletes files itself for Epic games no launcher knows about, after asking.
   void Uninstall(Game g) {
-      if (Installs.Ours(g) && EpicManifest.For(g.Folder) != null) {            // no launcher knows it: Netbeast takes it away, going by Epic's list of its files
+      if (AmazonGames.Has(g) || (Installs.Ours(g) && EpicManifest.For(g.Folder) != null)) {            // no launcher knows it: Netbeast takes it away, going by Epic's list of its files
         if (MessageBox.Show(this, "Uninstall " + g.Name + "?\n\nThis deletes the game\u2019s files in " + g.Folder + ". Anything else in that folder, like mods or saves, stays.", "Uninstall " + g.Name, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
         if (PlayTracker.On(g) || Installs.For(g) != null) { status.Text = "Close " + g.Name + " first."; return; } status.Text = "Uninstalling " + g.Name + "\u2026";
         ThreadPool.QueueUserWorkItem(delegate { bool ok = false; Program.Try(() => ok = Installs.Uninstall(g)); ui.Post(delegate { if (IsDisposed) return; status.Text = ok ? g.Name + " is uninstalled." : "Couldn\u2019t uninstall " + g.Name + "."; Rescan(true); }, null); }); return;
@@ -1404,9 +1404,9 @@ int updatesCount;
 
     if (g.Store == "Steam" && !g.NotInstalled) about.DropDownItems.Add("\uD83D\uDCF0  What\u2019s new" + (GameNews.IsNew(g) ? "  \u2022" : "\u2026"), null, delegate { BeginInvoke((Action)(() => GameNewsWindow.Open(this, games, g))); });
     if (g.Store == "Steam" && !g.NotInstalled && !Program.Linux) manage.DropDownItems.Add("\uD83D\uDD27  Check its files", null, delegate { BeginInvoke((Action)(() => CheckFiles(g))); });
-    if (Installs.Ours(g) && EpicAccount.SignedIn) manage.DropDownItems.Add("\u2795  Add-ons (DLC)\u2026", null, delegate { BeginInvoke((Action)(() => { if (Installs.For(g) == null) { if (AddonsWindow.Open(this, g)) status.Text = "Installing add-ons for " + g.Name + "."; } else InstallWindow.Open(this, g); })); });
+    if (Installs.EpicOurs(g) && EpicAccount.SignedIn) manage.DropDownItems.Add("\u2795  Add-ons (DLC)\u2026", null, delegate { BeginInvoke((Action)(() => { if (Installs.For(g) == null) { if (AddonsWindow.Open(this, g)) status.Text = "Installing add-ons for " + g.Name + "."; } else InstallWindow.Open(this, g); })); });
     if (GameMove.Can(g)) manage.DropDownItems.Add("\u21C4  Move to another drive\u2026", null, delegate { BeginInvoke((Action)(() => { if (PlayTracker.On(g)) { status.Text = "Close " + g.Name + " first."; return; } InstallWindow.Move(this, g); })); });
-    if (Installs.Ours(g) && EpicAccount.SignedIn) manage.DropDownItems.Add("\uD83D\uDD27  Check its files and update", null, delegate { BeginInvoke((Action)(() => { Installs.Renew(g); status.Text = "Checking " + g.Name + "\u2019s files. Its cover shows how far it is."; })); });
+    if (g.Store == "Amazon" ? AmazonGames.Has(g) && AmazonAccount.SignedIn : Installs.EpicOurs(g) && EpicAccount.SignedIn) manage.DropDownItems.Add("\uD83D\uDD27  Check its files and update", null, delegate { BeginInvoke((Action)(() => { Installs.Renew(g); status.Text = "Checking " + g.Name + "\u2019s files. Its cover shows how far it is."; })); });
     if (g.Store != "Emulators") about.DropDownItems.Add("\uD83D\uDDA5  Can my PC run it?", null, delegate { BeginInvoke((Action)(() => CanRunWindow.Open(this, g.Name, g.Store == "Steam" ? g.AppId : null, !g.NotInstalled, OpenSpace))); });
 
     // completion status
@@ -1548,7 +1548,7 @@ int updatesCount;
 
   // Owned but not installed: its launcher's own install window. Once it's downloading, that window goes out of the way
   void AskLauncher(Game g) {
-    Sfx.Select(); var by = g.Store == "Steam" ? "Steam" : g.Store == "Epic" ? "Epic Games" : g.Store == "EA" ? "the EA app" : "Ubisoft Connect";
+    Sfx.Select(); var by = g.Store == "Steam" ? "Steam" : g.Store == "Epic" ? "Epic Games" : g.Store == "EA" ? "the EA app" : g.Store == "Amazon" ? "Amazon Games" : "Ubisoft Connect";
     if (!Program.Linux && StoreIcons.LauncherExe(g.Store) == null) { status.Text = g.Name + " installs with " + by + ", which isn\u2019t on this PC."; return; }
     LauncherCloser.LetItShow(15); InstallWatch.Begin(g); var link = g.Store == "Steam" ? "steam://install/" + g.AppId : g.Target; Program.Try(() => Program.Open(link)); status.Text = g.Target == "uplay://" ? "Opening Ubisoft Connect: install " + g.Name + " from your games there" : "Asking " + by + " to install " + g.Name + "\u2026";
   }
@@ -1563,7 +1563,7 @@ int updatesCount;
   void Play(Game g) {
     hoverWait.Stop(); HoverCard.HideNow();
     var coming = Installs.For(g); if (coming != null && !Installs.Untouched(coming)) { Sfx.Select(); if (InstallWindow.Open(this, g)) AskLauncher(g); return; }                          // on its way: how far it is
-    if (g.NotInstalled && !Program.Linux && ((g.Store == "Epic" && EpicAccount.SignedIn && !string.IsNullOrEmpty(g.EpicNs)) || (g.Store == "Steam" && Library.SteamRoot != null && StoreIcons.LauncherExe("Steam") != null))) {      // from Netbeast itself
+    if (g.NotInstalled && !Program.Linux && ((g.Store == "Epic" && EpicAccount.SignedIn && !string.IsNullOrEmpty(g.EpicNs)) || (g.Store == "Amazon" && AmazonAccount.SignedIn) || (g.Store == "Steam" && Library.SteamRoot != null && StoreIcons.LauncherExe("Steam") != null))) {      // from Netbeast itself
       Sfx.Select(); if (InstallWindow.Open(this, g)) AskLauncher(g); return;
     }
     if (g.NotInstalled && g.Store != "GOG") { AskLauncher(g); return; }
@@ -1809,6 +1809,7 @@ int updatesCount;
       if (lo != null && string.IsNullOrEmpty(lo.Exe) && !string.IsNullOrEmpty(lo.Args)) da = (da + " " + lo.Args).Trim();   // custom extra arguments
       var p = new ProcessStartInfo(g.DirectExe, da) { UseShellExecute = false,
         WorkingDirectory = g.DirectDir != null && Directory.Exists(g.DirectDir) ? g.DirectDir : Path.GetDirectoryName(g.DirectExe) };
+      if (g.Store == "Amazon") AmazonGames.Around(p, g);
       if (g.Store == "Steam") p.EnvironmentVariables["SteamAppId"] = g.AppId;   // lets a game that does look for Steam find its own entry
       Process.Start(p);
     } catch { return false; }                                                     // fall back to the launcher

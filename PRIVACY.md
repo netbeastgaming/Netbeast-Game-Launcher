@@ -13,6 +13,8 @@ To build your game library, Netbeast reads the install information that game sto
 Some features talk directly from your PC to other services. Netbeast sends them only what each feature needs:
 
 - **Game stores** (Steam, Epic) for cover art, upcoming games, game news and requirements, and, if you sign in to Epic, starting your Epic games, listing the games you own and checking them for updates.
+- **Amazon** if you sign in to it: listing the games you own, downloading them, and checking them for updates. Netbeast then shows up among your Amazon devices until you sign out in Netbeast.
+- **Epic and GOG cloud saves** if you turn on syncing game saves (it is off until you do): a game's save files are sent to, and fetched from, that store's own cloud with your own account. Netbeast's developer never gets them.
 - **IGDB** for game details, using developer keys you enter yourself.
 - **Weather and news** services for the weather card and news ticker (for weather, only your chosen city and its map location are sent, to Open-Meteo).
 - **GitHub** to check for Netbeast updates and to download the public list of where games keep their save files.
@@ -53,7 +55,7 @@ Netbeast does not read, upload, edit or delete your videos, playlists, comments,
 
 ## Twitch and Kick
 
-If you connect Twitch or Kick, Netbeast stores their sign-in tokens on your PC in the same encrypted way and uses them only to read your channel and change your stream's category (and title, if you turn that on). Disconnecting deletes them.
+If you connect Twitch or Kick, Netbeast stores their sign-in tokens on your PC in the same encrypted way and uses them only to read your channel and change your stream's category (and title, if you turn that on, and tags for games you set them for), and on Twitch to make a clip or a stream marker when you press the clip button. Disconnecting deletes them.
 
 ## Children
 

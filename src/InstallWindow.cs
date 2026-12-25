@@ -56,7 +56,7 @@ class InstallWindow : Form {
         if (move) n = GameMove.Size(game.Folder);
         else if (steam) { string dir; if (!SteamInfo.Install(Path.Combine(Library.SteamRoot ?? "", "appcache", "appinfo.vdf"), game.AppId, out dir, out n)) { bad = "Steam hasn\u2019t told this PC enough about this game yet, so it has to be installed from Steam\u2019s own window."; own = true; } }
         else { var p = Installs.Prepare(game); foreach (var f in p.Files) if (EpicPlan.Foreign(f)) more += f.Size; else n += f.Size; }
-        if (!steam && !move) Program.Try(() => { var l = EpicAccount.Addons(game); Post(() => { addons = l; extras.Text = l.Count == 1 ? "Also your add-on: " + l[0].Name : "Also your " + l.Count + " add-ons"; extras.Checked = l.Count > 0; Look(); }); });
+        if (game.Store == "Epic" && !move) Program.Try(() => { var l = EpicAccount.Addons(game); Post(() => { addons = l; extras.Text = l.Count == 1 ? "Also your add-on: " + l[0].Name : "Also your " + l.Count + " add-ons"; extras.Checked = l.Count > 0; Look(); }); });
       } catch (Exception x) { bad = x.Message; own = x is NotSupportedException; }
       Post(() => { need = n; extra = more; problem = bad; launcher = own; voices.Text = "Also voices in other languages (" + Storage.Size(extra) + " more)"; if (bad == null) { var fits = places.FirstOrDefault(p => p.Free > need + 500000000L); if (chosen == null || chosen.Free < need) chosen = fits ?? chosen; } Fill(); Look(); });
     });
@@ -68,13 +68,13 @@ class InstallWindow : Form {
     var o = new List<Place>();
     if (move) {
       if (steam) { var at = GameMove.Lib(game); foreach (var l in GameUpdate.SteamLibs()) if (Directory.Exists(Path.Combine(l, "steamapps")) && !string.Equals(Path.GetFullPath(l).TrimEnd('\\'), Path.GetFullPath(at).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) o.Add(new Place { Folder = l, Show = l, Free = Free(l) }); }
-      else foreach (var d in Storage.Drives()) Program.Try(() => { if (d.Name.Equals(Path.GetPathRoot(game.Folder), StringComparison.OrdinalIgnoreCase)) return; var f = Path.Combine(d.RootDirectory.FullName, "Epic Games", Path.GetFileName(game.Folder.TrimEnd('\\', '/'))); o.Add(new Place { Folder = f, Show = f, Free = d.AvailableFreeSpace }); });
+      else foreach (var d in Storage.Drives()) Program.Try(() => { if (d.Name.Equals(Path.GetPathRoot(game.Folder), StringComparison.OrdinalIgnoreCase)) return; var f = Path.Combine(d.RootDirectory.FullName, game.Store == "Amazon" ? "Amazon Games" : "Epic Games", Path.GetFileName(game.Folder.TrimEnd('\\', '/'))); o.Add(new Place { Folder = f, Show = f, Free = d.AvailableFreeSpace }); });
       return o.OrderByDescending(p => p.Free).ToList();
     }
     if (steam) foreach (var l in GameUpdate.SteamLibs()) { if (Directory.Exists(Path.Combine(l, "steamapps"))) o.Add(new Place { Folder = l, Show = l, Free = Free(l) }); }
-    else foreach (var d in Storage.Drives()) { string f = null; long free = 0; Program.Try(() => { f = Path.Combine(d.RootDirectory.FullName, "Epic Games", Safe(game.Name)); free = d.AvailableFreeSpace; }); if (f != null) o.Add(new Place { Folder = f, Show = f, Free = free }); }
+    else foreach (var d in Storage.Drives()) { string f = null; long free = 0; Program.Try(() => { f = Path.Combine(d.RootDirectory.FullName, game.Store == "Amazon" ? "Amazon Games" : "Epic Games", Safe(game.Name)); free = d.AvailableFreeSpace; }); if (f != null) o.Add(new Place { Folder = f, Show = f, Free = free }); }
     o = o.OrderByDescending(p => p.Free).ToList(); string left;
-    if (!steam && Library.EpicLeft.TryGetValue(game.AppId, out left) && Directory.Exists(left)) o.Insert(0, new Place { Folder = left, Show = left + "   (files left there are used again)", Free = Free(left) });
+    if (game.Store == "Epic" && Library.EpicLeft.TryGetValue(game.AppId, out left) && Directory.Exists(left)) o.Insert(0, new Place { Folder = left, Show = left + "   (files left there are used again)", Free = Free(left) });
     return o;
   }
   void Fill() {
@@ -118,7 +118,7 @@ class InstallWindow : Form {
     }
     if (!on) {
       long all = need + (voices.Checked ? extra : 0); go.Text = move ? "Move" : launcher ? "Open " + (steam ? "Steam" : "launcher") : problem != null ? "Try again" : "Install"; go.Enabled = launcher || problem != null || (need >= 0 && chosen != null && (need == 0 || chosen.Free > all + 500000000L || !asked || chosen.Show != chosen.Folder));
-      sub.Text = problem ?? (need < 0 ? "Finding out how big it is\u2026" : (need > 0 ? (steam ? "About " : "") + Storage.Size(all) + ".  " : "") + (steam ? "Steam downloads it, out of sight." + (LauncherCloser.IsOpen("Steam") ? " It restarts once." : "") + " You can go on using Netbeast." : "Netbeast downloads it from Epic itself, without the Epic launcher." + (Settings.HoldPlaying ? " It waits while you play." : "")));
+      sub.Text = problem ?? (need < 0 ? "Finding out how big it is\u2026" : (need > 0 ? (steam ? "About " : "") + Storage.Size(all) + ".  " : "") + (steam ? "Steam downloads it, out of sight." + (LauncherCloser.IsOpen("Steam") ? " It restarts once." : "") + " You can go on using Netbeast." : "Netbeast downloads it from " + (game.Store == "Amazon" ? "Amazon itself, without Amazon\u2019s" : "Epic itself, without the Epic") + " launcher." + (Settings.HoldPlaying ? " It waits while you play." : "")));
       sub.ForeColor = problem != null ? Color.FromArgb(255, 190, 70) : Color.Gainsboro; return;
     }
     bool done = job.Now == Install.State.Done; sub.ForeColor = Color.Gainsboro; sub.Text = done ? "" : job.Move ? "To " + job.Folder + ". You can close this window: it goes on." : (steam ? "Steam downloads it, out of sight. " : "") + "You can close this window: it goes on, and the game\u2019s cover shows how far it is.";

@@ -118,7 +118,7 @@ class SettingsWindow : Form {
       var store = Library.Launchers[i];
       int x = 16 + (i % 2) * 230, y = 70 + (i / 2) * 34;
       var dot = new Label { Text = "\u25CF", AutoSize = true, Location = new Point(x, y + 1), ForeColor = Theme.StoreColor(store), Font = Theme.Font(12) };
-      var box = new CheckBox { Text = store == "Ubisoft" ? "Ubisoft Connect" : store == "EA" ? "EA app" : store == "Emulators" ? "Emulators & ROMs" : store == "Amazon" ? "Amazon (via Heroic)" : store == "Xbox" ? "Xbox / MS Store" : store, Checked = !Settings.Hidden.Contains(store),
+      var box = new CheckBox { Text = store == "Ubisoft" ? "Ubisoft Connect" : store == "EA" ? "EA app" : store == "Emulators" ? "Emulators & ROMs" : store == "Amazon" ? (Program.Linux ? "Amazon (via Heroic)" : "Amazon") : store == "Xbox" ? "Xbox / MS Store" : store, Checked = !Settings.Hidden.Contains(store),
         AutoSize = true, UseMnemonic = false, Location = new Point(x + 20, y + 2), ForeColor = Color.White, Font = Theme.Font(10.5f), Cursor = Cursors.Hand };
       box.CheckedChanged += delegate {
         if (box.Checked) Settings.Hidden.Remove(store); else Settings.Hidden.Add(store);
@@ -240,7 +240,7 @@ class SettingsWindow : Form {
     if (!Program.Linux) Page("Games", EpicSection());
 
     // GOG (Windows): the whole owned library via sign-in, no Galaxy needed
-    if (!Program.Linux) { Page("Games", GogSection()); Page("Games", OwnedSection("EA", "EA")); Page("Games", OwnedSection("Ubisoft", "Ubisoft")); }
+    if (!Program.Linux) { Page("Games", GogSection()); Page("Games", OwnedSection("Amazon", "Amazon")); Page("Games", OwnedSection("EA", "EA")); Page("Games", OwnedSection("Ubisoft", "Ubisoft")); }
 
     // IGDB: game details and cover art
     // Hover card: details and achievements when the mouse rests on a game
@@ -874,7 +874,7 @@ class SettingsWindow : Form {
   // EA and Ubisoft: only for seeing the games you own there. Playing them works without this
   Control OwnedSection(string store, string name) {
     var box = Section("\u2601  " + name, 150);
-    var note = Note("Sign in to see the " + name + " games you own but haven't installed. You sign in on " + name + "'s own page; Netbeast only gets the list of games.", 16, 42, 450); note.Height = 40; box.Controls.Add(note);
+    var note = Note(store == "Amazon" ? "Sign in to see the games you\u2019ve claimed with Prime Gaming, and install and play them without Amazon\u2019s launcher. You sign in on Amazon\u2019s own page." : "Sign in to see the " + name + " games you own but haven't installed. You sign in on " + name + "'s own page; Netbeast only gets the list of games.", 16, 42, 450); note.Height = 40; box.Controls.Add(note);
     var who = new Label { AutoSize = true, Location = new Point(16, 102), ForeColor = Color.White, Font = Theme.Font(10, FontStyle.Bold) };
     var main = Theme.FlatButton("", 130, 34); main.TextAlign = ContentAlignment.MiddleCenter; main.Padding = Padding.Empty; main.Location = new Point(330, 94);
     var outB = Theme.FlatButton("Sign out", 90, 34); outB.TextAlign = ContentAlignment.MiddleCenter; outB.Padding = Padding.Empty; outB.BackColor = Theme.PanelHi; outB.Location = new Point(232, 94);
