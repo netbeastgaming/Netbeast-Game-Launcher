@@ -436,7 +436,7 @@ static class Theme {
       case "Robot Cache": return Color.FromArgb(90, 80, 180);
       case "Hikari Field": return Color.FromArgb(190, 80, 140);
       case "Emulators": return Color.FromArgb(0, 150, 136);
-      default: return Accent;
+      default: var c = AddOns.ColorOf(store); return c.IsEmpty ? Accent : c;
     }
   }
 

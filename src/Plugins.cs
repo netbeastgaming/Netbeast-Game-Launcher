@@ -58,11 +58,13 @@ static class Plugins {
 
   // ---------- the runner (called by NowPlaying when a game starts / stops) ----------
   public static void GameStarted(Game g) {
+    AddOns.GameStarted(g);
     if (Program.Linux || g == null) return;
     foreach (var t in All().Where(t => t.Enabled && t.OnStart && t.Applies(g)).ToList()) Launch(t, g, t.KillOnStop);
   }
 
   public static void GameEnded(Game g) {
+    AddOns.GameEnded(g);
     if (Program.Linux || g == null) return;
     List<Process> started = null;
     lock (running) { running.TryGetValue(g.Key, out started); running.Remove(g.Key); }

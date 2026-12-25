@@ -1,0 +1,10 @@
+{
+  "name": "Wiki links",
+  "version": "1.0",
+  "author": "Netbeast",
+  "description": "Look a game up without leaving Netbeast.",
+  "menu": [
+    { "text": "PCGamingWiki", "open": "https://www.pcgamingwiki.com/w/index.php?search={name}" },
+    { "text": "ProtonDB", "open": "https://www.protondb.com/app/{id}", "stores": ["Steam"] }
+  ]
+}
