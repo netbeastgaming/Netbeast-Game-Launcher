@@ -20,6 +20,7 @@ for l in libcairo.so.2 libpixman-1.so.0 libpng16.so.16 libxcb-render.so.0 libxcb
   cp -L "$(find $M -name $l | head -1)" $A/usr/lib/$l
 done
 # spares, used only on a system that doesn't have its own (see AppRun)
+python3 -c 'import fontTools' 2>/dev/null && [ -n "$NOTO" ] && python3 linux/fonts/make.py "$NOTO"      # NOTO=<folder with the Noto fonts>: makes the icon font again after new icons
 mkdir -p $A/usr/lib/spares $A/usr/share/netbeast/fonts; cp linux/fonts/*.ttf linux/fonts/OFL.txt $A/usr/share/netbeast/fonts/
 for l in libX11.so.6 libxcb.so.1 libXau.so.6 libXdmcp.so.6 libbsd.so.0 libXcursor.so.1 libXfixes.so.3 libXi.so.6 libXinerama.so.1 libfontconfig.so.1 libfreetype.so.6 libexpat.so.1 libuuid.so.1 libz.so.1 libstdc++.so.6 libgcc_s.so.1; do
   cp -L "$(find $M -name $l | head -1)" $A/usr/lib/spares/$l
