@@ -140,10 +140,11 @@ class GameNewsWindow : Form {
     BackColor = Theme.Bg; ForeColor = Color.White; Font = Theme.Font(10); Program.Try(() => Icon = Icon.ExtractAssociatedIcon(Updater.ExePath)); Native.BlackTitleBar(this);
 
     var top = new Panel { Dock = DockStyle.Top, Height = 64 };
-    top.Controls.Add(new Label { Text = "\uD83D\uDCF0  " + (only != null ? only.Name : "What\u2019s new"), AutoSize = true, Location = new Point(18, 12), Font = Theme.Font(17, FontStyle.Bold), UseMnemonic = false, MaximumSize = new Size(560, 40), AutoEllipsis = true });
+    top.Controls.Add(new Label { Text = "\uD83D\uDCF0  " + (only != null ? only.Name : "What\u2019s new"), AutoSize = true, Location = new Point(18, 12), Font = Theme.Font(17, FontStyle.Bold), UseMnemonic = false, MaximumSize = new Size(only != null ? 540 : 660, 40), AutoEllipsis = true });
     updates = new CheckBox { Text = "Updates only", AutoSize = true, ForeColor = Color.White, Location = new Point(600, 24), Checked = false }; updates.CheckedChanged += delegate { Fill(); };
     var again = Theme.FlatButton("\u21BB  Refresh", 110, 34); again.TextAlign = ContentAlignment.MiddleCenter; again.Padding = Padding.Empty; again.BackColor = Theme.PanelHi;
     again.Click += delegate { GameNews.Refresh(games, true); Say(); };
+    if (only != null) { var every = Theme.FlatButton("All my games", 120, 34); every.TextAlign = ContentAlignment.MiddleCenter; every.Padding = Padding.Empty; every.BackColor = Theme.PanelHi; every.Click += delegate { wantAll = true; Close(); }; top.Controls.Add(every); top.Resize += delegate { every.Location = new Point(top.Width - 408, 15); }; }
     top.Controls.Add(updates); top.Controls.Add(again); top.Resize += delegate { again.Location = new Point(top.Width - 130, 15); updates.Left = top.Width - 270; };
     var left = new Panel { Dock = DockStyle.Left, Width = 372, Padding = new Padding(16, 0, 8, 16) };
     list.Dock = DockStyle.Fill; list.DrawMode = DrawMode.OwnerDrawFixed; list.ItemHeight = 66; list.BorderStyle = BorderStyle.None; list.IntegralHeight = false; list.BackColor = Theme.Bg; list.ForeColor = Color.White;
@@ -201,5 +202,9 @@ class GameNewsWindow : Form {
       if (p.Update) { var pill = new RectangleF(card.Right - 62, card.Y + 31, 54, 18); using (var s = Theme.Round(pill, 9)) using (var b = new SolidBrush(Color.FromArgb(60, Theme.Cyan))) g.FillPath(b, s); using (var mid = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center }) g.DrawString("Update", Theme.Font(7.5f, FontStyle.Bold), Brushes.White, pill, mid); }
     }
   }
-  public static void Open(IWin32Window owner, List<Game> all, Game only) { using (var w = new GameNewsWindow(all, only)) w.ShowDialog(owner); }
+  bool wantAll;                         // "All my games", from one game's news
+  public static void Open(IWin32Window owner, List<Game> all, Game only) {
+    bool more; using (var w = new GameNewsWindow(all, only)) { w.ShowDialog(owner); more = w.wantAll; }
+    if (more) Open(owner, all, null);
+  }
 }
