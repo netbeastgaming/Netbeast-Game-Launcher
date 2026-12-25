@@ -48,9 +48,12 @@ static class DiscordLink {
   static void Later(ref Timer t, int ms, Action a) { if (t != null) t.Dispose(); t = new Timer(delegate { Program.Try(a); }, null, ms, Timeout.Infinite); }
   static void NoTimer(ref Timer t) { if (t != null) { t.Dispose(); t = null; } }
 
-  // Opens Discord's page in your browser to approve it
-  public static void Link() {
-    lock (gate) { if (linking || !Possible) return; linking = true; Problem = ""; Stop(); }
+  // With Discord's answer from its page in Netbeast (DiscordLinkPage), or without: then the page opens in your browser
+  static string[] answer;
+  public static bool InBrowser { get { lock (gate) return linking && answer == null; } }
+  public static void NotApproved() { lock (gate) Problem = "It wasn't approved on Discord's page."; Tell(); }
+  public static void Link(string code = null, string verifier = null, string back = null) {
+    lock (gate) { if (linking || !Possible) return; linking = true; answer = code != null ? new[] { code, verifier, back } : null; Problem = ""; Stop(); }
     Tell(); ThreadPool.QueueUserWorkItem(delegate { lock (gate) if (linking && h == null) Start(null); });
   }
   public static void Cancel() { lock (gate) { if (!linking) return; linking = false; Problem = ""; Stop(); if (game != null && Linked) Start(null); } Tell(); }
@@ -95,7 +98,7 @@ static class DiscordLink {
     try { Log(gone != null ? "unlinking" : linking ? "linking" : "starting"); trying = true; x = h = new DiscordHelper(TestHelper ?? Unpack(), Discord.AppId, Log); }
     catch (Exception e) { h = null; Log("couldn't start: " + e.Message); if (linking) { linking = false; Problem = "Netbeast couldn't start the part that talks to Discord. Try again, or check that your antivirus didn't block it."; ThreadPool.QueueUserWorkItem(delegate { Tell(); }); } else if (gone == null) Again("trying again later"); return; }
     Action<Action> on = a => { bool changed = false; lock (gate) if (h == x) { var was = linking + Problem + (refresh != null); a(); changed = was != linking + Problem + (refresh != null); } if (changed) Tell(); };      // only the newest helper is listened to
-    x.Ready += () => on(() => { if (gone != null) x.Revoke(gone); else if (linking) x.SignIn(); else if (Linked) SignIn(x); else Stop(); });
+    x.Ready += () => on(() => { if (gone != null) x.Revoke(gone); else if (linking) { if (answer != null) x.Finish(answer); else x.SignIn(); } else if (Linked) SignIn(x); else Stop(); });
     x.Revoked += () => on(Stop);
     x.Keep += v => on(() => {
       var p = v.Split(' '); int s; renewing = false; if (p.Length < 3 || p[0] == "") return;
@@ -114,7 +117,7 @@ static class DiscordLink {
       else if (p[0] == "USE") { access = ""; Again("the sign-in wasn't taken"); }
     });
     x.Died += why => on(() => { h = null; ready = renewing = false; if (linking) { linking = false; Problem = "The part that talks to Discord stopped. Try again."; } else if (gone == null) Again("it stopped"); });
-    if (linking) Later(ref again, 300000, () => { bool was = false; lock (gate) if (linking && h == x) { was = true; linking = false; Problem = "It wasn't approved within 5 minutes."; Stop(); } if (was) Tell(); });
+    if (linking) Later(ref again, 300000, () => { bool was = false; lock (gate) if (linking && h == x) { was = true; linking = false; Problem = answer != null ? "Discord didn't answer. Try again." : "It wasn't approved within 5 minutes."; Stop(); } if (was) Tell(); });
     x.Begin();
   }
 
@@ -157,6 +160,7 @@ class DiscordHelper : IDisposable {
   static string One(string s) { return (s ?? "").Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' '); }
   public void Send(params string[] f) { try { var b = Encoding.UTF8.GetBytes(string.Join("\t", Array.ConvertAll(f, One)) + "\n"); lock (to) { to.Write(b, 0, b.Length); to.Flush(); } } catch { } }
   public void SignIn() { step = "waiting for you to approve it"; Send("SIGNIN"); }
+  public void Finish(string[] a) { step = "finishing the sign-in"; Send("CODE", a[0], a[1], a[2]); }
   public void Renew(string kept) { step = "renewing the sign-in"; Send("TOKEN", kept); }
   public void Use(string access) { step = "connecting"; Send("USE", access); }
   public void Revoke(string kept) { step = "unlinking"; Send("REVOKE", kept); }
