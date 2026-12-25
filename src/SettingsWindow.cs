@@ -120,7 +120,7 @@ class SettingsWindow : Form {
     launchers.Controls.Add(Note(Program.Linux ? "" : "\u201CClose launchers after playing\u201D is in Settings \u2192 Plugins.", 16, 120));
     if (!Program.Linux) {
       var closeAll = Check("Also close launchers that start with Windows", Settings.CloseStartupLaunchers, 150); launchers.Controls.Add(closeAll); closeAll.CheckedChanged += delegate { Settings.CloseStartupLaunchers = closeAll.Checked; Settings.Save(); };
-      var why = Note("Netbeast closes launchers when nothing needs them, but leaves these open, because it looks like you want them running. With this on, they\u2019re closed after 5 minutes too. "
+      var why = Note("Netbeast closes launchers when nothing needs them, but leaves these open, because it looks like you want them running. With this on, they\u2019re closed after 2 minutes too. "
         + "They still start with Windows, and open again when a game needs them. While Steam is closed, friends see you as offline.", 38, 174, 440); why.Height = 72; launchers.Controls.Add(why);
       var now = Note("", 38, 246, 440); launchers.Controls.Add(now); Program.Try(() => { var l = LauncherStartup.List(); now.Text = l.Count == 0 ? "None of your launchers start with Windows." : "Starts with Windows: " + string.Join(", ", l.ToArray()) + "."; });
     }
