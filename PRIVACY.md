@@ -23,7 +23,7 @@ Some features talk directly from your PC to other services. Netbeast sends them 
 - **Battle.net**'s public version list, to see whether your installed games have an update. No account information is sent.
 - **Steam's Web API**, if you add your own key, for your friends list, achievements, hours played and the games you own.
 - **Spotify, Steam chat and Discord** open as those companies' own web pages inside Netbeast. You sign in on their pages, their privacy policies apply, and Netbeast doesn't see your password. Netbeast also loads Discord's icon from discord.com.
-- **Discord "now playing"**, only if you turn it on: the name of the game you start is shown on your Discord profile, or posted to the channel you set up. If you link Discord, you approve it on Discord's own page: Netbeast never sees your password, and keeps the link encrypted on your PC. Netbeast then uses Discord's Social SDK, which connects to Discord while you play. **Unlink** in Settings removes it.
+- **Discord "now playing"**, only if you turn it on: the name of the game you start is shown on your Discord profile, or posted to the channel you set up. If you choose to, your profile also shows Netbeast when no game is running. If you link Discord, you approve it on Discord's own page: Netbeast never sees your password, and keeps the link encrypted on your PC. Netbeast then uses Discord's Social SDK, which connects to Discord while you play. **Unlink** in Settings removes it.
 
 We don't use analytics, ads or tracking of any kind.
 

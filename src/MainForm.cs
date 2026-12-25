@@ -812,6 +812,8 @@ class MainForm : Form {
     Program.Try(() => { Native.ApplyOpacityToAll(); foreach (Form f in Application.OpenForms) f.Invalidate(true); });
   }
 
+  protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); Discord.WindowOpen(Visible); }
+
   protected override void OnShown(EventArgs e) {
     base.OnShown(e);
     if (Intro != null) BeginInvoke((Action)TakeOver);            // once everything below is in place

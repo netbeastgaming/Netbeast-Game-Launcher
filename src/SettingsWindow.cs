@@ -883,7 +883,7 @@ class SettingsWindow : Form {
   }
 
   Control DiscordSection() {
-    var box = Section("\uD83C\uDFAE  Discord", 404);
+    var box = Section("\uD83C\uDFAE  Discord", 442);
     var about = Note("Shows \u201CPlaying <game>\u201D on your Discord profile while you play. You don\u2019t need the Discord app: link your account once, on Discord\u2019s own page in your browser. When the Discord app is open, Netbeast uses that instead. Turn it on or off in Settings \u2192 Plugins.", 16, 42, 450);
     about.Height = 66; box.Controls.Add(about);
     var state = new Label { Location = new Point(16, 116), Size = new Size(286, 40), Font = Theme.Font(9.5f, FontStyle.Bold), UseMnemonic = false };
@@ -900,21 +900,25 @@ class SettingsWindow : Form {
     DiscordLink.Changed += heard; box.Disposed += delegate { DiscordLink.Changed -= heard; };
     link.Click += delegate { if (DiscordLink.Linking) DiscordLink.Cancel(); else if (DiscordLink.Linked) DiscordLink.Unlink(); else DiscordLink.Link(); show(); };
 
-    var idLabel = new Label { Text = "Your own Discord app ID (optional \u2014 Netbeast has its own):", AutoSize = true, Location = new Point(16, 170), ForeColor = Theme.Dim, Font = Theme.Font(8.5f) };
-    var id = new TextBox { Location = new Point(16, 192), Width = 252, BackColor = Theme.PanelHi, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
+    var idle = Check("Show Netbeast when no game is running", Settings.DiscordIdle, 166);
+    idle.CheckedChanged += delegate { Settings.DiscordIdle = idle.Checked; Settings.Save(); Discord.Again(); };
+    box.Controls.Add(idle);
+
+    var idLabel = new Label { Text = "Your own Discord app ID (optional \u2014 Netbeast has its own):", AutoSize = true, Location = new Point(16, 208), ForeColor = Theme.Dim, Font = Theme.Font(8.5f) };
+    var id = new TextBox { Location = new Point(16, 230), Width = 252, BackColor = Theme.PanelHi, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
     if (Settings.DiscordAppId != "") id.Text = Settings.DiscordAppId; else Theme.Placeholder(id, "Leave empty to use Netbeast\u2019s");
     id.Leave += delegate { var was = Discord.AppId; Settings.DiscordAppId = System.Text.RegularExpressions.Regex.IsMatch(id.Text.Trim(), @"^\d{15,22}$") ? id.Text.Trim() : ""; Settings.Save(); if (was != Discord.AppId) { DiscordLink.Reset(); Discord.Again(); } show(); };
     var portal = Theme.FlatButton("Open Developer Portal", 180, 30);
-    portal.TextAlign = ContentAlignment.MiddleCenter; portal.Padding = Padding.Empty; portal.BackColor = Theme.PanelHi; portal.Location = new Point(280, 191);
+    portal.TextAlign = ContentAlignment.MiddleCenter; portal.Padding = Padding.Empty; portal.BackColor = Theme.PanelHi; portal.Location = new Point(280, 229);
     portal.Click += delegate { Program.Try(() => Program.Open("https://discord.com/developers/applications")); };
     box.Controls.AddRange(new Control[] { idLabel, id, portal });
 
-    var announce = Check("\u201CNow playing\u201D to a channel", Settings.DiscordAnnounce, 246);
+    var announce = Check("\u201CNow playing\u201D to a channel", Settings.DiscordAnnounce, 284);
     announce.CheckedChanged += delegate { Settings.DiscordAnnounce = announce.Checked; Settings.Save(); };
     box.Controls.Add(announce);
-    box.Controls.Add(Note("Posts \u201C\uD83C\uDFAE Now playing: <game>\u201D to a Discord channel when you start a game (and when you finish), using a channel webhook.", 38, 272, 430));
-    var hookLabel = new Label { Text = "Channel webhook URL:", AutoSize = true, Location = new Point(38, 326), ForeColor = Theme.Dim, Font = Theme.Font(8.5f) };
-    var hook = new TextBox { Location = new Point(38, 348), Width = 420, BackColor = Theme.PanelHi, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
+    box.Controls.Add(Note("Posts \u201C\uD83C\uDFAE Now playing: <game>\u201D to a Discord channel when you start a game (and when you finish), using a channel webhook.", 38, 310, 430));
+    var hookLabel = new Label { Text = "Channel webhook URL:", AutoSize = true, Location = new Point(38, 364), ForeColor = Theme.Dim, Font = Theme.Font(8.5f) };
+    var hook = new TextBox { Location = new Point(38, 386), Width = 420, BackColor = Theme.PanelHi, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
     if (Settings.DiscordAnnounceWebhook != "") hook.Text = Settings.DiscordAnnounceWebhook; else Theme.Placeholder(hook, "https://discord.com/api/webhooks/\u2026");
     hook.Leave += delegate { Settings.DiscordAnnounceWebhook = hook.Text.Trim(); Settings.Save(); };
     box.Controls.AddRange(new Control[] { hookLabel, hook });
