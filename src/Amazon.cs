@@ -14,10 +14,14 @@ using System.Threading;
 static class AmazonAccount {
   internal static string Api = "https://api.amazon.com", Shop = "https://gaming.amazon.com/api/distribution/"; const string Device = "A2UMVHOX7UP4V7", App = "\"app_name\":\"AGSLauncher for Windows\",\"app_version\":\"1.0.0\"";
   static readonly string file = Path.Combine(Program.DataDir, "amazon-account.dat"); static readonly object gate = new object();
-  static string refresh, access, serial = ""; static DateTime until; static bool loaded; public static string Name = ""; static string verifier, newSerial;
-  static void Load() { if (loaded) return; loaded = true; Program.Try(() => { if (!File.Exists(file)) return; var p = Encoding.UTF8.GetString(Secret.Unprotect(File.ReadAllBytes(file))).Split('\n'); if (p.Length >= 3) { refresh = p[0]; serial = p[1]; Name = p[2]; } }); }
+  static string refresh, access, serial = ""; static DateTime until; static volatile bool loaded; public static string Name = ""; static string verifier, newSerial;
+  // Read once. With a lock of its own: whoever only asks "signed in?" never waits for a conversation with the server
+  static readonly object reading = new object();
+  static void Load() { if (loaded) return; lock (reading) if (!loaded) try { ReadSaved(); } finally { loaded = true; } }
+  static void ReadSaved() {
+    Program.Try(() => { if (!File.Exists(file)) return; var p = Encoding.UTF8.GetString(Secret.Unprotect(File.ReadAllBytes(file))).Split('\n'); if (p.Length >= 3) { refresh = p[0]; serial = p[1]; Name = p[2]; } }); }
   static void Save() { Program.Try(() => { Directory.CreateDirectory(Program.DataDir); File.WriteAllBytes(file, Secret.Protect(Encoding.UTF8.GetBytes(refresh + "\n" + serial + "\n" + Name.Replace("\n", " ")))); }); }
-  public static bool SignedIn { get { lock (gate) { Load(); return !string.IsNullOrEmpty(refresh); } } }
+  public static bool SignedIn { get { Load(); return !string.IsNullOrEmpty(refresh); } }
   static string Url64(byte[] b) { return Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_'); }
   static string ClientId(string s) { return string.Concat(Encoding.ASCII.GetBytes(s + "#" + Device).Select(b => b.ToString("x2")).ToArray()); }
 

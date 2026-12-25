@@ -13,6 +13,7 @@ static class UiWatch {
 
   public static void Start(SynchronizationContext context) {
     if (thread != null || context == null) return;
+    System.Windows.Forms.Application.AddMessageFilter(new Clicks());
     ui = context; thread = new Thread(Watch) { IsBackground = true, Name = "UiWatch" }; thread.Start();
   }
   static void Watch() {
@@ -26,7 +27,13 @@ static class UiWatch {
       if (ms >= 700 && ms < 100000) Note(ms, during);
     }
   }
+  // The last button pressed: what the window was doing when it stopped answering
+  static volatile string clicked = ""; static int clickedAt;
+  class Clicks : System.Windows.Forms.IMessageFilter {
+    public bool PreFilterMessage(ref System.Windows.Forms.Message m) { if (m.Msg == 0x202) { var b = System.Windows.Forms.Control.FromHandle(m.HWnd) as System.Windows.Forms.ButtonBase; clicked = b == null ? "" : b.Text.Trim(); clickedAt = Environment.TickCount; } return false; }
+  }
   static void Note(int ms, string during) {
+    var last = clicked; if (last != "" && Environment.TickCount - clickedAt < ms + 3000) during += (during == "" ? "" : ", ") + "after pressing \u201C" + last + "\u201D";
     Program.Try(() => {
       var f = Path.Combine(Program.DataDir, "freezes.log"); var g = PlayTracker.Current;
       var had = File.Exists(f) ? File.ReadAllLines(f) : new string[0];
