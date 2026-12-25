@@ -990,7 +990,7 @@ class MainForm : Form {
 
   protected override void OnHandleCreated(EventArgs e) {
     base.OnHandleCreated(e);
-    if (!Program.Linux && !sampleMode) { Program.Try(() => wmTaskbarCreated = RegisterWindowMessage("TaskbarCreated")); RegisterQuickHotkey(); }   // tray re-add message + global quick-launch hotkey
+    if (!Program.Linux && !sampleMode) { Program.Try(() => wmTaskbarCreated = RegisterWindowMessage("TaskbarCreated")); RegisterQuickHotkey(); RegisterClipKey(); Clips.KeyChanged -= RegisterClipKey; Clips.KeyChanged += RegisterClipKey; }   // tray re-add message + global quick-launch hotkey
     if (statsTimer.Enabled) return; // only once
     statsTimer.Start();
     ReadStats();
@@ -1048,8 +1048,16 @@ class MainForm : Form {
     if (!hotkeyOn) QLog("no global hotkey could be registered (all combos in use by other apps)");
   }
 
+  // The clip button's key: only taken from other apps while it's turned on
+  const int HOTKEY_CLIP = 0xB1E; bool clipKeyOn;
+  void RegisterClipKey() {
+    if (Program.Linux || sampleMode || !IsHandleCreated) return; if (clipKeyOn) { Program.Try(() => UnregisterHotKey(Handle, HOTKEY_CLIP)); clipKeyOn = false; } Clips.KeyTaken = false; if (!Settings.ClipOn) return;
+    var k = Clips.Picked; Program.Try(() => clipKeyOn = RegisterHotKey(Handle, HOTKEY_CLIP, k.Mod | 0x4000, k.Vk)); Clips.KeyTaken = !clipKeyOn;      // 0x4000: holding it down counts once
+  }
+
   protected override void WndProc(ref Message m) {
     base.WndProc(ref m);
+    if (m.Msg == WM_HOTKEY && m.WParam.ToInt32() == HOTKEY_CLIP) Clips.Take((title, text) => ui.Post(delegate { if (!IsDisposed) ClipNote.Pop(title, text); }, null));
     // Windows re-creates the notification area (Explorer restart, etc.) and drops our tray icon - put it back.
     if (wmTaskbarCreated != 0 && m.Msg == wmTaskbarCreated) Program.Try(() => { tray.Visible = false; tray.Visible = true; });
     // global quick-launch hotkey (Ctrl+Alt+Space): pop the search box from anywhere
@@ -1071,7 +1079,7 @@ class MainForm : Form {
 
   protected override void OnFormClosed(FormClosedEventArgs e) {
     hoverWait.Stop(); HoverCard.HideNow();
-    if (hotkeyOn) Program.Try(() => UnregisterHotKey(Handle, HOTKEY_QUICK));
+    if (hotkeyOn) Program.Try(() => UnregisterHotKey(Handle, HOTKEY_QUICK)); if (clipKeyOn) Program.Try(() => UnregisterHotKey(Handle, HOTKEY_CLIP));
     Overlay.Close();
     Sensor.WantFps(false);
     Sensor.StopLocalFps();
@@ -1437,6 +1445,8 @@ int updatesCount;
 
     if (!Program.Linux && !g.NotInstalled)
       manage.DropDownItems.Add((LaunchOpts.Has(g) ? "\u2699  Launch options (set)\u2026" : "\u2699  Launch options\u2026"), null, delegate { BeginInvoke((Action)(() => LaunchOptsWindow.Open(this, g))); });
+    if (Settings.StreamerMode)
+      manage.DropDownItems.Add(StreamSetups.Get(g).Any ? "\uD83D\uDCFA  Stream setup (set)\u2026" : "\uD83D\uDCFA  Stream setup\u2026", null, delegate { BeginInvoke((Action)(() => { if (StreamSetupWindow.Open(this, g)) status.Text = "Saved the stream setup of " + g.Name; })); });
 
     organize.DropDownItems.Add("\uD83D\uDE48  Hide game", null, delegate { BeginInvoke((Action)(() => { Settings.HiddenGames.Add(g.Key); Settings.Save(); status.Text = "Hid " + g.Name + "  \u2014  Tools \u25B8 Hidden games to bring it back"; ShowGames(); })); });
 

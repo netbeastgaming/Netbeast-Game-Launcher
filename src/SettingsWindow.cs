@@ -465,7 +465,7 @@ class SettingsWindow : Form {
     var channels = Section("\uD83D\uDCFA  My channels", 166);
     channels.Controls.Add(new StreamLink("twitch.tv/netbeast", "Watch me live \u2014 click to open", "https://www.twitch.tv/netbeast", false) { Location = new Point(14, 42) });
     channels.Controls.Add(new StreamLink("discord.gg/TypHTbM", "Join my Discord \u2014 click to open", "https://discord.gg/TypHTbM", true) { Location = new Point(14, 102) });
-    Page("Streaming", StreamerSection());
+    Page("Streaming", StreamerSection()); if (!Program.Linux) Page("Streaming", ClipSection());
     Page("About", channels);
 
     // About
@@ -759,6 +759,28 @@ class SettingsWindow : Form {
       }
     };
     follow();
+    return box;
+  }
+
+  // OBS and the clip button (Windows)
+  Control ClipSection() {
+    var box = Section("\u2702  OBS and clips", 330);
+    box.Controls.Add(new Label { Text = "OBS Studio", AutoSize = true, Location = new Point(16, 46), ForeColor = Color.White, Font = Theme.Font(10.5f, FontStyle.Bold) });
+    var state = new Label { Location = new Point(16, 72), Size = new Size(446, 38), ForeColor = Theme.Dim, UseMnemonic = false }; var link = Theme.FlatButton("", 110, 30); link.TextAlign = ContentAlignment.MiddleCenter; link.Padding = Padding.Empty; link.Location = new Point(346, 40);
+    Action show = () => { state.Text = Settings.ObsOn ? "\u2714 Connected. Netbeast can save clips and change scenes. Pick a scene for a game: right-click it \u2192 Manage \u2192 Stream setup." : "Not connected. For saving clips with OBS and changing its scene with the game."; state.ForeColor = Theme.Dim; link.Text = Settings.ObsOn ? "Disconnect" : "Connect"; link.BackColor = Settings.ObsOn ? Theme.PanelHi : Theme.Accent; }; show();
+    link.Click += delegate {
+      if (Settings.ObsOn) { Settings.ObsOn = false; Settings.Save(); show(); return; } link.Enabled = false; state.ForeColor = Theme.Dim; state.Text = "Asking OBS\u2026";
+      System.Threading.ThreadPool.QueueUserWorkItem(delegate { string why = null; try { using (new Obs()) { } } catch (Exception x) { why = x.Message; } Program.Try(() => BeginInvoke((Action)(() => { if (box.IsDisposed) return; link.Enabled = true; if (why == null) { Settings.ObsOn = true; Settings.Save(); show(); } else { state.Text = why; state.ForeColor = Color.FromArgb(255, 190, 120); } }))); });
+    };
+    box.Controls.Add(state); box.Controls.Add(link);
+    var on = Check("Clip button: press a key to keep what just happened", Settings.ClipOn, 122); box.Controls.Add(on);
+    var key = new ComboBox { Location = new Point(38, 154), Width = 150, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Theme.PanelHi, ForeColor = Color.White, FlatStyle = FlatStyle.Flat }; foreach (var k in Clips.Keys) key.Items.Add(k.Name); key.SelectedItem = Clips.Picked.Name; box.Controls.Add(key);
+    var taken = new Label { Location = new Point(198, 158), Size = new Size(264, 20), ForeColor = Color.FromArgb(255, 190, 120), Font = Theme.Font(9) }; box.Controls.Add(taken);
+    Action keys = () => { key.Enabled = Settings.ClipOn; taken.Text = Settings.ClipOn && Clips.KeyTaken ? "Another app uses that key. Pick another." : ""; }; keys();
+    on.CheckedChanged += delegate { Settings.ClipOn = on.Checked; Settings.Save(); Clips.Tell(); keys(); }; key.SelectedIndexChanged += delegate { Settings.ClipKey = (string)key.SelectedItem; Settings.Save(); Clips.Tell(); keys(); };
+    var what = Note("Works in any game. Live on Twitch: makes a clip there. OBS connected: saves its replay buffer, and marks the spot in a Hybrid MP4 recording. Every press is also written down with the time and game, so you can find it later.", 38, 190, 424); what.Height = 68; box.Controls.Add(what);
+    var list = Theme.FlatButton("Open my moments", 160, 32); list.TextAlign = ContentAlignment.MiddleCenter; list.Padding = Padding.Empty; list.BackColor = Theme.PanelHi; list.Location = new Point(38, 270);
+    list.Click += delegate { if (System.IO.File.Exists(Clips.List)) Program.Try(() => Program.Open(Clips.List)); else MessageBox.Show(this, "Nothing here yet. Press " + Clips.Picked.Name + " while you play.", "My moments"); }; box.Controls.Add(list);
     return box;
   }
 
