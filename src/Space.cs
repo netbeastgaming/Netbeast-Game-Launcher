@@ -1,4 +1,4 @@
-// Netbeast - "Free up space": the biggest games that haven't been played for a while, with what removing them would give back.
+// Netbeast - "Free up space", a page of the Storage window: the biggest games that haven't been played for a while, with what removing them would give back.
 // Netbeast never deletes a game itself: Uninstall runs Steam's or the game's own uninstaller, after asking.
 using System;
 using System.Collections.Generic;
@@ -33,35 +33,34 @@ static class SpaceFinder {
   public static bool Unused(Game g, DateTime since, DateTime? installed) { return g.LastPlayed.HasValue ? g.LastPlayed.Value < since : !installed.HasValue || installed.Value < since; }
 }
 
-class SpaceWindow : Form {
+// The "Free up space" page of the Storage window
+class SpacePage : Panel {
   class Item { public Game G; public long Bytes; public DateTime? Installed; }
-  readonly List<Item> items = new List<Item>(); readonly FlowLayoutPanel flow; readonly Label sum = new Label(), drives = new Label(), work = new Label(); readonly ComboBox when; readonly Action<Game> uninstall; readonly HashSet<string> ticked = new HashSet<string>(); volatile bool closed; int left; bool removed;
+  readonly List<Item> items = new List<Item>(); readonly FlowLayoutPanel flow; readonly Label sum = new Label(), work = new Label(); readonly ComboBox when; readonly Action<Game> uninstall; readonly HashSet<string> ticked = new HashSet<string>(); volatile bool closed; int left; bool removed;
   static readonly int[] months = { 1, 3, 6, 12, 0 };
 
-  SpaceWindow(List<Game> games, Action<Game> uninstallGame) {
-    uninstall = uninstallGame;
-    Text = "Free up space"; ClientSize = new Size(720, 640); FormBorderStyle = FormBorderStyle.FixedDialog; StartPosition = FormStartPosition.CenterParent; MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false;
-    BackColor = Theme.Bg; ForeColor = Color.White; Font = Theme.Font(10); Program.Try(() => Icon = Icon.ExtractAssociatedIcon(Updater.ExePath)); Native.BlackTitleBar(this);
-    Controls.Add(new Label { Text = "\uD83E\uDDF9  Free up space", AutoSize = true, Location = new Point(20, 14), Font = Theme.Font(17, FontStyle.Bold), UseMnemonic = false });
-    drives.Location = new Point(22, 50); drives.Size = new Size(676, 20); drives.ForeColor = Theme.Dim; drives.Font = Theme.Font(9); drives.UseMnemonic = false; drives.AutoEllipsis = true; Controls.Add(drives);
-    Controls.Add(new Label { Text = "Not played in", AutoSize = true, Location = new Point(22, 84) });
-    when = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, Location = new Point(118, 80), Width = 170, BackColor = Theme.PanelHi, ForeColor = Color.White };
+  public bool Removed { get { return removed; } }      // something may be gone, so the library should be looked at again
+  public SpacePage(List<Game> games, Action<Game> uninstallGame) {
+    uninstall = uninstallGame; BackColor = Theme.Bg; Size = new Size(720, 540);
+    Controls.Add(new Label { Text = "Not played in", AutoSize = true, Location = new Point(22, 10) });
+    when = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, Location = new Point(118, 6), Width = 170, BackColor = Theme.PanelHi, ForeColor = Color.White };
     when.Items.AddRange(new object[] { "a month", "3 months", "6 months", "a year", "any time (all games)" }); when.SelectedIndex = 1; when.SelectedIndexChanged += delegate { Fill(); }; Controls.Add(when);
-    work.Location = new Point(304, 84); work.Size = new Size(394, 20); work.ForeColor = Theme.Dim; work.Font = Theme.Font(9); work.TextAlign = ContentAlignment.TopRight; Controls.Add(work);
-    var host = new Panel { Location = new Point(20, 116), Size = new Size(684, 440) }; flow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true }; host.Controls.Add(flow); Controls.Add(host);
-    sum.Location = new Point(22, 570); sum.Size = new Size(560, 54); sum.UseMnemonic = false; Controls.Add(sum);
-    var close = Theme.FlatButton("Close", 100, 36); close.TextAlign = ContentAlignment.MiddleCenter; close.Padding = Padding.Empty; close.BackColor = Theme.PanelHi; close.Location = new Point(598, 584); close.DialogResult = DialogResult.Cancel; Controls.Add(close); CancelButton = close;
-
-    var all = games.ToList();
+    work.Location = new Point(304, 10); work.Size = new Size(394, 20); work.ForeColor = Theme.Dim; work.Font = Theme.Font(9); work.TextAlign = ContentAlignment.TopRight; Controls.Add(work);
+    var host = new Panel { Location = new Point(20, 42), Size = new Size(684, 438) }; flow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true }; host.Controls.Add(flow); Controls.Add(host);
+    sum.Location = new Point(22, 490); sum.Size = new Size(676, 46); sum.UseMnemonic = false; Controls.Add(sum);
+    all = games.ToList();
     foreach (var g in all.Where(SpaceFinder.Candidate)) items.Add(new Item { G = g, Bytes = g.Size });
-    FormClosed += delegate { closed = true; };
-    Shown += delegate { Fill(); ThreadPool.QueueUserWorkItem(delegate { Program.Try(() => MeasureRest(all)); }); };
+    Disposed += delegate { closed = true; };
   }
+  // Only once this page is looked at: adding up folders keeps the drives busy
+  readonly List<Game> all; bool started;
+  public void Begin() { if (started) return; started = true; Fill(); ThreadPool.QueueUserWorkItem(delegate { Program.Try(() => MeasureRest(all)); }); }
+  public void Stop() { closed = true; }
 
   // Stores that don't say how big a game is: its folder is added up here, one at a time
   void MeasureRest(List<Game> all) {
     foreach (var i in items) i.Installed = SpaceFinder.Installed(i.G);
-    var free = string.Join("     ", Storage.Summaries(all).Select(d => Storage.Short(d.Root) + " " + Storage.Size(d.Free) + " free of " + Storage.Size(d.Total)).ToArray()); Post(() => { drives.Text = free; Fill(); });
+    Post(Fill);
     var rest = items.Where(i => i.Bytes <= 0).ToList(); left = rest.Count;
     foreach (var i in rest) {
       if (closed) return;
@@ -84,7 +83,7 @@ class SpaceWindow : Form {
   }
   void Total(List<Item> show) {
     var on = show.Where(i => ticked.Contains(i.G.Key)).ToList();
-    sum.Text = (on.Count > 0 ? "Removing the " + on.Count + " you ticked would free " + Storage.Size(on.Sum(i => i.Bytes)) + "." : show.Count > 0 ? "These " + show.Count + " take " + Storage.Size(show.Sum(i => i.Bytes)) + " in all. Tick some to add them up." : "") + "\nYou can install a game again later. Back up its saves first: Tools \u2192 Saves & shader cache.";
+    sum.Text = (on.Count > 0 ? "Removing the " + on.Count + " you ticked would free " + Storage.Size(on.Sum(i => i.Bytes)) + "." : show.Count > 0 ? (show.Count == 1 ? "This one takes " + Storage.Size(show[0].Bytes) + "." : "These " + show.Count + " take " + Storage.Size(show.Sum(i => i.Bytes)) + " in all. Tick some to add them up.") : "") + "\nYou can install a game again later. Back up its saves first: Tools \u2192 Saves & shader cache.";
   }
 
   Panel Row(Item i) {
@@ -100,6 +99,4 @@ class SpaceWindow : Form {
     };
     row.Controls.AddRange(new Control[] { tick, name, sub, size, un }); return row;
   }
-  // true when something may have been removed, so the library should be looked at again
-  public static bool Open(IWin32Window owner, List<Game> games, Action<Game> uninstall) { using (var w = new SpaceWindow(games, uninstall)) { w.ShowDialog(owner); return w.removed; } }
 }
