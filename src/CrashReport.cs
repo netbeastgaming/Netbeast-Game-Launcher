@@ -68,7 +68,7 @@ static class CrashReport {
     try {
       Program.Try(() => ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072);
       var content = report.Length > 1850 ? report.Substring(0, 1850) + "\n\u2026(truncated)" : report;
-      var json = "{\"content\":" + JsonString("**Netbeast crash report**\n```\n" + content + "\n```") + "}";
+      var json = "{\"content\":" + JsonString("**Netbeast crash report**\n```\n" + content + "\n```") + NoPings + "}";
       var req = (HttpWebRequest)WebRequest.Create(hook);
       req.Method = "POST"; req.ContentType = "application/json"; req.Timeout = 8000; req.UserAgent = "Netbeast/" + Program.Version;
       var bytes = Encoding.UTF8.GetBytes(json);
@@ -76,6 +76,30 @@ static class CrashReport {
       using (var s = req.GetRequestStream()) s.Write(bytes, 0, bytes.Length);
       using (var resp = (HttpWebResponse)req.GetResponse()) return (int)resp.StatusCode < 400;
     } catch { return false; }
+  }
+
+  const string NoPings = ",\"allowed_mentions\":{\"parse\":[]}";      // nothing in a report can notify people
+  public static bool CanSend { get { return Webhook != ""; } }
+
+  // "Report a problem": what the person wrote, and the details they saw as a file with it
+  public static bool Problem(string text, string from, string details) {
+    var hook = Webhook; if (hook == "") return false;
+    try {
+      Program.Try(() => ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072);
+      var say = "**Problem report** (Netbeast " + Program.Version + ")\n" + text + (from != "" ? "\n\nFrom: " + from : ""); if (say.Length > 1900) say = say.Substring(0, 1900) + "\u2026";
+      var cut = "netbeast" + Guid.NewGuid().ToString("N"); var body = Encoding.UTF8.GetBytes("--" + cut + "\r\nContent-Disposition: form-data; name=\"payload_json\"\r\nContent-Type: application/json\r\n\r\n{\"content\":" + JsonString(say) + NoPings + "}\r\n--" + cut
+        + "\r\nContent-Disposition: form-data; name=\"files[0]\"; filename=\"details.txt\"\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" + Scrub(details) + "\r\n--" + cut + "--\r\n");
+      var req = (HttpWebRequest)WebRequest.Create(hook); req.Method = "POST"; req.ContentType = "multipart/form-data; boundary=" + cut; req.Timeout = 15000; req.UserAgent = "Netbeast/" + Program.Version; req.ContentLength = body.Length;
+      using (var s = req.GetRequestStream()) s.Write(body, 0, body.Length);
+      using (var resp = (HttpWebResponse)req.GetResponse()) return (int)resp.StatusCode < 400;
+    } catch { return false; }
+  }
+  // The newest crash in crash.log, if it's from the last days; null otherwise
+  public static string Last(int days) {
+    try {
+      if (!File.Exists(LogFile) || File.GetLastWriteTime(LogFile) < DateTime.Now.AddDays(-days)) return null;
+      var t = File.ReadAllText(LogFile); int i = t.LastIndexOf("===== Netbeast crash =====", StringComparison.Ordinal); if (i < 0) return null; t = Scrub(t.Substring(i)); return t.Length > 6000 ? t.Substring(0, 6000) + "\n(shortened)" : t;
+    } catch { return null; }
   }
 
   static string JsonString(string s) {

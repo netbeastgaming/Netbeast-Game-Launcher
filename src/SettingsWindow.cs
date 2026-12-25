@@ -387,7 +387,7 @@ class SettingsWindow : Form {
     Page("General", display);
 
     // Updates
-    var updates = Section("\u2B07  Updates", 150);
+    var updates = Section("\u2B07  Updates", 176);
     updates.Controls.Add(new Label { Text = "You have version " + Program.Version, AutoSize = true, Location = new Point(16, 42), ForeColor = Color.White, Font = Theme.Font(10.5f, FontStyle.Bold) });
     var updateNote = Note("Check GitHub for a newer version of Netbeast.", 16, 66, 260);
     updateNote.Height = 40;
@@ -424,6 +424,20 @@ class SettingsWindow : Form {
     };
     var autoCheck = Check("Check for updates when Netbeast starts", Settings.CheckUpdates, 112);
     autoCheck.CheckedChanged += delegate { Settings.CheckUpdates = autoCheck.Checked; Settings.Save(); };
+    // a bad update: back to the version before
+    var back = new LinkLabel { Text = "Go back to the version before\u2026", AutoSize = true, Location = new Point(17, 142), LinkColor = Theme.Cyan, ActiveLinkColor = Color.White, DisabledLinkColor = Theme.Dim, Font = Theme.Font(9) };
+    back.LinkClicked += delegate {
+      back.Enabled = updateButton.Enabled = false; updateNote.Text = "Looking for the version before\u2026"; Action<string> stop = text => { back.Enabled = updateButton.Enabled = true; updateNote.Text = text; };
+      System.Threading.ThreadPool.QueueUserWorkItem(delegate {
+        Updater.Release r = null; string error = null; try { r = GoBack.Find(); } catch (Exception x) { error = x.Message; }
+        Program.Try(() => BeginInvoke((Action)(() => {
+          if (error != null) { stop("Couldn't look: " + error); return; } if (r == null) { stop("There's no earlier version to go back to."); return; }
+          if (!GoBack.Ask(this, r.Version)) { stop("You're still on " + Program.Version + "."); return; }
+          updateNote.Text = "Going back to " + r.Version + "\u2026"; GoBack.To(r, pct => updateNote.Text = "Downloading... " + Math.Max(0, pct) + "%", problem => { if (problem != null) stop(problem); });
+        })));
+      });
+    };
+    updates.Controls.Add(back);
     updates.Controls.Add(updateNote); updates.Controls.Add(updateButton); updates.Controls.Add(autoCheck);
     Page("General", updates);
 

@@ -31,6 +31,8 @@ We don't use analytics, ads or tracking of any kind.
 
 If Netbeast crashes, it saves the technical details on your PC and, unless you've turned this off, sends them to us through a private Discord channel so the problem can be fixed. A report has the time, the Netbeast and Windows versions, and the error's technical text, with your Windows user name removed. Netbeast tells you when a report is sent. To turn this off, go to Settings → General → Crash reports.
 
+**Report a problem** (in the left menu) sends the same way, only when you press Send, and only what you see in that window: what you wrote, how to reach you if you filled that in, and, unless you untick it, your Netbeast and system version, processor, graphics card, memory, screen sizes, how many games you have from each store, your theme, and the last crash.
+
 ## YouTube and Google user data
 
 Netbeast uses the **YouTube API Services**. By connecting your YouTube channel to Netbeast you agree to the [YouTube Terms of Service](https://www.youtube.com/t/terms). Google's handling of your data is covered by the [Google Privacy Policy](https://policies.google.com/privacy).

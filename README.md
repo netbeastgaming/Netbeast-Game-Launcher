@@ -55,7 +55,7 @@ Netbeast has no ads, no tracking and no account to make. [Privacy policy](PRIVAC
 
 ## Help test Netbeast
 
-Netbeast is new, and the best help is telling me what breaks. [Report a bug](../../issues/new) or join the [Discord](https://discord.gg/TypHTbM). If you like it, a star helps other people find it.
+Netbeast is new, and the best help is telling me what breaks. Click **Report a problem** in Netbeast's left menu, [open an issue](../../issues/new) or join the [Discord](https://discord.gg/TypHTbM). If you like it, a star helps other people find it.
 
 ## Features
 

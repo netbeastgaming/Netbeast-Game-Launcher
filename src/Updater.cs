@@ -71,8 +71,9 @@ static class Updater {
   }
 
   // Swaps the running program for the downloaded one, starts it and closes this copy
-  public static void Install(string downloaded) {
-    if (LinuxApp.File != null) { InstallImage(downloaded); return; }
+  public static void Install(string downloaded, bool newer = true) {
+    if (newer && Settings.SkipVersion != "") { Settings.SkipVersion = ""; Program.Try(Settings.Save); }
+    if (LinuxApp.File != null) { InstallImage(downloaded, newer); return; }
     var bytes = File.ReadAllBytes(downloaded);
     if (bytes.Length < 20000 || bytes[0] != 'M' || bytes[1] != 'Z') throw new Exception("The download doesn't look like a Netbeast program file.");
     var exe = ExePath; var old = exe + ".old";
@@ -89,19 +90,20 @@ static class Updater {
 
   [System.Runtime.InteropServices.DllImport("libc")] static extern int chmod(string path, uint mode);
   // Linux: the new file takes the old one's place in one step (the running copy keeps its own until it closes)
-  static void InstallImage(string downloaded) {
+  static void InstallImage(string downloaded, bool newer) {
     var h = new byte[11]; long size = new FileInfo(downloaded).Length; using (var f = File.OpenRead(downloaded)) f.Read(h, 0, 11);
     if (size < 5000000 || h[0] != 0x7f || h[1] != 'E' || h[2] != 'L' || h[3] != 'F' || h[8] != 'A' || h[9] != 'I' || h[10] != 2) { Program.Try(() => File.Delete(downloaded)); throw new Exception("The download doesn't look like a Netbeast AppImage."); }
     chmod(downloaded, 493);                    // rwxr-xr-x
+    if (newer) Program.Try(() => GoBack.Keep(LinuxApp.File, Program.Version));
     var here = LinuxApp.File; if (rename(downloaded, here) != 0) throw new Exception("Netbeast can't write to " + Path.GetDirectoryName(here) + ".");
     LinuxApp.Start(null, "/updated " + Process.GetCurrentProcess().Id); Application.Exit();
   }
   [System.Runtime.InteropServices.DllImport("libc")] static extern int rename(string from, string to);
 
-  // Run by the new copy: remove the previous program file
+  // Run by the new copy: the previous program file is kept in Netbeast's folder (to go back to), and removed here
   public static void CleanUp() {
     for (int i = 0; i < 10; i++) {
-      try { var old = ExePath + ".old"; if (File.Exists(old)) File.Delete(old); return; }
+      try { var old = ExePath + ".old"; if (File.Exists(old)) { if (i == 0) Program.Try(() => GoBack.Replaced(old)); File.Delete(old); } return; }
       catch { System.Threading.Thread.Sleep(500); }
     }
   }
