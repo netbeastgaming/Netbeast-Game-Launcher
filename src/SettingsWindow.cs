@@ -898,7 +898,7 @@ class SettingsWindow : Form {
     show();
     Action heard = () => Program.Try(() => { if (box.IsHandleCreated && !box.IsDisposed) box.BeginInvoke((Action)(() => { if (!box.IsDisposed) show(); })); });
     DiscordLink.Changed += heard; box.Disposed += delegate { DiscordLink.Changed -= heard; };
-    link.Click += delegate { if (DiscordLink.Linking) DiscordLink.Cancel(); else if (DiscordLink.Linked) DiscordLink.Unlink(); else DiscordLinkPage.Link(this); show(); };
+    link.Click += delegate { if (DiscordLink.Linking) DiscordLink.Cancel(); else if (DiscordLink.Linked) DiscordLeave.Unlink(this); else DiscordLinkPage.Link(this); show(); };
 
     var idle = Check("Show Netbeast when no game is running", Settings.DiscordIdle, 166);
     idle.CheckedChanged += delegate { Settings.DiscordIdle = idle.Checked; Settings.Save(); Discord.Again(); };
