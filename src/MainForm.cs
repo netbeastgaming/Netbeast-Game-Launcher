@@ -85,9 +85,7 @@ class MainForm : Form {
       else m.Items.Add("Open Discord", null, delegate { DiscordChat.Open(); });
       if (DiscordChat.Running) m.Items.Add(Settings.DiscordDocked ? "Undock Discord to its own window" : "Dock Discord in the main window", null, delegate { DiscordChat.Undock(Settings.DiscordDocked); });
       if (DiscordChat.Running) m.Items.Add("Close Discord completely (leaves calls)", null, delegate { DiscordChat.Quit(); });
-      if (DiscordChat.UsedBefore) m.Items.Add("Sign out of Discord in Netbeast", null, delegate {
-        if (MessageBox.Show(this, "Sign out of Discord in Netbeast? You'll need to sign in again next time.", "Discord", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK) DiscordChat.SignOut(this);
-      });
+      if (DiscordChat.UsedBefore) m.Items.Add("Sign out of Discord in Netbeast", null, delegate { DiscordLeave.SignOut(this); });
       m.Closed += delegate { BeginInvoke((Action)(() => m.Dispose())); };
       m.Show(monitor, at);
     };
