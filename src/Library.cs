@@ -44,6 +44,7 @@ static class Library {
       if (On("Epic")) Program.Try(() => HeroicEpic(games));
       if (On("GOG")) Program.Try(() => HeroicGog(games));
       if (On("Amazon")) Program.Try(() => HeroicAmazon(games));
+      if (On("Epic") || On("GOG")) Program.Try(() => { var l = new List<Game>(); LinuxGames.Read(l); games.AddRange(l.Where(g => On(g.Store) && !games.Any(x => x.Key == g.Key))); }); if (On("GOG")) Program.Try(() => GogOwned(games));
       if (On("itch.io")) Program.Try(() => Itch(games));
       Program.Try(() => AddOns.Games(games));
       EpicNote = ""; games.RemoveAll(g => !Here(g));
@@ -442,7 +443,7 @@ static class Library {
 
   // The rest of the GOG library: everything the person owns that isn't installed here (needs a GOG sign-in; no Galaxy)
   static void GogOwned(List<Game> games) {
-    if (Program.Linux || !GogAccount.SignedIn) return;
+    if (!GogAccount.SignedIn) return;
     var owned = GogAccount.Owned();
     if (owned.Count == 0) return;
     var installed = new HashSet<string>(games.Where(g => g.Store == "GOG" && g.AppId != null).Select(g => g.AppId), StringComparer.OrdinalIgnoreCase);

@@ -225,7 +225,7 @@ static class EpicAccount {
 
 static class EpicLaunch {
   public static bool CanTry(Game g) {
-    return g.Store == "Epic" && !Program.Linux && Settings.EpicDirect && !string.IsNullOrEmpty(g.EpicExe)
+    return g.Store == "Epic" && (!Program.Linux || LinuxGames.Has(g)) && Settings.EpicDirect && !string.IsNullOrEmpty(g.EpicExe)
       && !g.AppId.Equals("Fortnite", StringComparison.OrdinalIgnoreCase) && File.Exists(g.EpicExe);
   }
 
@@ -252,7 +252,7 @@ static class EpicLaunch {
     args.Add("-AUTH_TYPE=exchangecode");
     args.Add(Arg("-epicapp=" + g.AppId));
     args.Add("-epicenv=Prod");
-    if (ownershipFile != null) args.Add(Arg("-epicovt=" + ownershipFile));
+    if (ownershipFile != null) args.Add(Program.Linux ? "\"-epicovt=" + LinuxGames.Windows(ownershipFile) + "\"" : Arg("-epicovt=" + ownershipFile));
     args.Add("-EpicPortal");
     if (online) { args.Add(Arg("-epicusername=" + EpicAccount.DisplayName)); args.Add("-epicuserid=" + EpicAccount.AccountId); }
     string lang = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
@@ -286,7 +286,7 @@ class EpicSignIn : Form {
     Controls.Add(box);
     error.Location = new Point(24, 310); error.Size = new Size(512, 40);
     Controls.Add(error);
-    Controls.Add(new Label { Text = "Netbeast keeps your sign-in encrypted for your Windows account only, and never sees your password.",
+    Controls.Add(new Label { Text = "Netbeast keeps your sign-in encrypted for your account on this PC only, and never sees your password.",
       Location = new Point(24, 352), Size = new Size(512, 34), ForeColor = Theme.Dim, Font = Theme.Font(8.5f) });
     signIn = Theme.FlatButton("Sign in", 110, 36);
     signIn.TextAlign = ContentAlignment.MiddleCenter; signIn.Padding = Padding.Empty; signIn.BackColor = Theme.Accent; signIn.Location = new Point(560 - 24 - 110 - 8 - 100, 392);

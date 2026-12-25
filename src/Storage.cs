@@ -38,6 +38,9 @@ static class Storage {
     return mounts.Where(m => folder.StartsWith(m == "/" ? "/" : m + "/") || folder == m).OrderByDescending(m => m.Length).FirstOrDefault();
   }
 
+  // Room left where this folder is, or will be. 0: can't be told
+  public static long FreeAt(string folder) { long f = 0; Program.Try(() => { var full = Path.GetFullPath(folder); f = new DriveInfo(Program.Linux ? DriveOf(full, Mounts()) : Path.GetPathRoot(full)).AvailableFreeSpace; }); return f; }
+
   public static string[] Mounts() {
     try { return DriveInfo.GetDrives().Select(d => d.RootDirectory.FullName.TrimEnd('/')).Select(m => m == "" ? "/" : m).ToArray(); }
     catch { return new[] { "/" }; }

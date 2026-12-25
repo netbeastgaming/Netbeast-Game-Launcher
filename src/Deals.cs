@@ -1,14 +1,13 @@
-// Netbeast - "Free games & deals": the games Epic is giving away right now, and wishlist games on sale.
+// Netbeast - for the Store: the games Epic is giving away right now, and wishlist games on sale.
 // Uses public, key-free endpoints (Epic's free-games promotions feed and Steam's store price API).
 using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
 using System.Linq;
-using System.Windows.Forms;
 
 class Deal {
-  public string Title, Store, Url, Note;
+  public string Title, Store, Url, Note, Picture;
   public bool IsFree;
   public DateTime? Until;
   public string Label {
@@ -20,7 +19,6 @@ static class Deals {
   // ---------- Epic: games free right now ----------
   public static List<Deal> EpicFree() {
     var deals = new List<Deal>();
-    if (Program.Linux) { }    // the HTTP call works on Linux too; left for clarity
     try {
       var json = Web.Get("https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions?locale=en-US&country=US&allowCountries=US");
       var elements = Json.At(Json.Parse(json), "data.Catalog.searchStore.elements") as List<object>;
@@ -36,7 +34,7 @@ static class Deals {
         var inner = Json.At(promos[0], "promotionalOffers") as List<object>;
         if (inner != null && inner.Count > 0) { DateTime d; if (DateTime.TryParse(Json.At(inner[0], "endDate") as string, null, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out d)) end = d; }
         var slug = EpicSlug(el);
-        deals.Add(new Deal { Title = title, Store = "Epic", IsFree = true, Until = end,
+        deals.Add(new Deal { Title = title, Store = "Epic", IsFree = true, Until = end, Picture = (Json.At(el, "keyImages") as List<object> ?? new List<object>()).Where(i => new[] { "OfferImageWide", "DieselStoreFrontWide", "Thumbnail" }.Contains(Json.At(i, "type") as string)).Select(i => Json.At(i, "url") as string).FirstOrDefault(),
           Url = slug != null ? "https://store.epicgames.com/en-US/p/" + slug : "https://store.epicgames.com/en-US/free-games" });
       });
     } catch { }
@@ -69,74 +67,5 @@ static class Deals {
         Url = "https://store.steampowered.com/app/" + g.AppId });
     });
     return deals;
-  }
-}
-
-class DealsWindow : Form {
-  readonly List<Game> wishlist;
-  FlowLayoutPanel list;
-
-  DealsWindow(List<Game> wishlistGames) {
-    wishlist = wishlistGames ?? new List<Game>();
-    Text = "Free games & deals"; ClientSize = new Size(580, 560); StartPosition = FormStartPosition.CenterParent;
-    FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false;
-    BackColor = Theme.Bg; ForeColor = Color.White; Font = Theme.Font(10); ShowInTaskbar = false;
-    Program.Try(() => Icon = Icon.ExtractAssociatedIcon(Updater.ExePath));
-    Native.BlackTitleBar(this);
-
-    Controls.Add(new Label { Text = "\uD83C\uDF81  Free games right now, and your wishlist games on sale.", Location = new Point(18, 16), AutoSize = true, ForeColor = Theme.Dim, Font = Theme.Font(9) });
-    list = new FlowLayoutPanel { Location = new Point(16, 48), Size = new Size(548, 496), BackColor = Theme.Bg, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true };
-    Controls.Add(list);
-    Loading("Checking for free games and deals\u2026");
-    Load();
-  }
-
-  void Loading(string text) {
-    list.Controls.Clear();
-    list.Controls.Add(new Label { Text = text, AutoSize = true, ForeColor = Theme.Dim, Font = Theme.Font(9.5f), Margin = new Padding(4, 10, 0, 0) });
-  }
-
-  void Load() {
-    System.Threading.ThreadPool.QueueUserWorkItem(delegate {
-      List<Deal> free = null, sale = null;
-      Program.Try(() => free = Deals.EpicFree());
-      Program.Try(() => sale = Deals.SteamWishlist(wishlist));
-      Program.Try(() => BeginInvoke((Action)(() => Fill(free ?? new List<Deal>(), sale ?? new List<Deal>()))));
-    });
-  }
-
-  void Header(string text) {
-    list.Controls.Add(new Label { Text = text, AutoSize = true, ForeColor = Color.White, Font = Theme.Font(11, FontStyle.Bold), Margin = new Padding(2, 10, 0, 6) });
-  }
-
-  void Fill(List<Deal> free, List<Deal> sale) {
-    list.Controls.Clear();
-    Header("\uD83C\uDF81  Free now on Epic");
-    if (free.Count == 0) list.Controls.Add(Note("Nothing free on Epic right now \u2014 check back next week."));
-    else foreach (var d in free) list.Controls.Add(Row(d));
-
-    Header("\uD83C\uDFF7\uFE0F  On sale from your wishlist");
-    if (wishlist.Count(g => g.Store == "Steam") == 0) list.Controls.Add(Note("Add Steam games to your wishlist to track their prices here."));
-    else if (sale.Count == 0) list.Controls.Add(Note("None of your wishlist games are discounted right now."));
-    else foreach (var d in sale) list.Controls.Add(Row(d));
-  }
-
-  Label Note(string text) {
-    return new Label { Text = text, AutoSize = true, ForeColor = Theme.Dim, Font = Theme.Font(9), Margin = new Padding(4, 2, 0, 6) };
-  }
-
-  Panel Row(Deal d) {
-    var row = new Card { Size = new Size(524, 56), BackColor = Theme.Panel, Margin = new Padding(0, 0, 0, 8) };
-    var chip = new Label { Text = d.Store, AutoSize = false, Size = new Size(56, 20), Location = new Point(12, 18), TextAlign = ContentAlignment.MiddleCenter, ForeColor = Color.White, BackColor = Theme.StoreColor(d.Store), Font = Theme.Font(8, FontStyle.Bold) };
-    var name = new Label { Text = d.Title, Location = new Point(80, 9), AutoSize = true, ForeColor = Color.White, Font = Theme.Font(10, FontStyle.Bold) };
-    var sub = new Label { Text = d.Label, Location = new Point(80, 31), AutoSize = true, ForeColor = d.IsFree ? Color.FromArgb(80, 230, 150) : Theme.Gold, Font = Theme.Font(8.75f, FontStyle.Bold) };
-    var open = Theme.FlatButton(d.IsFree ? "Get it" : "View", 88, 30); open.Location = new Point(424, 13); open.BackColor = Theme.Accent; open.TextAlign = ContentAlignment.MiddleCenter; open.Padding = Padding.Empty;
-    open.Click += delegate { Program.Try(() => Program.Open(d.Url)); };
-    row.Controls.AddRange(new Control[] { chip, name, sub, open });
-    return row;
-  }
-
-  public static void Open(IWin32Window owner, List<Game> wishlist) {
-    using (var w = new DealsWindow(wishlist)) w.ShowDialog(owner);
   }
 }

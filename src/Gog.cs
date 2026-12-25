@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -172,9 +173,9 @@ static class GogAccount {
     var root = Json.Parse(json) as Dictionary<string, object>;
     var installers = Json.At(root, "downloads.installers") as List<object>;
     if (installers == null) return null;
-    object chosen = null;
+    object chosen = null; var os = Program.Linux && installers.Any(i => Json.At(i, "os") as string == "linux") ? "linux" : "windows";      // GOG's own Linux version, when there is one
     foreach (var inst in installers) {
-      if ((Json.At(inst, "os") as string) != "windows") continue;
+      if ((Json.At(inst, "os") as string) != os) continue;
       if (chosen == null) chosen = inst;
       var lang = Json.At(inst, "language") as string;
       if (lang != null && lang.IndexOf("English", StringComparison.OrdinalIgnoreCase) >= 0) { chosen = inst; break; }
@@ -266,7 +267,7 @@ class GogSignIn : Form {
     Controls.Add(box);
     error.Location = new Point(24, 310); error.Size = new Size(512, 40);
     Controls.Add(error);
-    Controls.Add(new Label { Text = "GOG games are DRM-free, so Netbeast starts the ones you've installed directly. Your sign-in is kept encrypted for your Windows account only, and Netbeast never sees your password.",
+    Controls.Add(new Label { Text = "GOG games are DRM-free, so Netbeast starts the ones you've installed directly. Your sign-in is kept encrypted for your account on this PC only, and Netbeast never sees your password.",
       Location = new Point(24, 352), Size = new Size(512, 46), ForeColor = Theme.Dim, Font = Theme.Font(8.5f) });
     signIn = Theme.FlatButton("Sign in", 110, 36);
     signIn.TextAlign = ContentAlignment.MiddleCenter; signIn.Padding = Padding.Empty; signIn.BackColor = Theme.Accent; signIn.Location = new Point(560 - 24 - 110 - 8 - 100, 404);
@@ -307,7 +308,7 @@ class GogInstallWindow : Form {
 
   GogInstallWindow(Game g) {
     game = g;
-    folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Netbeast", "Games", Safe(g.Name));
+    folder = Program.Linux ? Path.Combine(LinuxGames.Home, Safe(g.Name)) : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Netbeast", "Games", Safe(g.Name));
     Text = "Install " + g.Name; ClientSize = new Size(520, 262); FormBorderStyle = FormBorderStyle.FixedDialog;
     StartPosition = FormStartPosition.CenterParent; MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false;
     BackColor = Theme.Bg; ForeColor = Color.White; Font = Theme.Font(10);
@@ -345,19 +346,23 @@ class GogInstallWindow : Form {
         Directory.CreateDirectory(folder);
         clock.Reset(); clock.Start();
         long grand = Math.Max(1, inst.TotalSize), base0 = 0; string exe = null;
+        var got = new List<string>(); var load = Path.Combine(folder, "netbeast-installer"); Directory.CreateDirectory(load);      // (kept apart, so it can go when the game is in)
         foreach (var fl in inst.Files) {
           if (cancelled) throw new OperationCanceledException();
           var url = GogAccount.Secure(fl.DownlinkApi);
           if (string.IsNullOrEmpty(url)) continue;
           long baseDone = base0;
-          var path = GogDownload.Download(url, folder, (d, tot) => Set(baseDone + d, grand), () => cancelled);
+          var path = GogDownload.Download(url, load, (d, tot) => Set(baseDone + d, grand), () => cancelled);
           if (path == null) throw new OperationCanceledException();
-          base0 += fl.Size;
-          if (path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && exe == null) exe = path;
+          base0 += fl.Size; got.Add(path);
+          if ((path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || (Program.Linux && path.EndsWith(".sh", StringComparison.OrdinalIgnoreCase))) && exe == null) exe = path;
         }
         if (exe == null) throw new Exception("The download didn't include an installer program.");
         Program.Try(() => BeginInvoke((Action)(() => { bar.Style = ProgressBarStyle.Marquee; status.Text = "Installing " + game.Name + "\u2026 (this can take a few minutes)"; })));
-        GogDownload.Install(exe, folder);
+        int code = Program.Linux ? LinuxGames.Install(game, exe, folder) : GogDownload.Install(exe, folder);
+        if (code != 0) throw new Exception("GOG\u2019s installer stopped before it was done (" + code + "). Try again, or pick another folder.");
+        foreach (var f in got) Program.Try(() => File.Delete(f)); Program.Try(() => Directory.Delete(load));                     // the installer isn't needed anymore
+        if (Program.Linux) LinuxGames.Keep(game, folder, inst.Version);
         done = true;
       }
       catch (OperationCanceledException) { problem = "cancelled"; }

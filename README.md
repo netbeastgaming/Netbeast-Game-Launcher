@@ -110,7 +110,7 @@ Netbeast is new, and the best help is telling me what breaks. Click **Report a p
 - **Performance reports**: after a game started from Netbeast closes, see its average and slowest FPS, how hot your graphics card and processor got, and how that compares with your usual. Every report is kept in Playtime stats. Needs game FPS turned on in Settings → Performance.
 - **Can my PC run it?**: compares any Steam game's requirements with your graphics card, processor, memory and free space. Right-click any game, upcoming game or wishlist entry. A rough guide, not a promise.
 - **Free up space** (in the Storage window): your biggest games you haven't played in a while, how much room they take, and a button that runs their own uninstaller.
-- **Free games & deals**: Epic's current free games and price drops on your Steam wishlist.
+- **Store**: every launcher's store in one window. Look a game up and compare what Steam, Epic, GOG, Ubisoft and IndieGala ask for it, with the lowest price it has ever had, and open any of 24 stores with one click. Also Epic's free games, good games on sale, and what's on sale from your wishlist. You buy on the store's own site, in your browser. Prices are from [CheapShark](https://www.cheapshark.com/), in US dollars.
 - **Your library, your way**: collections, star ratings, completion status, notes, a wishlist, playtime stats, screenshots and per-game launch options.
 - **Cloud save** (Settings → General): keeps settings, collections, ratings, notes and playtime the same on all your PCs through a folder you already sync (OneDrive, Dropbox, Google Drive…). No Netbeast server or account. Sign-ins, webhooks, game folders and launch options are never copied.
 - **Weekly Gaming Wrapped**: opens by itself every Sunday with your week and your all-time stats.
@@ -154,7 +154,7 @@ Prefer your system's own Mono, or on another kind of processor? Install Mono (`m
 
 Saved sign-ins are encrypted, with a key kept in your desktop's keyring.
 
-On Linux, Netbeast finds Steam games (including Flatpak Steam), plus Epic and GOG games installed with the [Heroic Games Launcher](https://heroicgameslauncher.com/). GPU readings use `nvidia-smi` on NVIDIA cards, or the kernel's sensors on AMD.
+On Linux, Netbeast finds Steam games (including Flatpak Steam). Sign in to Epic and GOG in Settings → Games and it installs and starts those games itself: Windows games run through Proton (from Steam, or GE-Proton), umu-launcher or Wine, whichever you have, and GOG's own Linux versions run as they are. Games installed with the [Heroic Games Launcher](https://heroicgameslauncher.com/) are found too. Games whose anti-cheat doesn't allow Linux can't be played. GPU readings use `nvidia-smi` on NVIDIA cards, or the kernel's sensors on AMD.
 
 To build it yourself, run `./build.sh`, or `linux/build-appimage.sh` for the AppImage.
 
