@@ -89,7 +89,7 @@ static class LauncherCloser {
   }
   // Background thread. True when it's open (now, or already). Steam, Epic and EA have an option for starting in the tray; the rest are minimized as their window appears.
   public static bool OpenHidden(string store) {
-    LauncherCheck.Use(store, store == "Steam" ? 3 : 10); if (IsOpen(store)) return true;      // (the others need a while to look for updates)
+    LauncherCheck.Use(store, store == "Steam" ? 3 : 5); if (IsOpen(store)) return true;      // (the others need a while to look for updates)
     var exe = StoreIcons.LauncherExe(store); if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) return false;
     var args = store == "Steam" || store == "Epic" ? "-silent" : store == "EA" ? "--silent" : "";
     Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = true, WindowStyle = ProcessWindowStyle.Minimized, WorkingDirectory = Path.GetDirectoryName(exe) });
