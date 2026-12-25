@@ -812,6 +812,7 @@ class MainForm : Form {
     bool friendsStart = Settings.FriendsOpen;             // the friends list always opens with Netbeast
     if (!friendsStart) Program.Try(() => friendsStart = SteamFriends.Ready);      // (not for someone who hasn't set up Steam friends)
     if (friendsStart && !Settings.Minimal) ShowFriends(true);
+    if (LinuxApp.File != null) LinuxApp.Menu(this);
     ShowMini();
     if (Settings.Minimal) ApplyMinimal();
     ApplyVoice(false);
@@ -830,6 +831,8 @@ class MainForm : Form {
       new SetupStep { Icon = "\uD83D\uDCE1", Title = "Streaming (optional)", Desc = "Hook up Twitch/YouTube/Kick for streamer mode.", Button = "Open", Do = () => { SettingsWindow.NextPage = "Streaming"; OpenSettings(); } },
       new SetupStep { Icon = "\uD83C\uDFA8", Title = "Pick a theme", Desc = "Make Netbeast yours with a color theme.", Button = "Choose", Do = () => { SettingsWindow.NextPage = "Appearance"; OpenSettings(); } },
     };
+    if (LinuxApp.File != null) steps.Add(new SetupStep { Icon = "\uD83D\uDCCC", Title = "Add to your app menu", Desc = "Moved this file later? Just open it once.", Button = "Add", Do = () => LinuxApp.AddToMenu(this) });
+    if (Program.Linux) { steps.RemoveRange(1, 2); steps[0].Desc = "From Steam, Heroic, itch.io and your emulators."; }      // (those two are for Windows)
     Program.Try(() => SetupWindow.Open(this, steps));
   }
 

@@ -40,7 +40,7 @@ static class Startup {
   public static string OtherCopy() {
     var e = Entry();
     if (string.IsNullOrEmpty(e)) return null;
-    if (e.IndexOf(Updater.ExePath, StringComparison.OrdinalIgnoreCase) >= 0) return null;
+    if (e.IndexOf(LinuxApp.File ?? Updater.ExePath, StringComparison.OrdinalIgnoreCase) >= 0) return null;
     if (Program.Linux) return "another copy";
     var m = System.Text.RegularExpressions.Regex.Match(e, "^\"([^\"]+)\"");
     return m.Success ? m.Groups[1].Value : e;
@@ -51,7 +51,7 @@ static class Startup {
       Program.Try(() => {
         if (!on) { System.IO.File.Delete(AutostartFile); return; }
         System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(AutostartFile));
-        System.IO.File.WriteAllText(AutostartFile, "[Desktop Entry]\nType=Application\nName=Netbeast\nExec=mono \"" + Updater.ExePath + "\" /tray\nIcon=netbeast\nX-GNOME-Autostart-enabled=true\n");
+        System.IO.File.WriteAllText(AutostartFile, "[Desktop Entry]\nType=Application\nName=Netbeast\nExec=" + LinuxApp.Command + " /tray\nIcon=netbeast\nX-GNOME-Autostart-enabled=true\n");
       });
       return;
     }
@@ -158,7 +158,7 @@ class SettingsWindow : Form {
     amState.Text = amHere ? "\u2714 AntiMicroX is installed" : "AntiMicroX isn't installed";
     var amNote = Note("AntiMicroX (free, open source) turns controller buttons and sticks into keyboard keys and mouse moves, for games without controller support. "
       + "Make a profile in AntiMicroX, then right-click a game in Netbeast \u2192 Controller mapping to give it that profile: it loads when the game starts and unloads when it closes.", 16, 98, 450);
-    amNote.Height = 70;
+    amNote.Height = 82;
     var amOpen = Theme.FlatButton(amHere ? "Open AntiMicroX" : "Get AntiMicroX", 150, 34);
     amOpen.TextAlign = ContentAlignment.MiddleCenter; amOpen.Padding = Padding.Empty; amOpen.BackColor = Theme.Accent; amOpen.Location = new Point(16, 182);
     amOpen.Click += delegate { Program.Try(() => { if (AntiMicro.Installed) AntiMicro.OpenApp(); else Program.Open(AntiMicro.Releases); }); };
@@ -1110,12 +1110,14 @@ class SettingsWindow : Form {
     int y = 44;
     foreach (var m in mods) {
       string key = m[0];
-      var row = new Card { Location = new Point(14, y), Size = new Size(452, 46), BackColor = Theme.PanelHi };
+      // the description keeps clear of the switch, on as many lines as it needs
+      const int room = 346; int tall = TextRenderer.MeasureText(m[2], Theme.Font(8), new Size(room, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + 2;
+      var row = new Card { Location = new Point(14, y), Size = new Size(452, Math.Max(46, 25 + tall + 7)), BackColor = Theme.PanelHi };
       row.Controls.Add(new Label { Text = m[1], Location = new Point(12, 6), AutoSize = true, ForeColor = Color.White, Font = Theme.Font(9.5f, FontStyle.Bold) });
-      row.Controls.Add(new Label { Text = m[2], Location = new Point(12, 25), AutoSize = true, ForeColor = Theme.Dim, Font = Theme.Font(8) });
+      row.Controls.Add(new Label { Text = m[2], Location = new Point(12, 25), AutoSize = false, Size = new Size(room + 8, tall), UseMnemonic = false, ForeColor = Theme.Dim, Font = Theme.Font(8) });
       bool on = get(key);
       var sw = Theme.FlatButton(on ? "On" : "Off", 64, 28);
-      sw.Location = new Point(372, 9); sw.TextAlign = ContentAlignment.MiddleCenter; sw.Padding = Padding.Empty;
+      sw.Location = new Point(372, (row.Height - 28) / 2); sw.TextAlign = ContentAlignment.MiddleCenter; sw.Padding = Padding.Empty;
       sw.BackColor = on ? Theme.Accent : Theme.Panel;
       sw.Click += delegate {
         bool now = !get(key); set(key, now);
@@ -1124,9 +1126,10 @@ class SettingsWindow : Form {
       };
       row.Controls.Add(sw);
       box.Controls.Add(row);
-      y += 54;
+      y += row.Height + 8;
     }
     box.Controls.Add(Note("Controller navigation finishes applying next time Netbeast starts.", 16, y + 2, 448));
+    box.Height = y + 34;
     return box;
   }
 

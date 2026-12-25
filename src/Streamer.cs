@@ -39,10 +39,7 @@ static class TwitchStream {
     Directory.CreateDirectory(Program.DataDir);
     System.IO.File.WriteAllBytes(File, Protect(Encoding.UTF8.GetBytes(clientId + "\n" + refresh + "\n" + userId + "\n" + login), true));
   }
-  static byte[] Protect(byte[] data, bool protect) {
-    if (Program.Linux) return data;
-    return protect ? ProtectedData.Protect(data, null, DataProtectionScope.CurrentUser) : ProtectedData.Unprotect(data, null, DataProtectionScope.CurrentUser);
-  }
+  static byte[] Protect(byte[] data, bool protect) { return protect ? Secret.Protect(data) : Secret.Unprotect(data); }
 
   public static bool Connected { get { lock (gate) { Load(); return !string.IsNullOrEmpty(refresh) && !string.IsNullOrEmpty(userId); } } }
   public static string Login { get { lock (gate) { Load(); return login ?? ""; } } }
@@ -403,7 +400,7 @@ static class StreamAccounts {
     try {
       if (!System.IO.File.Exists(File)) return;
       var bytes = System.IO.File.ReadAllBytes(File);
-      if (!Program.Linux) bytes = ProtectedData.Unprotect(bytes, null, DataProtectionScope.CurrentUser);
+      bytes = Secret.Unprotect(bytes);
       foreach (var line in Encoding.UTF8.GetString(bytes).Split('\n')) { int eq = line.IndexOf('='); if (eq > 0) values[line.Substring(0, eq)] = line.Substring(eq + 1); }
     } catch { values = new Dictionary<string, string>(); }
   }
@@ -413,7 +410,7 @@ static class StreamAccounts {
       Load();
       for (int i = 0; i + 1 < pairs.Length; i += 2) { if (pairs[i + 1] == null) values.Remove(pairs[i]); else values[pairs[i]] = pairs[i + 1].Replace("\n", ""); }
       var bytes = Encoding.UTF8.GetBytes(string.Join("\n", values.Select(kv => kv.Key + "=" + kv.Value).ToArray()));
-      if (!Program.Linux) bytes = ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser);
+      bytes = Secret.Protect(bytes);
       Directory.CreateDirectory(Program.DataDir);
       System.IO.File.WriteAllBytes(File, bytes);
     }

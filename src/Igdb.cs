@@ -44,10 +44,7 @@ static class Igdb {
     } catch { clientId = secret = null; }
   }
 
-  static byte[] Protect(byte[] data, bool protect) {
-    if (Program.Linux) return data;   // no per-user encryption there; the file lives in the user's own settings folder
-    return protect ? ProtectedData.Protect(data, null, DataProtectionScope.CurrentUser) : ProtectedData.Unprotect(data, null, DataProtectionScope.CurrentUser);
-  }
+  static byte[] Protect(byte[] data, bool protect) { return protect ? Secret.Protect(data) : Secret.Unprotect(data); }
 
   public static bool Ready { get { lock (gate) { Load(); return !string.IsNullOrEmpty(clientId) && !string.IsNullOrEmpty(secret); } } }
   public static string ClientId { get { lock (gate) { Load(); return clientId ?? ""; } } }

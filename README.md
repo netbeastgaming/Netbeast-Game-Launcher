@@ -136,15 +136,21 @@ To build it yourself, run `build.bat`.
 
 ## Linux
 
-Netbeast runs on Linux with [Mono](https://www.mono-project.com/).
+One file, with everything it needs inside. Nothing to install.
 
-1. Install Mono: `sudo apt install mono-complete` (Ubuntu, Debian, Mint), `sudo dnf install mono-complete` (Fedora) or `sudo pacman -S mono` (Arch).
-2. Put `Netbeast.exe`, `install-linux.sh` and `src/netbeast.png` in one folder and run `./install-linux.sh`.
-3. Open Netbeast from your app menu, or run `netbeast`.
+1. Download **Netbeast-x86_64.AppImage** and put it where you want it to stay.
+2. Make it runnable: right-click it → Properties → Permissions → allow running it as a program (or `chmod +x Netbeast-x86_64.AppImage`).
+3. Open it. Netbeast offers to add itself to your app menu, and it updates itself like on Windows.
+
+**Which systems?** 64-bit (x86_64) systems with glibc 2.29 or newer, which is nearly every desktop distribution since 2020: Ubuntu 20.04 and newer, Linux Mint 20+, Pop!_OS, Debian 11+, Fedora, Arch, Manjaro, openSUSE and SteamOS among them. It's tested on clean copies of Ubuntu 20.04 and 24.04; please [report](../../issues/new) how it goes on others. Alpine and other musl systems aren't supported. If your system can't open AppImages, run it with `--appimage-extract-and-run`.
+
+Prefer your system's own Mono, or on another kind of processor? Install Mono (`mono-complete`), unpack `Netbeast-Linux.zip` and run `./install-linux.sh`.
+
+Saved sign-ins are encrypted, with a key kept in your desktop's keyring.
 
 On Linux, Netbeast finds Steam games (including Flatpak Steam), plus Epic and GOG games installed with the [Heroic Games Launcher](https://heroicgameslauncher.com/). GPU readings use `nvidia-smi` on NVIDIA cards, or the kernel's sensors on AMD.
 
-To build it yourself, run `./build.sh`.
+To build it yourself, run `./build.sh`, or `linux/build-appimage.sh` for the AppImage.
 
 ## Emulators and ROMs
 
@@ -183,6 +189,8 @@ Netbeast doesn't include emulators, BIOS files or games. Use ROMs of games you o
 Netbeast includes PawnIO by namazso (GPL-2.0) and two PawnIO modules (LGPL-2.1), unmodified. Licenses and matching source code are in [`third_party/PawnIO`](third_party/PawnIO).
 
 It also includes Microsoft's WebView2 SDK files, unmodified and signed by Microsoft, under Microsoft's own license: see [`third_party/WebView2`](third_party/WebView2).
+
+The Linux AppImage carries [Mono](https://www.mono-project.com/) and the libraries it needs, from Ubuntu's packages, with their licenses inside (`usr/share/doc`), and [`libgdiplus`](third_party/libgdiplus) and Noto symbol fonts ([license](linux/fonts/OFL.txt)).
 
 The official build also carries Discord's Social SDK, unmodified, under Discord's own terms: see [`third_party/Discord`](third_party/Discord).
 

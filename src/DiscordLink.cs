@@ -32,14 +32,14 @@ static class DiscordLink {
     if (loaded) return; loaded = true;
     try {
       if (!File.Exists(file)) return;
-      var b = File.ReadAllBytes(file); if (!Program.Linux) b = ProtectedData.Unprotect(b, null, DataProtectionScope.CurrentUser);
+      var b = File.ReadAllBytes(file); b = Secret.Unprotect(b);
       var p = Encoding.UTF8.GetString(b).Split('\n'); long t;
       if (p.Length >= 4 && p[1] != "") { app = p[0]; refresh = p[1]; access = p[2]; if (long.TryParse(p[3], out t)) until = new DateTime(t, DateTimeKind.Utc); }
     } catch { refresh = null; }
   }
   static void Save() {
     var b = Encoding.UTF8.GetBytes(app + "\n" + refresh + "\n" + access + "\n" + until.Ticks);
-    if (!Program.Linux) b = ProtectedData.Protect(b, null, DataProtectionScope.CurrentUser);
+    b = Secret.Protect(b);
     Directory.CreateDirectory(Program.DataDir); File.WriteAllBytes(file + ".new", b);
     if (File.Exists(file)) File.Replace(file + ".new", file, null); else File.Move(file + ".new", file);
   }

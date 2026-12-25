@@ -47,10 +47,7 @@ static class SteamFriends {
     if (loaded) return; loaded = true;
     try { if (File.Exists(keyFile)) key = Encoding.UTF8.GetString(Protect(File.ReadAllBytes(keyFile), false)).Trim(); } catch { key = null; }
   }
-  static byte[] Protect(byte[] data, bool protect) {
-    if (Program.Linux) return data;
-    return protect ? ProtectedData.Protect(data, null, DataProtectionScope.CurrentUser) : ProtectedData.Unprotect(data, null, DataProtectionScope.CurrentUser);
-  }
+  static byte[] Protect(byte[] data, bool protect) { return protect ? Secret.Protect(data) : Secret.Unprotect(data); }
   public static bool Ready { get { lock (gate) { Load(); return !string.IsNullOrEmpty(key); } } }
   // Your own games as Steam knows them: names, hours, when last played
   public static string OwnedJson() {
