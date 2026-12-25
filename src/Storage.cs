@@ -1,4 +1,4 @@
-// Netbeast - which drive games are on, duplicate installs, and the Drives & duplicates window
+// Netbeast - which drive games are on, duplicate installs, and the Storage window: drives, freeing up space, and duplicates
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -94,17 +94,39 @@ class StorageWindow : Form {
   public bool ShowAll;
   readonly List<List<Game>> dupes;
 
-  StorageWindow(List<Game> games) {
-    Text = "Drives & duplicates"; ClientSize = new Size(720, 700); FormBorderStyle = FormBorderStyle.FixedDialog;
+  readonly SpacePage space; readonly Control[] pages; readonly Button[] tabs;
+
+  // games: the library; the drive cards and duplicates leave out the launchers hidden in Settings
+  StorageWindow(List<Game> everything, Action<Game> uninstall, int page) {
+    var games = everything.Where(g => !Settings.Hidden.Contains(g.Store)).ToList();
+    Text = "Storage"; ClientSize = new Size(720, 700); FormBorderStyle = FormBorderStyle.FixedDialog;
     StartPosition = FormStartPosition.CenterParent; MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false;
     BackColor = Theme.Bg; ForeColor = Color.White; Font = Theme.Font(10);
     Program.Try(() => Icon = Icon.ExtractAssociatedIcon(Updater.ExePath));
     Native.BlackTitleBar(this);
+    dupes = games.Where(g => g.Copies != null).Select(g => g.Copies).Distinct().OrderBy(c => c[0].Name).ToList();
 
-    var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, AutoScroll = true, Padding = new Padding(22, 16, 10, 10) };
-    flow.Controls.Add(new Label { Text = "Drives & duplicates", UseMnemonic = false, AutoSize = false, Size = new Size(660, 40), Font = Theme.Font(18, FontStyle.Bold) });
+    space = new SpacePage(everything, uninstall);
+    pages = new Control[] { Drives(games), space, Duplicates() };
+    var names = new[] { "\uD83D\uDDC4\uFE0F  Drives", "\uD83E\uDDF9  Free up space", "\uD83D\uDCBE  Duplicates" + (dupes.Count > 0 ? "  (" + dupes.Count + ")" : "") }; tabs = new Button[3];
+    for (int i = 0; i < 3; i++) {
+      int n = i; pages[i].Location = new Point(0, 74); pages[i].Size = new Size(720, 560); pages[i].Visible = false; Controls.Add(pages[i]);
+      var t = tabs[i] = Theme.FlatButton(names[i], 176, 38); t.TextAlign = ContentAlignment.MiddleCenter; t.Padding = Padding.Empty; t.Location = new Point(22 + i * 184, 20); t.Click += delegate { Turn(n); }; Controls.Add(t);
+    }
+
+    var done = Theme.FlatButton("Done", 110, 36); done.TextAlign = ContentAlignment.MiddleCenter; done.Padding = Padding.Empty; done.BackColor = Theme.PanelHi;
+    done.Location = new Point(ClientSize.Width - 22 - 110, 650); done.DialogResult = DialogResult.Cancel; Controls.Add(done); CancelButton = done;
+    FormClosed += delegate { space.Stop(); };
+    Shown += delegate { Turn(page); };
+  }
+  void Turn(int n) {
+    for (int i = 0; i < 3; i++) { pages[i].Visible = i == n; tabs[i].BackColor = i == n ? Theme.Accent : Theme.PanelHi; }
+    if (n == 1) space.Begin();
+  }
+
+  Control Drives(List<Game> games) {
+    var flow = new FlowLayoutPanel { FlowDirection = FlowDirection.LeftToRight, AutoScroll = true, Padding = new Padding(22, 0, 10, 0) };
     flow.Controls.Add(new Label { Text = "Click a drive to show only the games on it.", AutoSize = false, Size = new Size(660, 26), ForeColor = Theme.Dim });
-
     foreach (var d in Storage.Summaries(games)) {
       var card = new DriveCard(d) { Margin = new Padding(0, 0, 12, 12) };
       var root = d.Root;
@@ -116,16 +138,21 @@ class StorageWindow : Form {
     all.Click += delegate { ShowAll = true; DialogResult = DialogResult.OK; };
     flow.Controls.Add(all);
 
-    // duplicates
-    dupes = games.Where(g => g.Copies != null).Select(g => g.Copies).Distinct().OrderBy(c => c[0].Name).ToList();
-    flow.Controls.Add(new Label { Text = "Duplicate games" + (dupes.Count > 0 ? " (" + dupes.Count + ")" : ""), AutoSize = false, Size = new Size(660, 30), Font = Theme.Font(13, FontStyle.Bold) });
+    var auto = new CheckBox { Text = "Rescan automatically when a drive is plugged in or removed", Checked = Settings.DriveRescan, AutoSize = true, ForeColor = Color.White, UseMnemonic = false };
+    auto.CheckedChanged += delegate { Settings.DriveRescan = auto.Checked; Settings.Save(); };
+    flow.Controls.Add(auto);
+    return flow;
+  }
+
+  Control Duplicates() {
+    var flow = new FlowLayoutPanel { FlowDirection = FlowDirection.LeftToRight, AutoScroll = true, Padding = new Padding(22, 0, 10, 0) };
     if (dupes.Count == 0)
       flow.Controls.Add(new Label { Text = "No duplicate games found.", AutoSize = false, Size = new Size(660, 30), ForeColor = Theme.Dim });
     else {
       flow.Controls.Add(new Label { Text = "These games are installed more than once. To free up space, uninstall the extra copy from its launcher. Right-click a row to open a copy's folder.",
         AutoSize = false, Size = new Size(660, 40), ForeColor = Theme.Dim, Font = Theme.Font(9) });
       var list = new ListBox { DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 64, BorderStyle = BorderStyle.None, IntegralHeight = false,
-        Size = new Size(660, Math.Min(5, dupes.Count) * 64 + 4), BackColor = Theme.Bg, ForeColor = Color.White };
+        Size = new Size(660, Math.Min(7, dupes.Count) * 64 + 4), BackColor = Theme.Bg, ForeColor = Color.White };
       foreach (var c in dupes) list.Items.Add(c);
       list.DrawItem += DrawDupe;
       list.MouseDown += (o, e) => {
@@ -144,15 +171,7 @@ class StorageWindow : Form {
       flow.Controls.Add(list);
     }
 
-    var bottom = new Panel { Dock = DockStyle.Bottom, Height = 62, Padding = new Padding(22, 12, 22, 14) };
-    var auto = new CheckBox { Text = "Rescan automatically when a drive is plugged in or removed", Checked = Settings.DriveRescan, AutoSize = true,
-      Location = new Point(22, 20), ForeColor = Color.White, UseMnemonic = false };
-    auto.CheckedChanged += delegate { Settings.DriveRescan = auto.Checked; Settings.Save(); };
-    var done = Theme.FlatButton("Done", 110, 36); done.TextAlign = ContentAlignment.MiddleCenter; done.Padding = Padding.Empty; done.BackColor = Theme.PanelHi;
-    done.Location = new Point(ClientSize.Width - 22 - 110, 13); done.DialogResult = DialogResult.Cancel;
-    CancelButton = done;
-    bottom.Controls.Add(auto); bottom.Controls.Add(done);
-    Controls.Add(flow); Controls.Add(bottom);
+    return flow;
   }
 
   void DrawDupe(object o, DrawItemEventArgs e) {
@@ -176,10 +195,11 @@ class StorageWindow : Form {
     } catch { }
   }
 
-  // Returns the drive chosen, "" for all drives, or null if just closed
-  public static string Open(IWin32Window owner, List<Game> games) {
-    using (var f = new StorageWindow(games)) {
-      f.ShowDialog(owner);
+  // Opens on a page (0 drives, 1 free up space, 2 duplicates). Returns the drive chosen, "" for all drives, or null if just closed.
+  // removed: something may have been uninstalled, so the library should be looked at again
+  public static string Open(IWin32Window owner, List<Game> games, Action<Game> uninstall, int page, out bool removed) {
+    using (var f = new StorageWindow(games, uninstall, page)) {
+      f.ShowDialog(owner); removed = f.space.Removed;
       return f.ChosenDrive ?? (f.ShowAll ? "" : null);
     }
   }

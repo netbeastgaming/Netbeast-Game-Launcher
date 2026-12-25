@@ -109,20 +109,36 @@ class SettingsWindow : Form {
     weather.Controls.Add(city); weather.Controls.Add(change);
     Page("Appearance", weather);
 
-    // Launchers
-    var launchers = Section("\u23F9  Game launchers", Program.Linux ? 150 : 276);
-    var minLaunch = Check("Minimize the launcher to the taskbar when a game starts", Settings.MinimizeLaunchers && !Program.Linux, 44);
+    // Game launchers
+    var launchers = Section("\uD83D\uDDC2  Game launchers", 78 + (Library.Launchers.Length + 1) / 2 * 34 + 42 + (Program.Linux ? 110 : 236));
+    launchers.Controls.Add(Note("Turn a launcher off to hide its games from Netbeast.", 16, 40));
+    launchers.Controls.Add(Note(Program.Linux ? "On Linux, Epic, GOG and Amazon games come from the Heroic Games Launcher."
+      : "Epic, GOG and Amazon games installed with the Heroic Games Launcher are found too.", 16, 78 + (Library.Launchers.Length + 1) / 2 * 34, 450));
+    for (int i = 0; i < Library.Launchers.Length; i++) {
+      var store = Library.Launchers[i];
+      int x = 16 + (i % 2) * 230, y = 70 + (i / 2) * 34;
+      var dot = new Label { Text = "\u25CF", AutoSize = true, Location = new Point(x, y + 1), ForeColor = Theme.StoreColor(store), Font = Theme.Font(12) };
+      var box = new CheckBox { Text = store == "Ubisoft" ? "Ubisoft Connect" : store == "EA" ? "EA app" : store == "Emulators" ? "Emulators & ROMs" : store == "Amazon" ? "Amazon (via Heroic)" : store == "Xbox" ? "Xbox / MS Store" : store, Checked = !Settings.Hidden.Contains(store),
+        AutoSize = true, UseMnemonic = false, Location = new Point(x + 20, y + 2), ForeColor = Color.White, Font = Theme.Font(10.5f), Cursor = Cursors.Hand };
+      box.CheckedChanged += delegate {
+        if (box.Checked) Settings.Hidden.Remove(store); else Settings.Hidden.Add(store);
+        Settings.Save(); launchersChanged = true;
+      };
+      launchers.Controls.Add(dot); launchers.Controls.Add(box);
+    }
+    int at = 78 + (Library.Launchers.Length + 1) / 2 * 34 + 48;      // below that: what Netbeast does with their windows
+    var minLaunch = Check("Minimize the launcher to the taskbar when a game starts", Settings.MinimizeLaunchers && !Program.Linux, at);
     minLaunch.Enabled = !Program.Linux;
     minLaunch.CheckedChanged += delegate { Settings.MinimizeLaunchers = minLaunch.Checked; Settings.Save(); };
     launchers.Controls.Add(minLaunch);
-    launchers.Controls.Add(Note(Program.Linux ? "Available on Windows only." : "When you start a game that opens its store launcher (Steam, Epic, Ubisoft, EA, Battle.net, Rockstar, GOG), Netbeast tucks the launcher window out of the way \u2014 it keeps running.", 38, 68, 440));
+    launchers.Controls.Add(Note(Program.Linux ? "Available on Windows only." : "When you start a game that opens its store launcher (Steam, Epic, Ubisoft, EA, Battle.net, Rockstar, GOG), Netbeast tucks the launcher window out of the way \u2014 it keeps running.", 38, at + 24, 440));
     launchers.Controls[launchers.Controls.Count - 1].Height = 50;
-    launchers.Controls.Add(Note(Program.Linux ? "" : "\u201CClose launchers after playing\u201D is in Settings \u2192 Plugins.", 16, 120));
+    launchers.Controls.Add(Note(Program.Linux ? "" : "\u201CClose launchers after playing\u201D is in Settings \u2192 Plugins.", 16, at + 76));
     if (!Program.Linux) {
-      var closeAll = Check("Also close launchers that start with Windows", Settings.CloseStartupLaunchers, 150); launchers.Controls.Add(closeAll); closeAll.CheckedChanged += delegate { Settings.CloseStartupLaunchers = closeAll.Checked; Settings.Save(); };
+      var closeAll = Check("Also close launchers that start with Windows", Settings.CloseStartupLaunchers, at + 106); launchers.Controls.Add(closeAll); closeAll.CheckedChanged += delegate { Settings.CloseStartupLaunchers = closeAll.Checked; Settings.Save(); };
       var why = Note("Netbeast closes launchers when nothing needs them, but leaves these open, because it looks like you want them running. With this on, they\u2019re closed after 2 minutes too. "
-        + "They still start with Windows, and open again when a game needs them. While Steam is closed, friends see you as offline.", 38, 174, 440); why.Height = 72; launchers.Controls.Add(why);
-      var now = Note("", 38, 246, 440); launchers.Controls.Add(now); Program.Try(() => { var l = LauncherStartup.List(); now.Text = l.Count == 0 ? "None of your launchers start with Windows." : "Starts with Windows: " + string.Join(", ", l.ToArray()) + "."; });
+        + "They still start with Windows, and open again when a game needs them. While Steam is closed, friends see you as offline.", 38, at + 130, 440); why.Height = 72; launchers.Controls.Add(why);
+      var now = Note("", 38, at + 202, 440); launchers.Controls.Add(now); Program.Try(() => { var l = LauncherStartup.List(); now.Text = l.Count == 0 ? "None of your launchers start with Windows." : "Starts with Windows: " + string.Join(", ", l.ToArray()) + "."; });
     }
     Page("Games", launchers);
 
@@ -207,24 +223,6 @@ class SettingsWindow : Form {
     // Plugins (the module hub: Netbeast's own features, on/off in one place)
     Page("Plugins", PluginsSection());
 
-    // Game launchers
-    var launcherList = Section("\uD83D\uDDC2  Game launchers", 78 + (Library.Launchers.Length + 1) / 2 * 34 + 42);
-    launcherList.Controls.Add(Note("Turn a launcher off to hide its games from Netbeast.", 16, 40));
-    launcherList.Controls.Add(Note(Program.Linux ? "On Linux, Epic, GOG and Amazon games come from the Heroic Games Launcher."
-      : "Epic, GOG and Amazon games installed with the Heroic Games Launcher are found too.", 16, 78 + (Library.Launchers.Length + 1) / 2 * 34, 450));
-    for (int i = 0; i < Library.Launchers.Length; i++) {
-      var store = Library.Launchers[i];
-      int x = 16 + (i % 2) * 230, y = 70 + (i / 2) * 34;
-      var dot = new Label { Text = "\u25CF", AutoSize = true, Location = new Point(x, y + 1), ForeColor = Theme.StoreColor(store), Font = Theme.Font(12) };
-      var box = new CheckBox { Text = store == "Ubisoft" ? "Ubisoft Connect" : store == "EA" ? "EA app" : store == "Emulators" ? "Emulators & ROMs" : store == "Amazon" ? "Amazon (via Heroic)" : store == "Xbox" ? "Xbox / MS Store" : store, Checked = !Settings.Hidden.Contains(store),
-        AutoSize = true, UseMnemonic = false, Location = new Point(x + 20, y + 2), ForeColor = Color.White, Font = Theme.Font(10.5f), Cursor = Cursors.Hand };
-      box.CheckedChanged += delegate {
-        if (box.Checked) Settings.Hidden.Remove(store); else Settings.Hidden.Add(store);
-        Settings.Save(); launchersChanged = true;
-      };
-      launcherList.Controls.Add(dot); launcherList.Controls.Add(box);
-    }
-    Page("Games", launcherList);
 
     // Steam (Windows): starred games straight from their own program
     if (!Program.Linux) {
@@ -284,16 +282,6 @@ class SettingsWindow : Form {
     Page("General", startup);
 
     if (!Program.Linux) Page("General", DiscordSection());
-
-    // Minimal mode
-    var minimal = Section("\u25AD  Minimal mode", 104);
-    var minOn = Check("Use minimal mode", Settings.Minimal, 44);
-    minOn.CheckedChanged += delegate { Settings.Minimal = minOn.Checked; Settings.Save(); };
-    minimal.Controls.Add(minOn);
-    var minNote = Note("A small, light window with just the search box and your games. The intro, news, weather, Spotify, sound effects, voice commands and hover cards are switched off. The \u25AD button at the top switches it too.", 38, 70, 430);
-    minNote.Height = 62; minimal.Height = 140;
-    minimal.Controls.Add(minNote);
-    Page("General", minimal);
 
     // Sounds
     var sounds = Section("\uD83D\uDD0A  Sounds", 146);
@@ -480,7 +468,7 @@ class SettingsWindow : Form {
     done.Dock = DockStyle.Right; done.DialogResult = DialogResult.OK;
     bottom.Controls.Add(done);
     AcceptButton = done; CancelButton = done;
-    pages["Games"].Controls.SetChildIndex(launcherList, 2);   // which launchers to show comes first
+    pages["Games"].Controls.SetChildIndex(launchers, 2);   // which launchers to show comes first
     pages["Performance"].Controls.SetChildIndex(perf, 2);
     var content = new Panel { Dock = DockStyle.Fill };
     foreach (var page in pages) content.Controls.Add(page.Value);
@@ -497,7 +485,7 @@ class SettingsWindow : Form {
   public static string NextPage { set { lastPage = value; } }
   static readonly string[][] Categories = {
     new[] { "General", "\u2699", "Startup, display and updates" },
-    new[] { "Appearance", "\uD83C\uDFA8", "Theme, news ticker and weather" },
+    new[] { "Appearance", "\uD83C\uDFA8", "Theme, weather and transparency" },
     new[] { "Games", "\uD83C\uDFAE", "Launchers, Epic, emulators" },
     new[] { "Performance", "\u26A1", "Game priority and CPU temperature" },
     new[] { "Plugins", "\uD83E\uDDE9", "Turn Netbeast's features on and off" },
@@ -938,12 +926,14 @@ class SettingsWindow : Form {
   }
 
   Control CloudSection() {
-    var box = Section("\u2601  Cloud save", 222);
-    var about = Note("Keeps your settings, collections, ratings, notes and playtime the same on all your PCs, through a folder you already sync (OneDrive, Dropbox, Google Drive\u2026). Sign-ins, game folders, launch options and this PC\u2019s microphone and display settings are never copied.", 16, 42, 450);
+    var box = Section("\u2601  Backup & cloud save", 330);
+    Func<string, int, Label> head = (text, y) => new Label { Text = text, AutoSize = true, Location = new Point(16, y), ForeColor = Color.White, Font = Theme.Font(10, FontStyle.Bold) };
+    box.Controls.Add(head("Cloud save", 42));
+    var about = Note("Keeps your settings, collections, ratings, notes and playtime the same on all your PCs, through a folder you already sync (OneDrive, Dropbox, Google Drive\u2026). Sign-ins, game folders, launch options and this PC\u2019s microphone and display settings are never copied.", 16, 64, 450);
     about.Height = 66; box.Controls.Add(about);
-    var state = new Label { Location = new Point(16, 112), Size = new Size(450, 52), Font = Theme.Font(9.5f), UseMnemonic = false, AutoEllipsis = true }; box.Controls.Add(state);
-    var first = Theme.FlatButton("", 212, 34); first.TextAlign = ContentAlignment.MiddleCenter; first.Padding = Padding.Empty; first.Location = new Point(16, 172);
-    var second = Theme.FlatButton("", 160, 34); second.TextAlign = ContentAlignment.MiddleCenter; second.Padding = Padding.Empty; second.BackColor = Theme.PanelHi; second.Location = new Point(236, 172);
+    var state = new Label { Location = new Point(16, 132), Size = new Size(450, 52), Font = Theme.Font(9.5f), UseMnemonic = false, AutoEllipsis = true }; box.Controls.Add(state);
+    var first = Theme.FlatButton("", 212, 34); first.TextAlign = ContentAlignment.MiddleCenter; first.Padding = Padding.Empty; first.Location = new Point(16, 186);
+    var second = Theme.FlatButton("", 160, 34); second.TextAlign = ContentAlignment.MiddleCenter; second.Padding = Padding.Empty; second.BackColor = Theme.PanelHi; second.Location = new Point(236, 186);
     box.Controls.Add(first); box.Controls.Add(second);
     var drives = drivesFound ?? new List<string[]>();            // looked up in the background: a drive that's asleep can take seconds to answer
     Action show = delegate {
@@ -992,6 +982,11 @@ class SettingsWindow : Form {
         if (d.ShowDialog(this) == DialogResult.OK) connect(d.SelectedPath);
       }
     };
+    box.Controls.Add(head("Backup file", 232));
+    box.Controls.Add(Note("Everything in your library data and settings, in one file to keep or move to another PC. Games, saves and sign-ins aren\u2019t in it.", 16, 252, 450));
+    var save = Theme.FlatButton("Back up to a file\u2026", 170, 32); save.TextAlign = ContentAlignment.MiddleCenter; save.Padding = Padding.Empty; save.BackColor = Theme.PanelHi; save.Location = new Point(16, 288); save.Click += delegate { BackupData.Save(this); };
+    var restore = Theme.FlatButton("Restore from a file\u2026", 170, 32); restore.TextAlign = ContentAlignment.MiddleCenter; restore.Padding = Padding.Empty; restore.BackColor = Theme.PanelHi; restore.Location = new Point(194, 288); restore.Click += delegate { BackupData.Restore(this); };
+    box.Controls.Add(save); box.Controls.Add(restore);
     show();
     Later(() => CloudSave.Drives(), found => { drivesFound = drives = found; if (first.Enabled) show(); });
     return box;
@@ -1091,7 +1086,7 @@ class SettingsWindow : Form {
       new[] { "controller", "Controller navigation", "Drive Netbeast with a gamepad." },
       new[] { "autoclose", "Close launchers after playing", "Close a game's store launcher after you quit the game, and any launcher left open that nothing needs." },
       new[] { "holiday", "Holiday themes", "Dress Netbeast up on holidays, then return to your theme." },
-      new[] { "streamer", "Streamer mode", "Hide personal details while you're live." },
+      new[] { "streamer", "Streamer mode", "Your stream's category follows your games. Can also hide your town and friends' names." },
       new[] { "hover", "Hover info cards", "Show game details when you hover a tile." },
       new[] { "backup", "Automatic save backups", "Back up your game saves on a schedule." },
       new[] { "voice", "Voice commands", "Open and close games by voice after \u201CNetbeast\u201D." },

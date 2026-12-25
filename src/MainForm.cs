@@ -289,7 +289,6 @@ class MainForm : Form {
       setArrow(cColl, "\uD83D\uDCC2  Collections", collOpen);
       if (!collOpen || !libOpen) return;
       var rows = new List<Button>();
-      var allRow = child("All games", 52, () => { Docking.Hide(); filter = "All"; ShowGames(); }); rows.Add(allRow);
       foreach (var nm in Settings.Collections.Keys.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList()) {
         var name = nm; rows.Add(child("\uD83D\uDCC1  " + name + "  (" + Settings.Collections[name].Count + ")", 52, () => { Docking.Hide(); filter = "col:" + name; ShowGames(); }));
       }
@@ -307,14 +306,12 @@ class MainForm : Form {
     };
 
     // --- Tools ---
-    var tDrives = child("\uD83D\uDDC4\uFE0F  Drives & duplicates", 30, OpenStorage);
+    var tDrives = child("\uD83D\uDDC4\uFE0F  Storage", 30, () => OpenStorage(0));
     var tSaves = child("\uD83D\uDCBE  Saves & shader cache", 30, () => ToolsWindow.Open(this, games.Where(g => !Settings.Hidden.Contains(g.Store)).ToList()));
     var tCheats = child("\uD83D\uDCA1  Tips & cheats", 30, () => CheatsWindow.Open(this, games, null));
     var tHidden = child("\uD83D\uDE48  Hidden games", 30, () => HiddenWindow.Open(this, games, () => ShowGames()));
-    var tBackup = child("\uD83D\uDCE6  Back up / restore\u2026", 30, () => BackupWindow.Open(this));
-    var tSpace = child("\uD83E\uDDF9  Free up space", 30, OpenSpace);
     var tRun = child("\uD83D\uDDA5  Can my PC run it?", 30, () => CanRunWindow.Open(this, null, null, false, OpenSpace));
-    toolChildren.AddRange(new Control[] { tDrives, tSpace, tRun, tSaves, tCheats, tHidden, tBackup });
+    toolChildren.AddRange(new Control[] { tDrives, tRun, tSaves, tCheats, tHidden });
     if (!Program.Linux) {
       if (Program.IsAdmin()) { var adm = child("\u2714  Running as administrator", 30, null); adm.Enabled = false; toolChildren.Add(adm); }
       else toolChildren.Add(child("\uD83D\uDEE1  Restart as administrator\u2026", 30, () => { if (MessageBox.Show(this, "Restart Netbeast with administrator rights?\n\nThis lets controller mapping (AntiMicroX) run as administrator for games that need it \u2014 and lets Netbeast close it again when you finish playing.", "Restart as administrator", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK) Program.RestartAsAdmin(); }));
@@ -932,8 +929,7 @@ class MainForm : Form {
       var listType = asm.GetType("System.Windows.Shell.JumpList"); var taskType = asm.GetType("System.Windows.Shell.JumpTask");
       var list = Activator.CreateInstance(listType);
       var items = listType.GetProperty("JumpItems").GetValue(list, null) as System.Collections.IList;
-      foreach (var t in new[] { new[] { "Settings", "/settings", "Open Netbeast's settings" }, new[] { "Upcoming games", "/upcoming", "See upcoming games" },
-                                new[] { "Saves & shader cache", "/tools", "Back up saves or clear shader caches" }, new[] { "Rescan library", "/rescan", "Look for newly installed games" } }) {
+      foreach (var t in new[] { new[] { "Settings", "/settings", "Open Netbeast's settings" } }) {
         var task = Activator.CreateInstance(taskType);
         taskType.GetProperty("Title").SetValue(task, t[0], null);
         taskType.GetProperty("Arguments").SetValue(task, t[1], null);
@@ -953,9 +949,6 @@ class MainForm : Form {
     tray.ContextMenuStrip.Items.Add("Open Netbeast", null, delegate { ShowFromTray(); });
     tray.ContextMenuStrip.Items.Add(new ToolStripSeparator());
     tray.ContextMenuStrip.Items.Add("\u2699  Settings", null, delegate { ShowFromTray(); OpenSettings(); });
-    tray.ContextMenuStrip.Items.Add("\uD83D\uDCC5  Upcoming games", null, delegate { ShowFromTray(); UpcomingWindow.Open(this); });
-    tray.ContextMenuStrip.Items.Add("\uD83D\uDCBE  Saves && shader cache", null, delegate { ShowFromTray(); RunCommand("/tools"); });
-    tray.ContextMenuStrip.Items.Add("\u21BB  Rescan library", null, delegate { Rescan(true, true); });
     tray.ContextMenuStrip.Items.Add(new ToolStripSeparator());
     tray.ContextMenuStrip.Items.Add("Exit", null, delegate { exiting = true; Close(); });
     foreach (ToolStripItem i in tray.ContextMenuStrip.Items) i.ForeColor = Color.White;
@@ -1286,6 +1279,10 @@ class MainForm : Form {
   }
 
   // Apply the dark theme to a submenu dropdown.
+  static void InOrder(ToolStripMenuItem group, params string[] names) {
+    var all = group.DropDownItems.Cast<ToolStripItem>().ToList(); group.DropDownItems.Clear();
+    group.DropDownItems.AddRange(all.OrderBy(i => { int n = Array.FindIndex(names, x => i.Text.Contains(x)); return n < 0 ? 99 : n; }).ToArray());
+  }
   void StyleDrop(ToolStripMenuItem parent) {
     var dd = parent.DropDown as ToolStripDropDownMenu; if (dd != null) dd.Renderer = new DarkMenu();
     parent.DropDown.BackColor = Theme.Panel;
@@ -1306,7 +1303,7 @@ class MainForm : Form {
   }
 
   Button newsMenu;
-  void OpenSpace() { if (SpaceWindow.Open(this, games, Uninstall)) Rescan(); }
+  void OpenSpace() { OpenStorage(1); }
   // how many games were updated lately, on the menu row; and the dots on the tiles
   Button updatesMenu, ownedMenu;
 int updatesCount;
@@ -1367,15 +1364,22 @@ int updatesCount;
     });
   }
 
+  // Right-click on a game. Filled in each time it opens, so what it says is always up to date (and a big library doesn't make hundreds of menus)
   ContextMenuStrip TileMenu(Game g) {
-    var m = new ContextMenuStrip { Renderer = new DarkMenu() };
+    var m = new ContextMenuStrip { Renderer = new DarkMenu(), ShowImageMargin = false };
+    m.Opening += (o, e) => { var old = m.Items.Cast<ToolStripItem>().ToList(); m.Items.Clear(); foreach (var i in old) i.Dispose(); FillTileMenu(m, g); e.Cancel = false; };
+    return m;
+  }
+  // Everyday things on top; the rest in three groups: Organize, About this game and Manage
+  void FillTileMenu(ContextMenuStrip m, Game g) {
+    var organize = new ToolStripMenuItem("\uD83D\uDDC2  Organize"); var about = new ToolStripMenuItem("\u2139  About this game" + (g.Store == "Steam" && !g.NotInstalled && GameNews.IsNew(g) ? "  \u2022" : "")); var manage = new ToolStripMenuItem("\uD83D\uDEE0  Manage");
     m.Items.Add(g.NotInstalled ? "\u2B07  Install" : "\u25B6  Play", null, delegate { BeginInvoke((Action)(() => Play(g))); });
     var stopIt = new ToolStripMenuItem("\u25A0  Stop") { Visible = false }; stopIt.Click += delegate { BeginInvoke((Action)(() => { if (PlayTracker.On(g)) PlayOrStop(g, true); })); }; m.Items.Add(stopIt);
-    m.Opening += delegate { stopIt.Visible = PlayTracker.On(g); stopIt.Text = PlayTracker.Starting(g) ? "\u25A0  Stop starting it" : "\u25A0  Close game\u2026"; };
-    // while it installs: made visible as the menu opens
+    stopIt.Visible = PlayTracker.On(g); stopIt.Text = PlayTracker.Starting(g) ? "\u25A0  Stop starting it" : "\u25A0  Close game\u2026";
+    // while it installs
     var hold = new ToolStripMenuItem("\u23F8  Pause") { Visible = false }; hold.Click += delegate { var j = Installs.For(g); if (j == null) return; if (j.Now == Install.State.Paused || j.Now == Install.State.Failed) Installs.Resume(j); else Installs.Pause(j); }; m.Items.Add(hold);
     var end = new ToolStripMenuItem("\u2715  Cancel install\u2026") { Visible = false }; end.Click += delegate { BeginInvoke((Action)(() => InstallWindow.AskCancel(this, Installs.For(g)))); }; m.Items.Add(end); var firstItem = m.Items[0];
-    m.Opening += delegate { var j = Installs.For(g); if (g.NotInstalled) firstItem.Text = j != null ? "\u2B07  Show the download" : "\u2B07  Install"; hold.Visible = j != null && !j.Steam && !j.Dropped; hold.Text = j != null && (j.Now == Install.State.Paused || j.Now == Install.State.Failed) ? "\u25B6  Resume" : "\u23F8  Pause"; end.Visible = j != null && j.CanDrop; end.Text = j != null && j.Move ? "\u2715  Cancel move\u2026" : "\u2715  Cancel install\u2026"; };
+    { var j = Installs.For(g); if (g.NotInstalled) firstItem.Text = j != null ? "\u2B07  Show the download" : "\u2B07  Install"; hold.Visible = j != null && !j.Steam && !j.Dropped; hold.Text = j != null && (j.Now == Install.State.Paused || j.Now == Install.State.Failed) ? "\u25B6  Resume" : "\u23F8  Pause"; end.Visible = j != null && j.CanDrop; end.Text = j != null && j.Move ? "\u2715  Cancel move\u2026" : "\u2715  Cancel install\u2026"; }
     bool fav = Settings.Favorites.Contains(g.Key);
     m.Items.Add(fav ? "\u2661  Remove from favorites" : "\u2665  Add to favorites", null, delegate {
       BeginInvoke((Action)(() => {
@@ -1384,30 +1388,30 @@ int updatesCount;
       }));
     });
     bool wish = Settings.Wishlist.Contains(g.Key);
-    m.Items.Add(wish ? "\uD83C\uDF81  Remove from wishlist" : "\uD83C\uDF81  Add to wishlist", null, delegate {
+    organize.DropDownItems.Add(wish ? "\uD83C\uDF81  Remove from wishlist" : "\uD83C\uDF81  Add to wishlist", null, delegate {
       BeginInvoke((Action)(() => { if (wish) Settings.Wishlist.Remove(g.Key); else Settings.Wishlist.Add(g.Key); Settings.Save(); status.Text = (wish ? "Removed " : "Added ") + g.Name + (wish ? " from" : " to") + " your wishlist"; }));
     });
-    m.Items.Add((GameNotes.Has(g) ? "\uD83D\uDCDD  Notes (saved)\u2026" : "\uD83D\uDCDD  Notes\u2026"), null, delegate { BeginInvoke((Action)(() => NotesWindow.Open(this, g))); });
+    organize.DropDownItems.Add((GameNotes.Has(g) ? "\uD83D\uDCDD  Notes (saved)\u2026" : "\uD83D\uDCDD  Notes\u2026"), null, delegate { BeginInvoke((Action)(() => NotesWindow.Open(this, g))); });
 
-    if (g.Store == "Steam" && !g.NotInstalled) m.Items.Add("\uD83D\uDCF0  What\u2019s new" + (GameNews.IsNew(g) ? "  \u2022" : "\u2026"), null, delegate { BeginInvoke((Action)(() => GameNewsWindow.Open(this, games, g))); });
-    if (g.Store == "Steam" && !g.NotInstalled && !Program.Linux) m.Items.Add("\uD83D\uDD27  Check its files", null, delegate { BeginInvoke((Action)(() => CheckFiles(g))); });
-    if (Installs.Ours(g) && EpicAccount.SignedIn) m.Items.Add("\u2795  Add-ons (DLC)\u2026", null, delegate { BeginInvoke((Action)(() => { if (Installs.For(g) == null) { if (AddonsWindow.Open(this, g)) status.Text = "Installing add-ons for " + g.Name + "."; } else InstallWindow.Open(this, g); })); });
-    if (GameMove.Can(g)) m.Items.Add("\u21C4  Move to another drive\u2026", null, delegate { BeginInvoke((Action)(() => { if (PlayTracker.On(g)) { status.Text = "Close " + g.Name + " first."; return; } InstallWindow.Move(this, g); })); });
-    if (Installs.Ours(g) && EpicAccount.SignedIn) m.Items.Add("\uD83D\uDD27  Check its files and update", null, delegate { BeginInvoke((Action)(() => { Installs.Renew(g); status.Text = "Checking " + g.Name + "\u2019s files. Its cover shows how far it is."; })); });
-    if (g.Store != "Emulators") m.Items.Add("\uD83D\uDDA5  Can my PC run it?", null, delegate { BeginInvoke((Action)(() => CanRunWindow.Open(this, g.Name, g.Store == "Steam" ? g.AppId : null, !g.NotInstalled, OpenSpace))); });
+    if (g.Store == "Steam" && !g.NotInstalled) about.DropDownItems.Add("\uD83D\uDCF0  What\u2019s new" + (GameNews.IsNew(g) ? "  \u2022" : "\u2026"), null, delegate { BeginInvoke((Action)(() => GameNewsWindow.Open(this, games, g))); });
+    if (g.Store == "Steam" && !g.NotInstalled && !Program.Linux) manage.DropDownItems.Add("\uD83D\uDD27  Check its files", null, delegate { BeginInvoke((Action)(() => CheckFiles(g))); });
+    if (Installs.Ours(g) && EpicAccount.SignedIn) manage.DropDownItems.Add("\u2795  Add-ons (DLC)\u2026", null, delegate { BeginInvoke((Action)(() => { if (Installs.For(g) == null) { if (AddonsWindow.Open(this, g)) status.Text = "Installing add-ons for " + g.Name + "."; } else InstallWindow.Open(this, g); })); });
+    if (GameMove.Can(g)) manage.DropDownItems.Add("\u21C4  Move to another drive\u2026", null, delegate { BeginInvoke((Action)(() => { if (PlayTracker.On(g)) { status.Text = "Close " + g.Name + " first."; return; } InstallWindow.Move(this, g); })); });
+    if (Installs.Ours(g) && EpicAccount.SignedIn) manage.DropDownItems.Add("\uD83D\uDD27  Check its files and update", null, delegate { BeginInvoke((Action)(() => { Installs.Renew(g); status.Text = "Checking " + g.Name + "\u2019s files. Its cover shows how far it is."; })); });
+    if (g.Store != "Emulators") about.DropDownItems.Add("\uD83D\uDDA5  Can my PC run it?", null, delegate { BeginInvoke((Action)(() => CanRunWindow.Open(this, g.Name, g.Store == "Steam" ? g.AppId : null, !g.NotInstalled, OpenSpace))); });
 
     // completion status
     var statusMenu = new ToolStripMenuItem("\u2714  Status");
     string curStatus = Settings.Completion.ContainsKey(g.Key) ? Settings.Completion[g.Key] : "";
     string[][] states = new[] { new[] { "", "Not played" }, new[] { "playing", "Playing" }, new[] { "beaten", "Beaten" }, new[] { "completed", "Completed" }, new[] { "abandoned", "Abandoned" } };
     foreach (var st in states) { var val = st[0]; var it = new ToolStripMenuItem(st[1]) { Checked = curStatus == val }; it.Click += delegate { if (val == "") Settings.Completion.Remove(g.Key); else Settings.Completion[g.Key] = val; Settings.Save(); BeginInvoke((Action)ShowGames); }; statusMenu.DropDownItems.Add(it); }
-    StyleDrop(statusMenu); m.Items.Add(statusMenu);
+    StyleDrop(statusMenu); organize.DropDownItems.Add(statusMenu);
 
     // your star rating
     var rateMenu = new ToolStripMenuItem("\u2605  Rating");
     int curRate = Settings.Ratings.ContainsKey(g.Key) ? Settings.Ratings[g.Key] : 0;
     for (int r = 0; r <= 5; r++) { var val = r; var it = new ToolStripMenuItem(r == 0 ? "No rating" : new string('\u2605', r)) { Checked = curRate == r }; it.Click += delegate { if (val == 0) Settings.Ratings.Remove(g.Key); else Settings.Ratings[g.Key] = val; Settings.Save(); BeginInvoke((Action)ShowGames); }; rateMenu.DropDownItems.Add(it); }
-    StyleDrop(rateMenu); m.Items.Add(rateMenu);
+    StyleDrop(rateMenu); organize.DropDownItems.Add(rateMenu);
 
     // collections
     var colMenu = new ToolStripMenuItem("\uD83D\uDCC1  Collections");
@@ -1428,18 +1432,12 @@ int updatesCount;
       })); });
       StyleDrop(colMenu);
     };
-    StyleDrop(colMenu); m.Items.Add(colMenu);
+    StyleDrop(colMenu); organize.DropDownItems.Add(colMenu);
 
     if (!Program.Linux && !g.NotInstalled)
-      m.Items.Add((LaunchOpts.Has(g) ? "\u2699  Launch options (set)\u2026" : "\u2699  Launch options\u2026"), null, delegate { BeginInvoke((Action)(() => LaunchOptsWindow.Open(this, g))); });
+      manage.DropDownItems.Add((LaunchOpts.Has(g) ? "\u2699  Launch options (set)\u2026" : "\u2699  Launch options\u2026"), null, delegate { BeginInvoke((Action)(() => LaunchOptsWindow.Open(this, g))); });
 
-    m.Items.Add("\uD83D\uDE48  Hide game", null, delegate { BeginInvoke((Action)(() => { Settings.HiddenGames.Add(g.Key); Settings.Save(); status.Text = "Hid " + g.Name + "  \u2014  Tools \u25B8 Hidden games to bring it back"; ShowGames(); })); });
-
-    if (!Program.Linux && !g.NotInstalled && (g.Store == "Steam" || g.Folder != null || g.Store == "Added"))
-      m.Items.Add("\uD83D\uDDD1  Uninstall\u2026", null, delegate { BeginInvoke((Action)(() => {
-        if (Installs.Ours(g)) { Uninstall(g); return; }
-        if (MessageBox.Show(this, "Uninstall " + g.Name + "?\n\nThis runs the game's own uninstaller (or opens where you can remove it). Netbeast won't delete anything itself.", "Uninstall " + g.Name, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes) Uninstall(g);
-      })); });
+    organize.DropDownItems.Add("\uD83D\uDE48  Hide game", null, delegate { BeginInvoke((Action)(() => { Settings.HiddenGames.Add(g.Key); Settings.Save(); status.Text = "Hid " + g.Name + "  \u2014  Tools \u25B8 Hidden games to bring it back"; ShowGames(); })); });
 
     // (per-game save backup lives in Tools ▸ Saves && shader cache, alongside auto-backup — one clear home)
     // keyboard/mouse mapping through AntiMicroX
@@ -1467,20 +1465,29 @@ int updatesCount;
     };
     ((ToolStripDropDownMenu)map.DropDown).Renderer = new DarkMenu();
     map.DropDown.BackColor = Theme.Panel;
-    m.Items.Add(map);
-    m.Items.Add("\u2139  Game info (IGDB)", null, delegate {
+    manage.DropDownItems.Add(map);
+    about.DropDownItems.Add("\u2139  Game info (IGDB)", null, delegate {
       BeginInvoke((Action)(() => { if (GameInfoWindow.Open(this, g)) { SettingsWindow.NextPage = "Games"; OpenSettings(); } }));
     });
-    m.Items.Add("\u23F1  How long to beat\u2026", null, delegate {
+    about.DropDownItems.Add("\u23F1  How long to beat\u2026", null, delegate {
       Program.Try(() => Program.Open("https://howlongtobeat.com/?q=" + Uri.EscapeDataString(g.Name)));   // opens HowLongToBeat's times for this game
     });
-    m.Items.Add("\uD83D\uDCA1  Tips && cheats", null, delegate { BeginInvoke((Action)(() => CheatsWindow.Open(this, games, g))); });
+    about.DropDownItems.Add("\uD83D\uDCA1  Tips && cheats", null, delegate { BeginInvoke((Action)(() => CheatsWindow.Open(this, games, g))); });
     if (g.Store == "Steam")
-      m.Items.Add("\uD83C\uDFC6  Achievements", null, delegate { BeginInvoke((Action)(() => AchievementsWindow.Open(this, g))); });
+      about.DropDownItems.Add("\uD83C\uDFC6  Achievements", null, delegate { BeginInvoke((Action)(() => AchievementsWindow.Open(this, g))); });
     if (g.Copies != null)
-      m.Items.Add("\uD83D\uDCBE  " + g.Copies.Count + " copies installed \u2014 see Drives && duplicates", null, delegate { BeginInvoke((Action)OpenStorage); });
+      manage.DropDownItems.Add("\uD83D\uDCBE  " + g.Copies.Count + " copies installed \u2014 show them\u2026", null, delegate { BeginInvoke((Action)(() => OpenStorage(2))); });
     if (g.Folder != null)
-      m.Items.Add("\uD83D\uDCC1  Open install folder", null, delegate { Program.Try(() => Program.Open(g.Folder)); });
+      manage.DropDownItems.Add("\uD83D\uDCC1  Open install folder", null, delegate { Program.Try(() => Program.Open(g.Folder)); });
+    m.Items.Add(new ToolStripSeparator());
+    InOrder(organize, "Collections", "Status", "Rating", "Notes", "wishlist", "Hide"); InOrder(about, "Game info", "Achievements", "What\u2019s new", "How long", "Tips", "Can my PC"); InOrder(manage, "Launch options", "Controller mapping", "Open install", "Move", "Check its files", "Add-ons", "copies installed");
+    foreach (var group in new[] { organize, about, manage }) if (group.DropDownItems.Count > 0) { StyleDrop(group); ((ToolStripDropDownMenu)group.DropDown).ShowImageMargin = false; m.Items.Add(group); }
+    if (!g.NotInstalled) m.Items.Add(new ToolStripSeparator());
+    if (!Program.Linux && !g.NotInstalled && (g.Store == "Steam" || g.Folder != null || g.Store == "Added"))
+      m.Items.Add("\uD83D\uDDD1  Uninstall\u2026", null, delegate { BeginInvoke((Action)(() => {
+        if (Installs.Ours(g)) { Uninstall(g); return; }
+        if (MessageBox.Show(this, "Uninstall " + g.Name + "?\n\nThis runs the game's own uninstaller (or opens where you can remove it). Netbeast won't delete anything itself.", "Uninstall " + g.Name, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes) Uninstall(g);
+      })); });
     if (g.Store == "Added")
       m.Items.Add("\u2716  Remove from Netbeast", null, delegate {
         BeginInvoke((Action)(() => {
@@ -1488,7 +1495,7 @@ int updatesCount;
           Settings.Save(); games.Remove(g); ShowGames();
         }));
       });
-    return m;
+    if (m.Items[m.Items.Count - 1] is ToolStripSeparator) m.Items.RemoveAt(m.Items.Count - 1);
   }
 
   // the game's own arguments plus any custom extra arguments the user set (when no alternate program is configured)
@@ -1602,8 +1609,8 @@ int updatesCount;
     }
   }
 
-  void OpenStorage() {
-    var chosen = StorageWindow.Open(this, games.Where(g => !Settings.Hidden.Contains(g.Store)).ToList());
+  void OpenStorage(int page) {
+    bool removed; var chosen = StorageWindow.Open(this, games, Uninstall, page, out removed); if (removed) Rescan();
     if (chosen == null) return;
     driveFilter = chosen == "" ? null : chosen;
     ShowGames();
@@ -1651,7 +1658,9 @@ int updatesCount;
       if ((pressed & Pad.Up) != 0) SendKeys.SendWait("{UP}");
       if ((pressed & Pad.Down) != 0) SendKeys.SendWait("{DOWN}");
       if ((pressed & Pad.A) != 0) SendKeys.SendWait("{ENTER}");
-      if ((pressed & Pad.B) != 0) padMenu.Close();
+      if ((pressed & Pad.Right) != 0) SendKeys.SendWait("{RIGHT}");      // into a group, and out again
+      if ((pressed & Pad.Left) != 0) SendKeys.SendWait("{LEFT}");
+      if ((pressed & Pad.B) != 0) SendKeys.SendWait("{ESC}");
       return;
     }
     if (active == CouchWindow.Now) { CouchWindow.Now.Press(pressed); return; }
@@ -1967,6 +1976,7 @@ class Logo : Control {
 class DarkMenu : ToolStripProfessionalRenderer {
   public DarkMenu() : base(new DarkColors()) { }
   protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e) { e.TextColor = Color.White; base.OnRenderItemText(e); }
+  protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e) { e.ArrowColor = Color.Gainsboro; base.OnRenderArrow(e); }
   class DarkColors : ProfessionalColorTable {
     public override Color ToolStripDropDownBackground { get { return Theme.Panel; } }
     public override Color MenuBorder { get { return Theme.Line; } }

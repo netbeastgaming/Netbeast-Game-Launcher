@@ -118,7 +118,7 @@ class ThemeWindow : Form {
     }
 
     flow.Controls.Add(new Label { Text = "Seasonal", AutoSize = false, Size = new Size(670, 26), Font = Theme.Font(11, FontStyle.Bold), TextAlign = ContentAlignment.BottomLeft });
-    flow.Controls.Add(new Label { Text = "Festive looks you can pick any time. They also dress Netbeast up automatically around each holiday (turn that off in Settings \u2192 Appearance).", AutoSize = false, Size = new Size(670, 36), ForeColor = Theme.Dim, Font = Theme.Font(8.5f) });
+    flow.Controls.Add(new Label { Text = "Festive looks you can pick any time. They also dress Netbeast up automatically around each holiday (turn that off in Settings \u2192 Plugins).", AutoSize = false, Size = new Size(670, 36), ForeColor = Theme.Dim, Font = Theme.Font(8.5f) });
     foreach (var t in Themes.Seasonal) {
       var card = new ThemeCard(t) { Margin = new Padding(0, 0, 10, 10) };
       card.Click += delegate { chosen = card.Preset; Refresh2(); };
