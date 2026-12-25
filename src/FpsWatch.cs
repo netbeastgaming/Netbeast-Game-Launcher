@@ -25,6 +25,7 @@ static class FpsWatch {
   }
 
   // A game from the library that's running right now (started any way: Netbeast, Steam, a desktop shortcut...), or null
+  public static bool Ready { get { return index.Count > 0; } }          // the library has been read: before that nobody knows what's a game
   public static Game RunningGame() {
     var map = index;
     if (map.Count == 0) return null;

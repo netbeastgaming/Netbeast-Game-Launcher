@@ -89,7 +89,7 @@ static class LauncherCloser {
   }
   // Background thread. True when it's open (now, or already). Steam, Epic and EA have an option for starting in the tray; the rest are minimized as their window appears.
   public static bool OpenHidden(string store) {
-    if (IsOpen(store)) return true;
+    LauncherCheck.Use(store, store == "Steam" ? 3 : 10); if (IsOpen(store)) return true;      // (the others need a while to look for updates)
     var exe = StoreIcons.LauncherExe(store); if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) return false;
     var args = store == "Steam" || store == "Epic" ? "-silent" : store == "EA" ? "--silent" : "";
     Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = true, WindowStyle = ProcessWindowStyle.Minimized, WorkingDirectory = Path.GetDirectoryName(exe) });
@@ -167,7 +167,7 @@ static class LauncherCloser {
   static void Watch(Game g, string store) {
     if (Program.Linux || g.Store == "GOG" || g.Store == "Added" || g.Store == "Emulators" || g.Store == "Amazon" || g.Store == "Xbox") return; // Windows only
     if (g.Target != null && g.Target.StartsWith("heroic://")) return;                // Heroic isn't one of the launchers Netbeast closes
-    var dir = g.Folder;
+    LauncherCheck.Use(store, 1); var dir = g.Folder;
     var t = new Thread(() => Program.Try(() => {
       if (dir == null || !Directory.Exists(dir)) return;
       var names = new DirectoryInfo(dir).EnumerateFiles("*.exe", SearchOption.AllDirectories)
@@ -192,8 +192,8 @@ static class LauncherCloser {
     t.Start();
   }
 
-  static void Log(string s) { Program.Log("launchers.log", DateTime.Now.ToString("MM-dd HH:mm:ss") + "  " + s); }
-  static int Close(string store) {
+  internal static void Log(string s) { Program.Log("launchers.log", DateTime.Now.ToString("MM-dd HH:mm:ss") + "  " + s); }
+  internal static int Close(string store) {
     int closed = 0;
     if (store == "Steam") {
       using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam")) {
@@ -218,6 +218,20 @@ static class LauncherCloser {
     return closed;
   }
 
+  public static string[] Stores { get { return allStores; } }
+  public static bool Watching(string store) { lock (watching) return watching.Contains(store); }
+  public static bool AskedFor { get { return DateTime.UtcNow < leaveAlone; } }
+  // Its windows: is one on the screen, is one down in the taskbar
+  [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+  [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out SteamPlace.RECT r);
+  public static void Windows(string store, out bool showing, out bool minimized) {
+    var ids = new HashSet<int>(); bool up = false, down = false; var names = Procs(store).Concat(store == "Steam" ? new[] { "steamwebhelper" } : store == "Epic" ? new[] { "EpicWebHelper" } : store == "Ubisoft" ? new[] { "UplayWebCore" } : new string[0]);
+    foreach (var n in names) foreach (var p in Process.GetProcessesByName(n)) { if (Mine(p, store)) ids.Add(p.Id); p.Dispose(); }
+    EnumWindows((h, x) => {
+      int pid; GetWindowThreadProcessId(h, out pid); if (!ids.Contains(pid) || !IsWindowVisible(h) || GetWindow(h, 4) != IntPtr.Zero) return true; if (IsIconic(h)) { down = true; return true; }
+      SteamPlace.RECT r; var t = new System.Text.StringBuilder(20); GetWindowText(h, t, 20); if (t.Length > 0 && GetWindowRect(h, out r) && r.R - r.L > 120 && r.B - r.T > 120) up = true; return true;
+    }, IntPtr.Zero); showing = up; minimized = down;
+  }
   static readonly string[] allStores = { "Steam", "Epic", "EA", "Ubisoft", "Battle.net", "Rockstar", "GOG" };
 
   // Which launchers are open right now (so the button can say what it'll close, or that none are open)

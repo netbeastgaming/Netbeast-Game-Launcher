@@ -1066,7 +1066,7 @@ class SettingsWindow : Form {
       new[] { "discord", "Discord Rich Presence", "Show the game you're playing on your Discord profile." },
       new[] { "news", "News ticker", "Scrolling gaming headlines along the bottom of the window." },
       new[] { "controller", "Controller navigation", "Drive Netbeast with a gamepad." },
-      new[] { "autoclose", "Close launchers after playing", "Close a game's store launcher after you quit the game." },
+      new[] { "autoclose", "Close launchers after playing", "Close a game's store launcher after you quit the game, and any launcher left open that nothing needs." },
       new[] { "holiday", "Holiday themes", "Dress Netbeast up on holidays, then return to your theme." },
       new[] { "streamer", "Streamer mode", "Hide personal details while you're live." },
       new[] { "hover", "Hover info cards", "Show game details when you hover a tile." },

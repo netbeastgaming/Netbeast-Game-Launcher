@@ -281,9 +281,10 @@ static class InstallWatch {
   [DllImport("kernel32.dll")] static extern bool GetProcessIoCounters(IntPtr h, out IO c);
   [StructLayout(LayoutKind.Sequential)] struct IO { public ulong a, b, c, d, Write, f; }
   static readonly HashSet<string> on = new HashSet<string>(); public static event Action<Game, string> Said;            // a line for the status bar; null: the library should be read again
-  static string[] Procs(string store) { return store == "EA" ? new[] { "EABackgroundService", "EADesktop" } : store == "Ubisoft" ? new[] { "upc", "UbisoftConnect", "UplayService" } : store == "Epic" ? new[] { "EpicGamesLauncher" } : new[] { "steam" }; }
+  public static bool On(string store) { lock (on) return on.Any(k => k.StartsWith(store + ":")); }
+  static string[] Procs(string store) { return store == "Battle.net" ? new[] { "Battle.net", "Agent" } : store == "GOG" ? new[] { "GalaxyClient" } : store == "Rockstar" ? new[] { "RockstarService" } : store == "EA" ? new[] { "EABackgroundService", "EADesktop" } : store == "Ubisoft" ? new[] { "upc", "UbisoftConnect", "UplayService" } : store == "Epic" ? new[] { "EpicGamesLauncher" } : new[] { "steam" }; }
   // What its programs have written so far. -1: Windows doesn't say
-  static long Written(string store) {
+  internal static long Written(string store) {
     long sum = -1; foreach (var n in Procs(store)) foreach (var p in Process.GetProcessesByName(n)) { var h = OpenProcess(0x1000, false, p.Id); IO c; if (h != IntPtr.Zero) { if (GetProcessIoCounters(h, out c)) sum = Math.Max(0, sum) + (long)c.Write; CloseHandle(h); } p.Dispose(); } return sum;
   }
   static long Free() { long f = 0; foreach (var d in Storage.Drives()) Program.Try(() => f += d.AvailableFreeSpace); return f; }
