@@ -29,9 +29,9 @@ static class LauncherCheck {
   // How long it may stay with nothing to do, in seconds. -1: it's not Netbeast's to close
   internal static int Allowed(Look k) {
     if (k.Showing && k.Steam) return -1;                        // you have Steam or one of its windows open
-    if (k.Showing) return k.Used ? 600 : -1;                    // left on the screen after a game. One you opened yourself stays
+    if (k.Showing) return k.Used ? 300 : -1;                    // left on the screen after a game. One you opened yourself stays
     if (k.Used) return 90;
-    return k.Minimized ? 600 : -1;                              // down in the taskbar for 10 minutes. Only an icon by the clock (it started with Windows): stays
+    return k.Minimized ? 300 : -1;                              // down in the taskbar for 5 minutes. Only an icon by the clock (it started with Windows): stays
   }
   static void Once() {
     if (!Settings.AutoClose || !FpsWatch.Ready) return; Game game = null; bool looked = false;
