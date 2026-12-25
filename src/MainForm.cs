@@ -278,9 +278,7 @@ class MainForm : Form {
     var cBuiltin = child("\uD83C\uDFAE  Built-in games", 30, () => GamesWindow.Open(this));
     var cStats = child("\uD83D\uDCCA  Playtime stats", 30, () => StatsWindow.Open(this, AllOwned()));
     var cShots = child("\uD83D\uDDBC  Screenshots", 30, () => ScreenshotsWindow.Open(this));
-    var cNews = child("\uD83D\uDCF0  What\u2019s new", 30, () => { GameNewsWindow.Open(this, games, null); });
-    newsMenu = cNews;
-    libChildren.AddRange(new Control[] { cNews, cWish, cColl, cSurprise, cBuiltin, cStats, cShots });
+    libChildren.AddRange(new Control[] { cWish, cColl, cSurprise, cBuiltin, cStats, cShots });
 
     Action rebuildColls = null;
     rebuildColls = () => {
@@ -308,10 +306,8 @@ class MainForm : Form {
     // --- Tools ---
     var tDrives = child("\uD83D\uDDC4\uFE0F  Storage", 30, () => OpenStorage(0));
     var tSaves = child("\uD83D\uDCBE  Saves & shader cache", 30, () => ToolsWindow.Open(this, games.Where(g => !Settings.Hidden.Contains(g.Store)).ToList()));
-    var tCheats = child("\uD83D\uDCA1  Tips & cheats", 30, () => CheatsWindow.Open(this, games, null));
     var tHidden = child("\uD83D\uDE48  Hidden games", 30, () => HiddenWindow.Open(this, games, () => ShowGames()));
-    var tRun = child("\uD83D\uDDA5  Can my PC run it?", 30, () => CanRunWindow.Open(this, null, null, false, OpenSpace));
-    toolChildren.AddRange(new Control[] { tDrives, tRun, tSaves, tCheats, tHidden });
+    toolChildren.AddRange(new Control[] { tDrives, tSaves, tHidden });
     if (!Program.Linux) {
       if (Program.IsAdmin()) { var adm = child("\u2714  Running as administrator", 30, null); adm.Enabled = false; toolChildren.Add(adm); }
       else toolChildren.Add(child("\uD83D\uDEE1  Restart as administrator\u2026", 30, () => { if (MessageBox.Show(this, "Restart Netbeast with administrator rights?\n\nThis lets controller mapping (AntiMicroX) run as administrator for games that need it \u2014 and lets Netbeast close it again when you finish playing.", "Restart as administrator", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK) Program.RestartAsAdmin(); }));
@@ -429,7 +425,6 @@ class MainForm : Form {
       minCloseButton.Visible = false;
       views.Controls.Add(minCloseButton);
     }
-    // tips & cheats now live in the sidebar menu (under "Saves && shader cache"), not as a top-bar icon
     viewsPanel = views;
     // the Spotify player (Windows): opens a panel on the right
     if (!Program.Linux) {
@@ -1302,7 +1297,6 @@ class MainForm : Form {
     }
   }
 
-  Button newsMenu;
   void OpenSpace() { OpenStorage(1); }
   // how many games were updated lately, on the menu row; and the dots on the tiles
   Button updatesMenu, ownedMenu;
@@ -1344,7 +1338,6 @@ int updatesCount;
 
   void NewsChanged() {
     if (IsDisposed) return;
-    int n = GameNews.NewCount(games); if (newsMenu != null) newsMenu.Text = "\uD83D\uDCF0  What\u2019s new" + (n > 0 ? "  (" + n + ")" : "");
     foreach (Control c in grid.Controls) c.Invalidate(); if (recentFlow != null) foreach (Control c in recentFlow.Controls) c.Invalidate();
   }
   // Uninstall a game using its own uninstaller / the store, or Windows "Apps & features" as a fallback. Netbeast only deletes files itself for Epic games no launcher knows about, after asking.

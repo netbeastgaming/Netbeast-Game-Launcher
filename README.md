@@ -99,12 +99,12 @@ Netbeast is new, and the best help is telling me what breaks. [Report a bug](../
 - **Global quick launch** (Windows): press Ctrl+Alt+Space anywhere (or Ctrl+Shift+Space if that's taken) to search and start a game.
 - **Display profiles** (Windows): give a game its own resolution and refresh rate; Netbeast switches when it starts and switches back when it closes.
 - **Spotify player**: a big one on the right (the ♫ button), and a mini one in the left menu that you can turn on in Settings.
-- **What's new**: patch notes and announcements for your installed Steam games in one place, with a dot on games updated in the last week.
+- **What's new**: patch notes and announcements for your installed Steam games with a dot on games updated in the last week. Right-click a game → About this game; one button there shows the news for all of them.
 - **Game updates**: a counter in the menu and a list show which Steam, Epic, GOG and Battle.net games have an update waiting before you press Play (Epic and GOG need their sign-in in Settings). Update one, or all of them, without opening a launcher window: Steam and Epic do it from the tray, Netbeast updates GOG games itself, and Battle.net, EA, Ubisoft, Rockstar and Amazon are opened out of the way to update theirs.
 - **Your whole Steam library**: connect Steam in the friends list and Netbeast shows Steam's real hours for every game, plus the games you own but haven't installed. They're under Not installed in the menu and in search, and one click installs them.
 - **Epic, EA and Ubisoft games you haven't installed** (Windows): shown under Not installed too. Epic uses the Epic sign-in in Settings. For EA and Ubisoft you sign in on their own page, and Netbeast only gets the list of your games.
 - **Performance reports**: after a game started from Netbeast closes, see its average and slowest FPS, how hot your graphics card and processor got, and how that compares with your usual. Every report is kept in Playtime stats. Needs game FPS turned on in Settings → Performance.
-- **Can my PC run it?**: compares any Steam game's requirements with your graphics card, processor, memory and free space. Shown on upcoming games and your wishlist too. A rough guide, not a promise.
+- **Can my PC run it?**: compares any Steam game's requirements with your graphics card, processor, memory and free space. Right-click any game, upcoming game or wishlist entry. A rough guide, not a promise.
 - **Free up space** (in the Storage window): your biggest games you haven't played in a while, how much room they take, and a button that runs their own uninstaller.
 - **Free games & deals**: Epic's current free games and price drops on your Steam wishlist.
 - **Your library, your way**: collections, star ratings, completion status, notes, a wishlist, playtime stats, screenshots and per-game launch options.
