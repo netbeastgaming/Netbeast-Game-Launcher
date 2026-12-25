@@ -18,7 +18,7 @@ static class TwitchStream {
   // Netbeast's own Twitch app (Public client type). A public Client ID isn't a secret, so it can ship inside Netbeast.
   // When it's set, people just click Connect and enter a code at twitch.tv/activate.
   public const string BuiltInClientId = "79q7u10fyg8fi3s25nm085k1luo3jr";
-  const string Scope = "channel:manage:broadcast";
+  const string Scope = "channel:manage:broadcast clips:edit";      // (clips: for the clip button. Someone who connected before 1.4 gets markers until they connect again)
   static string File { get { return Path.Combine(Program.DataDir, "twitch-stream.dat"); } }
   static readonly object gate = new object();
   internal static string AuthBase = "https://id.twitch.tv/oauth2/", ApiBase = "https://api.twitch.tv/helix/";   // swapped only by tests
@@ -171,11 +171,31 @@ static class TwitchStream {
     return Json.At(best, "id") as string;
   }
 
-  // Changes the category (and the title, when one is given)
-  public static void SetChannel(string title, string categoryId) {
+  // The last half minute or so as a clip; gives the page where it can be trimmed
+  public static string Clip() { return Json.Text(Call("POST", "clips?broadcaster_id=" + userId), "edit_url"); }
+  // A spot in the stream to find back in Twitch's Highlighter
+  public static void Marker(string about) { Call("POST", "streams/markers", "{\"user_id\":\"" + Escape(userId) + "\",\"description\":\"" + Escape((about ?? "").Length > 140 ? about.Substring(0, 140) : about) + "\"}"); }
+  // The channel's title and tags now
+  static StreamSetup Now() { var d = (Json.At(Json.Parse(Call("GET", "channels?broadcaster_id=" + userId)), "data") as List<object> ?? new List<object>()).FirstOrDefault(); return new StreamSetup { Title = Json.At(d, "title") as string ?? "", Tags = string.Join(",", (Json.At(d, "tags") as List<object> ?? new List<object>()).Select(t => t as string ?? "").ToArray()) }; }
+
+  // Title and tags for a game that has its own; yours are kept, and put back once a game (or none) without its own comes - unless you changed them meanwhile
+  public static void SetChannel(string title, string categoryId, StreamSetup own, bool titleIsOwn) {
+    var yours = StreamSetups.Yours; bool ownTags = own != null && own.Tags != "", special = ownTags || titleIsOwn; List<string> tags = ownTags ? StreamSetups.Tidy(own.Tags) : null;
+    if (special || yours != null) {
+      var now = Now(); if (yours == null) { StreamSetups.KeepYours(now); yours = StreamSetups.Yours; } var set = StreamSetups.Last;
+      if (tags == null && set.Tags != "" && set.Tags == now.Tags) tags = yours.Tags.Split(',').Where(t => t != "").ToList();
+      if (title == null && set.Title != "" && set.Title == now.Title && yours.Title != "") title = yours.Title;
+    }
+    SetChannel(title, categoryId, tags);
+    if (special) StreamSetups.Last = new StreamSetup { Title = titleIsOwn ? title ?? "" : "", Tags = ownTags ? string.Join(",", tags.ToArray()) : "" }; else if (yours != null) StreamSetups.ForgetYours();
+  }
+
+  // Changes the category (and the title and tags, when given)
+  public static void SetChannel(string title, string categoryId, List<string> tags = null) {
     var parts = new List<string>();
     if (!string.IsNullOrEmpty(categoryId)) parts.Add("\"game_id\":\"" + Escape(categoryId) + "\"");
     if (title != null) parts.Add("\"title\":\"" + Escape(title) + "\"");
+    if (tags != null) parts.Add("\"tags\":[" + string.Join(",", tags.Select(t => "\"" + Escape(t) + "\"").ToArray()) + "]");
     if (parts.Count == 0) return;
     Call("PATCH", "channels?broadcaster_id=" + userId, "{" + string.Join(",", parts.ToArray()) + "}");
   }
@@ -215,7 +235,7 @@ static class StreamerMode {
   public static string IdleCategory { get { var c = (Settings.StreamIdleCategory ?? "").Trim(); return c == "" ? "Just Chatting" : c; } }
 
   public static string TitleFor(Game g) {
-    var t = (Settings.StreamPlayingTitle ?? "").Trim();
+    var t = StreamSetups.Get(g).Title; if (t == "") t = (Settings.StreamPlayingTitle ?? "").Trim();      // the game's own first
     if (t == "") t = "Playing {game}";
     t = t.Replace("{game}", g.Name);
     return t.Length > 140 ? t.Substring(0, 140) : t;   // Twitch titles are limited to 140 characters
@@ -229,7 +249,7 @@ static class StreamerMode {
   // No game running: make sure every connected platform shows the not-playing category (Just Chatting by default)
   public static void EnsureIdle() { if (Settings.StreamerMode && PlayTracker.Current == null && AnyConnected) Switch(null); }
 
-  public static void GameStarted(Game g) { if (Settings.StreamerMode && g != null && AnyConnected) Switch(g); }
+  public static void GameStarted(Game g) { if (Settings.StreamerMode && g != null) Obs.SceneFor(g); if (Settings.StreamerMode && g != null && AnyConnected) Switch(g); }
   // Switched on or off by hand. On during a game: the stream follows it straight away (with no game, Netbeast's regular look-round does it).
   public static bool NothingConnected { get { return !AnyConnected; } }
   public static void Turn(bool on) {
@@ -237,7 +257,7 @@ static class StreamerMode {
     if (!on) Interlocked.Increment(ref round);                // a change still on its way stops here
     else if (PlayTracker.Shown != null) GameStarted(PlayTracker.Shown);
   }
-  public static void GameEnded() { if (Settings.StreamerMode && AnyConnected) Switch(null); }
+  public static void GameEnded() { if (Settings.StreamerMode) Obs.SceneFor(null); if (Settings.StreamerMode && AnyConnected) Switch(null); }
 
   // Changes each connected platform's category (and title, if that's turned on) in the background; a later change wins
   public static void Switch(Game g) { Switch(g, null); }
@@ -257,7 +277,7 @@ static class StreamerMode {
     new Thread(() => {
       var said = new Dictionary<string, string>(); var failed = new List<string>(); var done = new List<string>();
       if (only != null) lock (order) foreach (var x in last) said[x.Key] = x.Value;
-      string title = !Settings.StreamChangeTitle ? null : g != null ? TitleFor(g) : IdleTitle();
+      var own = StreamSetups.Get(g); string title = !Settings.StreamChangeTitle && own.Title == "" ? null : g != null ? TitleFor(g) : IdleTitle();
       string wanted = g != null ? g.Name : IdleCategory;
       Action<string, Func<string>> each = (platform, work) => {
         if (mine != round || (only != null && !only.Contains(platform))) return;
@@ -268,8 +288,8 @@ static class StreamerMode {
       if (Settings.StreamTwitch && TwitchStream.Connected) each("Twitch", () => {
         if (Settings.StreamOnlyLive && !TwitchStream.Live()) return NotLive;
         string found = null; var cat = g != null ? TwitchStream.CategoryFor(g.Name, out found) : TwitchStream.CategoryNamed(IdleCategory);
-        if (cat == null && title == null) return "no category called " + wanted;
-        TwitchStream.SetChannel(title, cat);
+        if (cat == null && title == null && own.Tags == "" && StreamSetups.Yours == null) return "no category called " + wanted;
+        TwitchStream.SetChannel(title, cat, own, own.Title != "" && !Settings.StreamChangeTitle);
         return cat == null ? "title only (no category called " + wanted + ")" : (found ?? wanted);
       });
       if (Settings.StreamKick && KickStream.Connected) each("Kick", () => {
