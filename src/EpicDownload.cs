@@ -25,8 +25,8 @@ class EpicPlan {
   }
 
   public static EpicPlan Read(byte[] b) {
-    var p = b.Length > 41 && BitConverter.ToUInt32(b, 0) == 0x44BEC00C ? Binary(b) : Text(b);
-    foreach (var f in p.Files) if (f.Name == "" || Path.IsPathRooted(f.Name) || f.Name.Contains(":") || f.Name.Split('/', '\\').Any(x => x == ".." || x == "")) throw new Exception("Epic's file list has a name that isn't safe to write.");
+    var p = b.Length > 41 && BitConverter.ToUInt32(b, 0) == 0x44BEC00C ? Binary(b) : b.Length > 0 && b[0] == 0 ? AmazonList.Read(b) : Text(b);      // (Amazon's begins with a small number)
+    foreach (var f in p.Files) if (f.Name == "" || Path.IsPathRooted(f.Name) || f.Name.Contains(":") || f.Name.Split('/', '\\').Any(x => x == ".." || x == "")) throw new Exception("The file list has a name that isn't safe to write.");
     return p;
   }
   void Join(Dictionary<string, Chunk> all, int file, IEnumerable<Tuple<string, int, int>> parts) {
@@ -82,11 +82,16 @@ class EpicPlan {
   }
 }
 
-class EpicDownload {
+// What a download tells the outside, whoever it's from
+abstract class Fetch {
+  public long Total, Got, Wire, Checked; public string Phase = ""; public volatile string Held;                          // Got: written into place. Wire: what came over the internet, for the speed
+  public abstract bool Offline { get; } public abstract bool Run();                                                     // Run: false when it was stopped (paused); goes on from there next time
+}
+
+class EpicDownload : Fetch {
   readonly EpicPlan plan; readonly string folder, log; readonly List<string> bases; readonly Func<bool> stop;
   readonly bool[] skip, good, done; readonly HashSet<string> made = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-  public long Total, Got, Wire; public string Phase = ""; public volatile string Held;                                    // Got: written into place. Wire: what came over the internet, for the speed
-  public bool Offline { get { return lost && DateTime.UtcNow.Ticks - Interlocked.Read(ref fine) > 8 * TimeSpan.TicksPerSecond; } }      // nothing came through for a while: one lost piece isn't "offline"
+  public override bool Offline { get { return lost && DateTime.UtcNow.Ticks - Interlocked.Read(ref fine) > 8 * TimeSpan.TicksPerSecond; } }      // nothing came through for a while: one lost piece isn't "offline"
   volatile bool lost; long fine = DateTime.UtcNow.Ticks; Exception failed; int next;
 
   public EpicDownload(EpicPlan p, string folder, string log, List<string> bases, bool foreign, Func<bool> stop) {
@@ -95,8 +100,7 @@ class EpicDownload {
   string At(int i) { return Path.Combine(folder, plan.Files[i].Name.Replace('/', Path.DirectorySeparatorChar)); }
   bool Needed(EpicPlan.Use u) { return !skip[u.File] && !good[u.File]; }
 
-  // Returns false when it was stopped (paused); goes on from there next time
-  public bool Run() {
+  public override bool Run() {
     for (int i = 0; i < plan.Files.Count; i++) if (!skip[i]) { Total += plan.Files[i].Size; if (At(i).Length > 255) throw new Exception("That folder's name is too long for this game's files. Pick a shorter place, like D:\\Games."); }
     bool again = Before(); if (!again && !Existing()) return false;
     Room();
@@ -204,7 +208,6 @@ class EpicDownload {
   }
 
   // ---------- every file is read back once ----------
-  public long Checked;
   int Check(StreamWriter w) {
     Phase = "Checking the files"; Checked = 0; int bad = 0;
     for (int i = 0; i < good.Length; i++) {

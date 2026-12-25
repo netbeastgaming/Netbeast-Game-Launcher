@@ -1,4 +1,4 @@
-// Netbeast - installing games from Netbeast. Epic: downloaded by Netbeast itself (EpicDownload.cs), no launcher at all. Steam: Steam downloads it, hidden, and Netbeast shows how far it is.
+// Netbeast - installing games from Netbeast. Epic and Amazon: downloaded by Netbeast itself (EpicDownload.cs, Amazon.cs), no launcher at all. Steam: Steam downloads it, hidden, and Netbeast shows how far it is.
 // The others can only be installed from their own window: it's put away once the download has begun (InstallWatch). What's going on is kept in installs.txt, so it goes on after a restart.
 using System;
 using System.Collections.Generic;
@@ -90,7 +90,7 @@ static class Installs {
       for (int i = 0; i < 300 && j.Now == Install.State.Working; i++) Thread.Sleep(100);
       if (j.Steam) try { Undo(j); } catch (Exception x) { j.Dropped = j.Stop = false; j.Note = x.Message; j.Now = Install.State.Failed; Save(); Tell(j); return; }
       else if (j.Move) GameMove.Undo(j);
-      else Program.Try(() => { var p = Kept(j.Game); var log = Path.Combine(Dir(j.Game), "done.txt"); if (p != null && File.Exists(log)) { var right = new HashSet<int>(Before(log)); Remove(j.Folder, p.Files.Where((f, i) => !right.Contains(i)).Select(f => f.Name)); } });
+      else Program.Try(() => { var p = Kept(j.Game); var log = Path.Combine(Dir(j.Game), "done.txt"); if (p != null && File.Exists(log)) { var right = new HashSet<int>(Before(log)); Remove(j.Folder, p.Files.Where((f, i) => !right.Contains(i)).SelectMany(f => j.Game.Store == "Amazon" ? new[] { f.Name, f.Name + ".nbpart" } : new[] { f.Name })); } });
       Forget(j); lock (gate) All().Remove(j); Save(); Log("given up: " + j.Game.Name); j.Now = Install.State.Done; Tell(j); Pump();
     });
   }
@@ -107,14 +107,14 @@ static class Installs {
   static string Dir(Game g) { return Path.Combine(Program.DataDir, "installs", Regex.Replace(g.AppId, "[^A-Za-z0-9_-]", "_")); }
   static EpicPlan Kept(Game g) { try { var f = Path.Combine(Dir(g), "list"); return File.Exists(f) ? EpicPlan.Read(File.ReadAllBytes(f)) : null; } catch { return null; } }
   static void Forget(Install j) { if (!j.Steam) Program.Try(() => { if (Directory.Exists(Dir(j.Game))) Directory.Delete(Dir(j.Game), true); }); }
-  internal static Func<Game, List<string>, byte[]> Ask = (g, bases) => { var by = EpicAccount.ManagedBy(g); if (by != "") throw new NotSupportedException("This game installs with " + by + "."); return EpicAccount.FileList(g.EpicNs, g.EpicItem, g.AppId, bases); };      // swappable for tests
+  internal static Func<Game, List<string>, byte[]> Ask = (g, bases) => { if (g.Store == "Amazon") { string v; var u = AmazonAccount.Download(g, out v); bases.Add(u); bases.Add(v); return Web.Bytes(AmazonDownload.Join(u, "/manifest.proto")); } var by = EpicAccount.ManagedBy(g); if (by != "") throw new NotSupportedException("This game installs with " + by + "."); return EpicAccount.FileList(g.EpicNs, g.EpicItem, g.AppId, bases); };      // swappable for tests
   // Epic's list of the game's files, kept for the download. Background thread
   public static EpicPlan Prepare(Game g) {
     var had = Kept(g); var bases = new List<string>(); byte[] b; var log = Path.Combine(Dir(g), "done.txt"); var servers = Path.Combine(Dir(g), "servers");
     if (g.AppId.Equals("Fortnite", StringComparison.OrdinalIgnoreCase)) throw new NotSupportedException("Fortnite only installs with Epic's own launcher.");
     try { b = Ask(g, bases); } catch (Exception x) { if (x is NotSupportedException || had == null || !File.Exists(log) || !File.Exists(servers)) throw; return had; }      // offline: goes on with what it knew
     Directory.CreateDirectory(Dir(g)); File.WriteAllLines(servers, bases.ToArray());
-    if (had != null && File.Exists(log)) return had;                                             // halfway: this version is finished first
+    if (had != null && File.Exists(log) && g.Store != "Amazon") return had;                                             // halfway: this version is finished first
     var p = EpicPlan.Read(b); File.WriteAllBytes(Path.Combine(Dir(g), "list"), b); return p;
   }
   static void Pump() {
@@ -134,14 +134,14 @@ static class Installs {
     try {
       j.Note = "Looking at the game"; j.Percent = -1; Tell(j); if (Playing(j.Game)) throw new Exception("Close the game first, then press Resume."); watch.Start();
       if (!GameMove.Run(j, () => j.Stop, s => j.Note = s)) { j.Now = j.Requeue && !j.Dropped ? Install.State.Waiting : Install.State.Paused; if (j.Requeue) j.Note = "Waiting its turn"; return; }
-      Program.Try(() => File.Delete(j.Mark)); j.Percent = 100; j.Now = Install.State.Done; Log("moved: " + j.Game.Name + " to " + j.Folder);
+      if (j.Game.Store == "Amazon") AmazonGames.Moved(j.Game, j.Folder); Program.Try(() => File.Delete(j.Mark)); j.Percent = 100; j.Now = Install.State.Done; Log("moved: " + j.Game.Name + " to " + j.Folder);
     }
     catch (UnauthorizedAccessException) { j.Note = "Windows doesn't let Netbeast write to " + j.Folder + ". Pick another place."; j.Now = Install.State.Failed; }
     catch (Exception x) { j.Note = x.Message; j.Now = Install.State.Failed; }
     finally { over.Set(); j.Speed = 0; if (j.Now == Install.State.Failed) Log("stopped moving: " + j.Game.Name + ": " + j.Note); if (!j.Dropped) { Save(); Tell(j); } }
   }
   static void Epic(Install j) {
-    EpicDownload d = null; string part = ""; var g = j.Game; var over = new ManualResetEvent(false);
+    Fetch d = null; bool amazon = j.Game.Store == "Amazon"; string part = ""; var g = j.Game; var over = new ManualResetEvent(false);
     var watch = new Thread(() => {
       var last = new Queue<long>(); int n = 0;
       while (!over.WaitOne(1000)) Program.Try(() => {
@@ -151,14 +151,19 @@ static class Installs {
       });
     }) { IsBackground = true };
     try {
-      j.Note = "Asking Epic for the files"; j.Percent = -1; Tell(j); watch.Start();
+      j.Note = "Asking " + (amazon ? "Amazon" : "Epic") + " for the files"; j.Percent = -1; Tell(j); watch.Start();
       if (j.Update && Playing(g)) throw new Exception("Close the game first, then press Resume.");
       Func<Game, EpicPlan, bool> fetch = (what, plan) => {
-        Directory.CreateDirectory(j.Folder); d = new EpicDownload(plan, j.Folder, Path.Combine(Dir(what), "done.txt"), File.ReadAllLines(Path.Combine(Dir(what), "servers")).ToList(), j.Voices, () => j.Stop); if (d.Run()) return true;
+        Directory.CreateDirectory(j.Folder); var servers = File.ReadAllLines(Path.Combine(Dir(what), "servers")).ToList(); var log = Path.Combine(Dir(what), "done.txt");
+        if (amazon) d = new AmazonDownload(plan, j.Folder, log, servers[0], servers.Count > 1 ? servers[1] : "", () => { string v; return AmazonAccount.Download(what, out v); }, () => j.Stop); else d = new EpicDownload(plan, j.Folder, log, servers, j.Voices, () => j.Stop); if (d.Run()) return true;
         j.Now = j.Requeue && !j.Dropped ? Install.State.Waiting : Install.State.Paused; if (j.Requeue) j.Note = "Waiting its turn"; return false;
       };
       if (!j.AddonsOnly) {
         var p = Prepare(g); var was = EpicManifest.For(j.Folder); if (!fetch(g, p)) return;
+        if (amazon) {
+          var v = File.ReadAllLines(Path.Combine(Dir(g), "servers")); if (j.Update) Program.Try(() => { var now = new HashSet<string>(p.Files.Select(f => f.Name), StringComparer.OrdinalIgnoreCase); Remove(j.Folder, AmazonGames.Names(g).Where(n => !now.Contains(n))); });      // files the old version had
+          AmazonGames.Installed(g, j.Folder, v.Length > 1 ? v[1] : "", File.ReadAllBytes(Path.Combine(Dir(g), "list"))); Forget(j); Log("done: " + g.Name); if (!j.Update) AmazonGames.Extras(g, j.Folder); j.Percent = 100; j.Now = Install.State.Done; return;
+        }
         Finish(j, p, was); Forget(j); Log("done: " + g.Name + " " + p.Version); if (!string.IsNullOrEmpty(p.PrereqPath)) Extras(j, p);
         if (j.Addons.Count > 0) { j.AddonsOnly = j.Update = true; Save(); }                       // the game can't be given up anymore: from here on it's there
       }
@@ -173,7 +178,7 @@ static class Installs {
     catch (Exception x) { j.Note = x.Message; j.Launcher = x is NotSupportedException; j.Now = Install.State.Failed; }
     finally { over.Set(); j.Speed = 0; if (j.Now == Install.State.Failed) Log("stopped: " + g.Name + ": " + j.Note); if (!j.Dropped) { Save(); Tell(j); } }
   }
-  static int Phase100(this Install j, EpicDownload x) { return x.Phase == "Downloading" ? 99 : 100; }
+  static int Phase100(this Install j, Fetch x) { return x.Phase == "Downloading" ? 99 : 100; }
   // Files the old version had and this one doesn't are removed, and Epic's own notes are left in the folder: that's how it's found from now on
   static void Finish(Install j, EpicPlan p, EpicManifest was) {
     var store = Path.Combine(j.Folder, ".egstore"); Directory.CreateDirectory(store);
@@ -201,10 +206,12 @@ static class Installs {
     })) { IsBackground = true }.Start();
   }
   // Can Netbeast itself look after this installed game? (Epic's launcher has no record of it)
-  public static bool Ours(Game g) { return !Program.Linux && g.Store == "Epic" && !g.NotInstalled && string.IsNullOrEmpty(g.EpicFile) && !(g.Target ?? "").StartsWith("heroic://") && g.Folder != null && !string.IsNullOrEmpty(g.EpicNs) && !string.IsNullOrEmpty(g.EpicItem) && !g.AppId.Equals("Fortnite", StringComparison.OrdinalIgnoreCase); }
+  public static bool Ours(Game g) { return AmazonGames.Has(g) || EpicOurs(g); }
+  public static bool EpicOurs(Game g) { return !Program.Linux && g.Store == "Epic" && !g.NotInstalled && string.IsNullOrEmpty(g.EpicFile) && !(g.Target ?? "").StartsWith("heroic://") && g.Folder != null && !string.IsNullOrEmpty(g.EpicNs) && !string.IsNullOrEmpty(g.EpicItem) && !g.AppId.Equals("Fortnite", StringComparison.OrdinalIgnoreCase); }
   // Brings it up to date, or repairs it: every file is compared with Epic's list, and only what's different is downloaded
-  public static void Renew(Game g) { Add(new Install { Game = g, Folder = g.Folder, Update = true, Addons = AddonsIn(g.Folder) }); }
+  public static void Renew(Game g) { Add(new Install { Game = g, Folder = g.Folder, Update = true, Addons = g.Store == "Epic" ? AddonsIn(g.Folder) : new List<EpicAddon>() }); }
   public static bool Uninstall(Game g) {
+    if (g.Store == "Amazon") { Remove(g.Folder, AmazonGames.Names(g)); AmazonGames.Gone(g); Log("removed: " + g.Name); return true; }
     var m = EpicManifest.For(g.Folder); if (m == null) return false; var names = EpicPlan.Read(File.ReadAllBytes(m.Path)).Files.Select(f => f.Name).ToList(); if (names.Count == 0) return false;
     foreach (var a in Directory.GetFiles(Path.Combine(g.Folder, ".egstore"), "*.addon")) Program.Try(() => names.AddRange(EpicPlan.Read(File.ReadAllBytes(a)).Files.Select(f => f.Name)));
     var store = Path.Combine(g.Folder, ".egstore"); Remove(g.Folder, names.Concat(Directory.GetFiles(store, "*", SearchOption.AllDirectories).Select(f => f.Substring(g.Folder.TrimEnd('\\', '/').Length + 1)))); Log("removed: " + g.Name); return true;

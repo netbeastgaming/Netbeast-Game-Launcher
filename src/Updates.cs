@@ -48,10 +48,11 @@ static class GameUpdates {
   static void AskOthers(List<Game> games) {
     if (Program.Linux || (DateTime.UtcNow - othersAt < TimeSpan.FromMinutes(20) && !behind.Any(k => games.Any(g => g.Key == k && g.Store == "Battle.net" && Caught(g))))) return; othersAt = DateTime.UtcNow;
     foreach (var g in games) {
-      if (g.NotInstalled || !(g.Store == "Battle.net" || (g.Store == "GOG" && GogAccount.SignedIn))) continue;
-      try { buildAt[g.Key] = Built(g); if (g.Store == "GOG" ? NewerVersion.Gog(g) : NewerVersion.BattleNet(g)) behind.Add(g.Key); else behind.Remove(g.Key); } catch (Exception x) { UpdateNow.Log("version of " + g.Name + ": " + x.Message); }
+      if (g.NotInstalled || !(g.Store == "Battle.net" || (g.Store == "GOG" && GogAccount.SignedIn) || (AmazonGames.Has(g) && AmazonAccount.SignedIn))) continue;
+      try { buildAt[g.Key] = Built(g); if (g.Store == "Amazon" ? NewerAmazon(g) : g.Store == "GOG" ? NewerVersion.Gog(g) : NewerVersion.BattleNet(g)) behind.Add(g.Key); else behind.Remove(g.Key); } catch (Exception x) { UpdateNow.Log("version of " + g.Name + ": " + x.Message); }
     }
   }
+  static bool NewerAmazon(Game g) { string v; return AmazonAccount.Newest(new[] { g.AppId }).TryGetValue(g.AppId, out v) && v != "" && !string.IsNullOrEmpty(g.EpicVersion) && v != g.EpicVersion; }
   public static void Updated(Game g, string version) { lock (gate) { behind.Remove(g.Key); g.GogVersion = version; } }
   static void Reread(Game g) { Program.Try(() => { if (g.EpicFile != null && File.Exists(g.EpicFile)) { var v = Json.Text(File.ReadAllText(g.EpicFile), "AppVersionString"); if (v != "") g.EpicVersion = v; } }); }
   static void AskEpic(List<Game> games) {

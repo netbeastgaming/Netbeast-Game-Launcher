@@ -60,7 +60,7 @@ static class Library {
     // games installed with the Heroic Games Launcher (Epic, GOG and Amazon Prime Gaming)
     if (On("Epic")) Program.Try(() => HeroicEpic(games));
     if (On("GOG")) Program.Try(() => HeroicGog(games));
-    if (On("Amazon")) Program.Try(() => HeroicAmazon(games));
+    if (On("Amazon")) { Program.Try(() => AmazonGames.Read(games)); Program.Try(() => { var h = new List<Game>(); HeroicAmazon(h); games.AddRange(h.Where(x => !games.Any(g => g.Key == x.Key))); }); }
     games.RemoveAll(g => !Here(g));                             // leftovers of removed games: they belong with the not-installed ones
     if (On("GOG")) Program.Try(() => GogOwned(games));          // the rest of the GOG library (signed in), shown as not-installed
     if (On("GOG")) Program.Try(() => StoreIcons.EnsureGogBrandIcon(games.Any(g => g.Store == "GOG")));   // GOG's real icon without Galaxy, when GOG is in use
