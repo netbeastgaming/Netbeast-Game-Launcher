@@ -13,7 +13,7 @@ using System.Threading;
 static class DiscordLink {
   static readonly object gate = new object();
   static readonly string file = Path.Combine(Program.DataDir, "discord-link.dat"), dir = Path.Combine(Program.DataDir, "discord");
-  static bool loaded, linking, ready, renewing, unpacked, trying; static string app = "", refresh, access = ""; static DateTime until;      // until: when the access part runs out (UTC)
+  static volatile bool loaded, linking, ready, renewing, unpacked, trying; static string app = "", refresh, access = ""; static DateTime until;      // until: when the access part runs out (UTC)
   static DiscordHelper h; static string game, line; static DateTime since; static int tries; static Timer rest, again;
   public static string TestHelper;                          // tests put a stand-in here
   public static string Problem = "";                       // why linking didn't work, in plain words
@@ -24,12 +24,14 @@ static class DiscordLink {
   static readonly bool carried = Assembly.GetExecutingAssembly().GetManifestResourceInfo("NetbeastDiscord.exe.gz") != null;
   // Whether this copy of Netbeast and this PC can do it at all
   public static bool Possible { get { return !Program.Linux && Environment.Is64BitOperatingSystem && (carried || TestHelper != null) && Discord.AppId != ""; } }
-  public static bool Linked { get { lock (gate) { Load(); return refresh != null && app == Discord.AppId; } } }
+  public static bool Linked { get { Load(); return refresh != null && app == Discord.AppId; } }
   public static bool Linking { get { lock (gate) return linking; } }
 
   // The sign-in is stored encrypted for this Windows user only
-  static void Load() {
-    if (loaded) return; loaded = true;
+  // Read once. With a lock of its own: whoever only asks "signed in?" never waits for a conversation with the server
+  static readonly object reading = new object();
+  static void Load() { if (loaded) return; lock (reading) if (!loaded) try { ReadSaved(); } finally { loaded = true; } }
+  static void ReadSaved() {
     try {
       if (!File.Exists(file)) return;
       var b = File.ReadAllBytes(file); b = Secret.Unprotect(b);

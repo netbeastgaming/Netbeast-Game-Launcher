@@ -35,11 +35,13 @@ static class CloudSave {
 
   static readonly object gate = new object();
   static string folder = "", id = "", join = "";       // join: "cloud" or "pc" = joining a save at the next start
-  static bool loaded, pushedOnce; static string seen = "";
+  static volatile bool loaded, pushedOnce; static string seen = "";
   public static string Note = ""; public static DateTime LastSaved;
 
-  static void LoadConfig() {
-    if (loaded) return; loaded = true;
+  // Read once. With a lock of its own: whoever only asks "signed in?" never waits for a conversation with the server
+  static readonly object reading = new object();
+  static void LoadConfig() { if (loaded) return; lock (reading) if (!loaded) try { ReadSaved(); } finally { loaded = true; } }
+  static void ReadSaved() {
     Program.Try(() => {
       if (!File.Exists(ConfigFile)) return;
       foreach (var l in File.ReadAllLines(ConfigFile)) {
@@ -50,8 +52,8 @@ static class CloudSave {
   }
   static void SaveConfig() { Directory.CreateDirectory(Program.DataDir); File.WriteAllLines(ConfigFile, new[] { "folder=" + folder, "id=" + id, "join=" + join }); }
 
-  public static bool On { get { lock (gate) { LoadConfig(); return folder != ""; } } }
-  public static string Folder { get { lock (gate) { LoadConfig(); return folder; } } }
+  public static bool On { get { LoadConfig(); return folder != ""; } }
+  public static string Folder { get { LoadConfig(); return folder; } }
   static string MyFile { get { return Path.Combine(folder, "netbeast-" + id + ".txt"); } }
   internal static string InFolder(string chosen) { return string.Equals(Path.GetFileName(chosen.TrimEnd('\\', '/')), SubFolder, StringComparison.OrdinalIgnoreCase) ? chosen : Path.Combine(chosen, SubFolder); }
 

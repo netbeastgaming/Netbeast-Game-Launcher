@@ -28,7 +28,7 @@ static class GogAccount {
   static readonly object gate = new object();
   static string refresh, access;
   static DateTime expiresAt;
-  static bool loaded;
+  static volatile bool loaded;
   public static string DisplayName = "";
 
   public static string LoginUrl {
@@ -38,14 +38,15 @@ static class GogAccount {
     }
   }
 
-  public static bool SignedIn { get { lock (gate) { Load(); return refresh != null; } } }
+  public static bool SignedIn { get { Load(); return refresh != null; } }
 
   static void Log(string s) { Program.Log("gog.log", DateTime.Now.ToString("HH:mm:ss") + "  " + s); }
 
   // The sign-in is stored encrypted for this Windows user only
-  static void Load() {
-    if (loaded) return;
-    loaded = true;
+  // Read once. With a lock of its own: whoever only asks "signed in?" never waits for a conversation with the server
+  static readonly object reading = new object();
+  static void Load() { if (loaded) return; lock (reading) if (!loaded) try { ReadSaved(); } finally { loaded = true; } }
+  static void ReadSaved() {
     try {
       if (!File.Exists(file)) return;
       var p = Encoding.UTF8.GetString(Secret.Unprotect(File.ReadAllBytes(file))).Split('\n');

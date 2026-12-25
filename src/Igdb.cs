@@ -29,14 +29,15 @@ static class Igdb {
   static readonly object gate = new object();
   static string clientId, secret, token;
   static DateTime tokenUntil;
-  static bool loaded;
+  static volatile bool loaded;
   static long lastCall;                    // IGDB allows 4 requests a second
   static HashSet<string> misses;
 
   // ---------- keys ----------
-  static void Load() {
-    if (loaded) return;
-    loaded = true;
+  // Read once. With a lock of its own: whoever only asks "signed in?" never waits for a conversation with the server
+  static readonly object reading = new object();
+  static void Load() { if (loaded) return; lock (reading) if (!loaded) try { ReadSaved(); } finally { loaded = true; } }
+  static void ReadSaved() {
     try {
       if (!File.Exists(keyFile)) return;
       var p = Encoding.UTF8.GetString(Protect(File.ReadAllBytes(keyFile), false)).Split('\n');
@@ -46,8 +47,8 @@ static class Igdb {
 
   static byte[] Protect(byte[] data, bool protect) { return protect ? Secret.Protect(data) : Secret.Unprotect(data); }
 
-  public static bool Ready { get { lock (gate) { Load(); return !string.IsNullOrEmpty(clientId) && !string.IsNullOrEmpty(secret); } } }
-  public static string ClientId { get { lock (gate) { Load(); return clientId ?? ""; } } }
+  public static bool Ready { get { Load(); return !string.IsNullOrEmpty(clientId) && !string.IsNullOrEmpty(secret); } }
+  public static string ClientId { get { Load(); return clientId ?? ""; } }
 
   // Saves the keys after checking them with Twitch; returns an error message, or null when they work
   public static string SetKeys(string id, string key) {

@@ -24,11 +24,12 @@ static class TwitchStream {
   internal static string AuthBase = "https://id.twitch.tv/oauth2/", ApiBase = "https://api.twitch.tv/helix/";   // swapped only by tests
   static string clientId, refresh, access, userId, login;
   static DateTime accessUntil;
-  static bool loaded;
+  static volatile bool loaded;
 
-  static void Load() {
-    if (loaded) return;
-    loaded = true;
+  // Read once. With a lock of its own: whoever only asks "signed in?" never waits for a conversation with the server
+  static readonly object reading = new object();
+  static void Load() { if (loaded) return; lock (reading) if (!loaded) try { ReadSaved(); } finally { loaded = true; } }
+  static void ReadSaved() {
     try {
       if (!System.IO.File.Exists(File)) return;
       var p = Encoding.UTF8.GetString(Protect(System.IO.File.ReadAllBytes(File), false)).Split('\n');
@@ -41,9 +42,9 @@ static class TwitchStream {
   }
   static byte[] Protect(byte[] data, bool protect) { return protect ? Secret.Protect(data) : Secret.Unprotect(data); }
 
-  public static bool Connected { get { lock (gate) { Load(); return !string.IsNullOrEmpty(refresh) && !string.IsNullOrEmpty(userId); } } }
-  public static string Login { get { lock (gate) { Load(); return login ?? ""; } } }
-  public static string SavedClientId { get { lock (gate) { Load(); return clientId ?? ""; } } }
+  public static bool Connected { get { Load(); return !string.IsNullOrEmpty(refresh) && !string.IsNullOrEmpty(userId); } }
+  public static string Login { get { Load(); return login ?? ""; } }
+  public static string SavedClientId { get { Load(); return clientId ?? ""; } }
 
   public static void Disconnect() {
     lock (gate) { refresh = access = userId = login = null; loaded = true; Program.Try(() => System.IO.File.Delete(File)); }
