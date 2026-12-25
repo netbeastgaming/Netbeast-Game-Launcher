@@ -24,13 +24,22 @@ static class Discord {
   public static void Playing(Game g) {
     if (!Ready || g == null) return;
     var from = PlayTracker.Current == g && PlayTracker.Started > DateTime.Now.AddDays(-2) && PlayTracker.Started <= DateTime.Now ? PlayTracker.Started : DateTime.Now;
+    Say(Clip(g.Name, 110), "Playing " + Clip(g.Name, 110), "via Netbeast", from);
+  }
+
+  // No game is running: Netbeast itself, while its window is open (not when it's only by the clock), if you turned that on
+  static volatile bool open; static DateTime opened;
+  public static void WindowOpen(bool on) { if (open == on) return; open = on; opened = DateTime.Now; if (Settings.DiscordIdle && PlayTracker.Shown == null) Again(); }
+  static void Idle() { Say("Netbeast Gaming Launcher", "Looking through the games", "No game running", opened); }
+
+  static void Say(string name, string details, string state, DateTime from) {
     long start = (long)(from.ToUniversalTime() - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
     Do(() => {
         // keep the activity minimal: details + state + elapsed time. (No assets block: a large_text without a large_image makes Discord drop the whole activity.)
-        string activity = "{\"details\":" + J("Playing " + Clip(g.Name, 110)) + ",\"state\":\"via Netbeast\",\"timestamps\":{\"start\":" + start + "}}";
+        string activity = "{\"details\":" + J(details) + ",\"state\":" + J(state) + ",\"timestamps\":{\"start\":" + start + "}}";
         for (int i = 0; i < 2 && EnsureConnected(); i++)      // twice: the app may have been closed or restarted since the last game
           if (Program.Try2(() => Frame(1, "{\"cmd\":\"SET_ACTIVITY\",\"args\":{\"pid\":" + Process.GetCurrentProcess().Id + ",\"activity\":" + activity + "},\"nonce\":\"" + Guid.NewGuid() + "\"}"))) { DiscordLink.Hide(); return; } else Disconnect();
-        DiscordLink.Show(Clip(g.Name, 110), from);            // no Discord app: straight to Discord, if it's linked
+        DiscordLink.Show(name, from, state);                  // no Discord app: straight to Discord, if it's linked
     });
   }
 
@@ -50,8 +59,8 @@ static class Discord {
     })) { IsBackground = true }.Start();
   }
 
-  // Call when the game ends (or on exit): remove the presence.
-  public static void Clear() {
+  // Nothing to show: remove the presence.
+  static void Clear() {
     if (Program.Linux) return;
     Do(() => {
         DiscordLink.Hide();
@@ -60,8 +69,8 @@ static class Discord {
     });
   }
 
-  // The switch, the account or the ID was changed: what shows on Discord follows right away
-  public static void Again() { var g = PlayTracker.Shown; if (Ready && g != null) Playing(g); else Clear(); }
+  // A game ended, or the switch, the account or the ID was changed: what shows on Discord follows right away
+  public static void Again() { var g = PlayTracker.Shown; if (Ready && g != null) Playing(g); else if (Ready && Settings.DiscordIdle && open) Idle(); else Clear(); }
 
   static bool EnsureConnected() {
     if (pipe != null && pipe.IsConnected) return true;

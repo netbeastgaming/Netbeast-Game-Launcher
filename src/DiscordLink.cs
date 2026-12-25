@@ -13,8 +13,8 @@ using System.Threading;
 static class DiscordLink {
   static readonly object gate = new object();
   static readonly string file = Path.Combine(Program.DataDir, "discord-link.dat"), dir = Path.Combine(Program.DataDir, "discord");
-  static bool loaded, linking, ready, renewing, unpacked; static string app = "", refresh, access = ""; static DateTime until;      // until: when the access part runs out (UTC)
-  static DiscordHelper h; static string game; static DateTime since; static int tries; static Timer rest, again;
+  static bool loaded, linking, ready, renewing, unpacked, trying; static string app = "", refresh, access = ""; static DateTime until;      // until: when the access part runs out (UTC)
+  static DiscordHelper h; static string game, line; static DateTime since; static int tries; static Timer rest, again;
   public static string TestHelper;                          // tests put a stand-in here
   public static string Problem = "";                       // why linking didn't work, in plain words
   public static event Action Changed;
@@ -64,11 +64,11 @@ static class DiscordLink {
     Tell(); if (old != null) ThreadPool.QueueUserWorkItem(delegate { lock (gate) if (h == null && !linking) Start(old); });
   }
 
-  // A game is being played, or none is
-  public static void Show(string name, DateTime from) {
+  // What to show (a game, or Netbeast itself), or nothing
+  public static void Show(string name, DateTime from, string details = "via Netbeast") {
     lock (gate) {
-      game = name; since = from; tries = 0; NoTimer(ref rest); if (linking || !Possible || !Linked) return;
-      if (h == null) Start(null); else if (ready) h.Playing(game, since);
+      if (game == name && since == from && line == details && h != null) return; game = name; since = from; line = details; tries = 0; NoTimer(ref again); NoTimer(ref rest); if (linking || !Possible || !Linked) return;
+      if (h == null) Start(null); else if (ready) h.Playing(game, line, since); else if (!renewing && !trying) SignIn(h);
     }
   }
   public static void Hide() { lock (gate) { game = null; NoTimer(ref again); if (h == null || linking) return; if (ready) h.Clear(); Rest(); } }
@@ -84,15 +84,15 @@ static class DiscordLink {
 
   static void Stop() { NoTimer(ref rest); NoTimer(ref again); var x = h; h = null; ready = renewing = false; if (x != null) x.Dispose(); }
 
-  // Tries again later when it couldn't be reached: 20 seconds, then longer, up to 6 times a game
-  static void Again(string why) { Log(why); if (game == null || linking) { Rest(); return; } if (++tries > 6) { Log("giving up for this game"); Stop(); return; } Later(ref again, tries * 20000, () => { lock (gate) if (game != null && !linking) { if (h == null) Start(null); else if (!ready && !renewing) SignIn(h); } }); }
+  // Tries again later when it couldn't be reached: 20 seconds, then longer, up to every 5 minutes
+  static void Again(string why) { Log(why); if (game == null || linking) { Rest(); return; } if (++tries > 40) { Log("giving up until something changes"); Stop(); return; } trying = false; Later(ref again, Math.Min(tries * 20000, 300000), () => { lock (gate) if (game != null && !linking) { if (h == null) Start(null); else if (!ready && !renewing) SignIn(h); } }); }
 
-  static void SignIn(DiscordHelper x) { if (access != "" && until > DateTime.UtcNow.AddDays(1)) x.Use(access); else { renewing = true; x.Renew(refresh); } }
+  static void SignIn(DiscordHelper x) { trying = true; if (access != "" && until > DateTime.UtcNow.AddDays(1)) x.Use(access); else { renewing = true; x.Renew(refresh); } }
 
   // gone: a sign-in to cancel at Discord, instead of showing a game
   static void Start(string gone) {
     DiscordHelper x;
-    try { Log(gone != null ? "unlinking" : linking ? "linking" : "starting"); x = h = new DiscordHelper(TestHelper ?? Unpack(), Discord.AppId, Log); }
+    try { Log(gone != null ? "unlinking" : linking ? "linking" : "starting"); trying = true; x = h = new DiscordHelper(TestHelper ?? Unpack(), Discord.AppId, Log); }
     catch (Exception e) { h = null; Log("couldn't start: " + e.Message); if (linking) { linking = false; Problem = "Netbeast couldn't start the part that talks to Discord. Try again, or check that your antivirus didn't block it."; ThreadPool.QueueUserWorkItem(delegate { Tell(); }); } else if (gone == null) Again("trying again later"); return; }
     Action<Action> on = a => { bool changed = false; lock (gate) if (h == x) { var was = linking + Problem + (refresh != null); a(); changed = was != linking + Problem + (refresh != null); } if (changed) Tell(); };      // only the newest helper is listened to
     x.Ready += () => on(() => { if (gone != null) x.Revoke(gone); else if (linking) x.SignIn(); else if (Linked) SignIn(x); else Stop(); });
@@ -103,7 +103,7 @@ static class DiscordLink {
       if (linking) { linking = false; Problem = ""; NoTimer(ref again); if (!Settings.DiscordRpc) { Settings.DiscordRpc = true; Settings.Save(); } if (game == null) Rest(); ThreadPool.QueueUserWorkItem(delegate { Discord.Again(); }); }
     });
     x.Status += n => on(() => {
-      if (n == 3) { ready = true; tries = 0; if (game != null) x.Playing(game, since); return; }
+      if (n == 3) { ready = true; tries = 0; trying = false; if (game != null) x.Playing(game, line, since); return; }
       ready = false; if (n == 0 && !renewing && refresh != null) { access = ""; Again("not connected"); }      // next time with a fresh sign-in
     });
     x.Failed += v => on(() => {
@@ -160,7 +160,7 @@ class DiscordHelper : IDisposable {
   public void Renew(string kept) { step = "renewing the sign-in"; Send("TOKEN", kept); }
   public void Use(string access) { step = "connecting"; Send("USE", access); }
   public void Revoke(string kept) { step = "unlinking"; Send("REVOKE", kept); }
-  public void Playing(string game, DateTime since) { Send("PLAY", game, "via Netbeast", ((long)(since.ToUniversalTime() - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds).ToString()); }
+  public void Playing(string game, string details, DateTime since) { Send("PLAY", game, details, ((long)(since.ToUniversalTime() - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds).ToString()); }
   public void Clear() { Send("CLEAR"); }
   // Asks it to close, and makes sure of it in the background
   public void Dispose() { if (closing) return; closing = true; Send("QUIT"); System.Threading.ThreadPool.QueueUserWorkItem(delegate { try { if (!p.WaitForExit(4000)) p.Kill(); } catch { } try { p.Dispose(); } catch { } }); }

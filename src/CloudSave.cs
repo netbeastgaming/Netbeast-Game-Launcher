@@ -25,7 +25,7 @@ static class CloudSave {
 
   // settings that make sense on every PC (one value each)
   static readonly HashSet<string> Single = new HashSet<string> { "city", "autoClose", "checkUpdates", "showNews", "driveRescan", "controller", "epicDirect",
-    "steamDirect", "listView", "theme", "accent", "sort", "autoBackup", "hoverCard", "transparent", "opacity", "discordRpc", "discordAppId", "overlayCorner", "minimizeLaunchers",
+    "steamDirect", "listView", "theme", "accent", "sort", "autoBackup", "hoverCard", "transparent", "opacity", "discordRpc", "discordIdle", "discordAppId", "overlayCorner", "minimizeLaunchers",
     "streamPlaying", "streamIdle", "streamIdleCategory", "streamChangeTitle", "streamOnlyLive", "tiktokCategories", "playerSpotify", "menuSounds", "introSound", "holidayThemes",
     "voiceStrictness", "voiceGames", "voiceConfirmOpen", "wrappedShown" };
   static readonly Dictionary<string, char> Sets = new Dictionary<string, char> { { "hidden", ',' }, { "favorites", '|' }, { "wishlist", '|' }, { "hiddenGames", '|' }, { "subscriptions", '|' } };

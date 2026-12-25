@@ -65,7 +65,7 @@ static class PlayTracker {
     if (from != null && (to == null || !string.IsNullOrEmpty(Settings.DisplayProfile(to)) || !open.Any(x => x.G == from))) Display.GameEnded(from);
     if (to != null) Display.GameStarted(to);
   }
-  static void Tell(Game g) { if (Shown == g) return; Shown = g; if (g != null) { StreamerMode.GameStarted(g); Discord.Playing(g); } else { StreamerMode.GameEnded(); Discord.Clear(); } }      // stream title and category, and "Playing <game>" on Discord
+  static void Tell(Game g) { if (Shown == g) return; Shown = g; if (g != null) { StreamerMode.GameStarted(g); Discord.Playing(g); } else { StreamerMode.GameEnded(); Discord.Again(); } }      // stream title and category, and "Playing <game>" on Discord
   // This open game is the one being played now
   static void Take(Play p) { if (starting != null) Pending = starting.G; Current = p.G; Started = p.Started; p.Front = DateTime.Now; Detected = true; GameNames = p.Names; PerfReport.Begin(p.G); Tell(p.G); }
   static void Leave(Play p) { PerfReport.End(p.G, DateTime.Now - p.Front); }
