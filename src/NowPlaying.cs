@@ -246,6 +246,7 @@ static class PlayTracker {
         if (Running(g, names)) { var back = new Play { G = g, Names = names, Quiet = true }; if (Opened(back)) Follow(back, names); return; }
       }
       Discord.Announce(g, false);                       // post "Finished playing" to the Discord channel, if that's on
+      StoreSaves.After(g);                              // its save to Epic's or GOG's cloud, when that's turned on
       Saves.AfterPlaying(g);                            // back up its saves, when that's turned on
     } catch { }
   }

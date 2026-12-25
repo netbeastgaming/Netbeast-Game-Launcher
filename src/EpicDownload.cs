@@ -195,7 +195,7 @@ class EpicDownload {
       if (a.ContentLength > 0 && m.Length < a.ContentLength) throw new InvalidDataException("cut short"); return m.ToArray();
     }
   }
-  static byte[] Unpack(byte[] b, EpicPlan.Chunk c) {
+  internal static byte[] Unpack(byte[] b, EpicPlan.Chunk c) {
     if (b.Length < 41 || BitConverter.ToUInt32(b, 0) != 0xB1FE3AA2) throw new InvalidDataException("not a piece of a game"); int head = BitConverter.ToInt32(b, 8), stored = b[40]; if (head < 41 || head > b.Length || (stored & 2) != 0) throw new InvalidDataException("locked piece");
     byte[] d; if ((stored & 1) == 0) { d = new byte[b.Length - head]; Buffer.BlockCopy(b, head, d, 0, d.Length); }
     else using (var z = new DeflateStream(new MemoryStream(b, head + 2, b.Length - head - 2), CompressionMode.Decompress)) using (var m = new MemoryStream(1 << 20)) { z.CopyTo(m); d = m.Length == m.Capacity ? m.GetBuffer() : m.ToArray(); }

@@ -79,6 +79,10 @@ static class EpicAccount {
     return access;
   }
 
+  // A session for one job (Epic's cloud saves)
+  internal static Func<string> Session = () => { lock (gate) { Load(); if (refresh == null) throw new Exception("Sign in to Epic in Settings first."); return Token("refresh_token", "refresh_token", refresh); } };
+  public static string Access() { return Session(); }
+
   // Accepts the whole text from Epic's page, or just the code
   public static string ExtractCode(string pasted) {
     var t = (pasted ?? "").Trim();
