@@ -41,14 +41,14 @@ static class EpicAccount {
     loaded = true;
     try {
       if (!File.Exists(file)) return;
-      var p = Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(file), null, DataProtectionScope.CurrentUser)).Split('\n');
+      var p = Encoding.UTF8.GetString(Secret.Unprotect(File.ReadAllBytes(file))).Split('\n');
       if (p.Length >= 3 && p[0] != "") { refresh = p[0]; AccountId = p[1]; DisplayName = p[2]; }
     } catch { refresh = null; }
   }
 
   static void Save() {
     var data = Encoding.UTF8.GetBytes(refresh + "\n" + AccountId + "\n" + DisplayName);
-    File.WriteAllBytes(file, ProtectedData.Protect(data, null, DataProtectionScope.CurrentUser));
+    File.WriteAllBytes(file, Secret.Protect(data));
   }
 
   public static void SignOut() {

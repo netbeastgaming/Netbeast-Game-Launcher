@@ -48,13 +48,13 @@ static class GogAccount {
     loaded = true;
     try {
       if (!File.Exists(file)) return;
-      var p = Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(file), null, DataProtectionScope.CurrentUser)).Split('\n');
+      var p = Encoding.UTF8.GetString(Secret.Unprotect(File.ReadAllBytes(file))).Split('\n');
       if (p.Length >= 2 && p[0] != "") { refresh = p[0]; DisplayName = p[1]; }
     } catch { refresh = null; }
   }
 
   static void Save() {
-    Program.Try(() => File.WriteAllBytes(file, ProtectedData.Protect(Encoding.UTF8.GetBytes(refresh + "\n" + DisplayName), null, DataProtectionScope.CurrentUser)));
+    Program.Try(() => File.WriteAllBytes(file, Secret.Protect(Encoding.UTF8.GetBytes(refresh + "\n" + DisplayName))));
   }
 
   public static void SignOut() {

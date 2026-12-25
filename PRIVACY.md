@@ -43,7 +43,7 @@ Netbeast uses the **YouTube API Services**. By connecting your YouTube channel t
 
 Netbeast does not read, upload, edit or delete your videos, playlists, comments, subscriptions or any other YouTube data, and doesn't access any other Google service.
 
-**How it's stored.** Google gives Netbeast a sign-in token. It is stored only on your PC, in Netbeast's folder, encrypted with Windows so that only your Windows account can read it. Your channel name is stored next to it and refreshed at least once a day while you use Netbeast. Broadcast information is used at the moment of the change and not stored. Nothing is sent to us or to anyone other than Google.
+**How it's stored.** Google gives Netbeast a sign-in token. It is stored only on your PC, in Netbeast's folder, encrypted with Windows so that only your Windows account can read it. (On Linux it's encrypted with a key kept in your desktop's keyring, or, without a keyring, in a file only your account can read.) Your channel name is stored next to it and refreshed at least once a day while you use Netbeast. Broadcast information is used at the moment of the change and not stored. Nothing is sent to us or to anyone other than Google.
 
 **Sharing.** We don't share, sell or transfer Google user data to anyone. Netbeast's use and transfer of information received from Google APIs adheres to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements.
 

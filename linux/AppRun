@@ -1,0 +1,18 @@
+#!/bin/sh
+# Starts Netbeast from its AppImage, with the Mono inside it.
+HERE="$(dirname "$(readlink -f "$0")")"
+MONO="$HERE/usr/bin/mono-sgen"
+# Nearly every system has these libraries (X11, fontconfig, freetype...). On one that lacks any, the spares inside are used
+if ldd "$HERE/usr/lib/libgdiplus.so.0" "$HERE/usr/bin/mono-sgen" 2>/dev/null | grep -q "not found"; then
+  export NETBEAST_SPARES=1 LD_LIBRARY_PATH="$HERE/usr/lib/spares${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
+# Mono keeps its own list of the certificates websites are checked with: taken from this system's list, and again when that changes
+LIST="${XDG_CONFIG_HOME:-$HOME/.config}/.mono/new-certs/Trust"
+for C in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/ca-bundle.pem /etc/ssl/cert.pem /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem; do
+  if [ -r "$C" ]; then
+    MARK="$LIST/../netbeast-synced"
+    if [ ! -d "$LIST" ] || [ ! -e "$MARK" ] || [ "$C" -nt "$MARK" ]; then "$MONO" --config "$HERE/usr/etc/mono/config" "$HERE/usr/lib/mono/4.5/cert-sync.exe" --user --quiet "$C" >/dev/null 2>&1 && touch "$MARK" 2>/dev/null; fi
+    break
+  fi
+done
+exec "$MONO" --config "$HERE/usr/etc/mono/config" "$HERE/usr/share/netbeast/Netbeast.exe" "$@"

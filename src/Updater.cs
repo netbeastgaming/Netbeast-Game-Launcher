@@ -39,6 +39,11 @@ static class Updater {
     var tag = Json.Text(json, "tag_name");
     Version latest = Parse(tag), mine = Parse(myVersion);
     if (latest == null || mine == null || latest <= mine) return null;
+    // the Linux file brings its own kind of update
+    if (LinuxApp.File != null) {
+      var image = Regex.Matches(json, "\"browser_download_url\"\\s*:\\s*\"([^\"]+)\"").Cast<Match>().Select(m => m.Groups[1].Value).FirstOrDefault(u => u.EndsWith(".AppImage", StringComparison.OrdinalIgnoreCase));
+      return image == null ? null : new Release { Version = tag.TrimStart('v', 'V'), Url = image, Page = Json.Text(json, "html_url") };
+    }
     var exes = new List<string>();
     foreach (Match m in Regex.Matches(json, "\"browser_download_url\"\\s*:\\s*\"([^\"]+)\""))
       if (m.Groups[1].Value.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) exes.Add(m.Groups[1].Value);
@@ -58,7 +63,7 @@ static class Updater {
 
   // Downloads in the background; progress and done are called on the window thread
   public static void Download(Release r, Action<int> progress, Action<Exception, string> done) {
-    var file = Path.Combine(Path.GetTempPath(), "Netbeast-" + r.Version + ".exe");
+    var file = LinuxApp.File != null ? LinuxApp.File + ".new" : Path.Combine(Path.GetTempPath(), "Netbeast-" + r.Version + ".exe");
     var w = Web.Client();
     w.DownloadProgressChanged += (o, e) => progress(e.ProgressPercentage);
     w.DownloadFileCompleted += (o, e) => { w.Dispose(); done(e.Error, file); };
@@ -67,6 +72,7 @@ static class Updater {
 
   // Swaps the running program for the downloaded one, starts it and closes this copy
   public static void Install(string downloaded) {
+    if (LinuxApp.File != null) { InstallImage(downloaded); return; }
     var bytes = File.ReadAllBytes(downloaded);
     if (bytes.Length < 20000 || bytes[0] != 'M' || bytes[1] != 'Z') throw new Exception("The download doesn't look like a Netbeast program file.");
     var exe = ExePath; var old = exe + ".old";
@@ -76,10 +82,21 @@ static class Updater {
     catch { File.Move(old, exe); throw; }
     Program.Try(() => File.Delete(downloaded));
     var args = "/updated " + Process.GetCurrentProcess().Id;
-    if (Program.OnMono) Process.Start(new ProcessStartInfo("mono", "\"" + exe + "\" " + args) { UseShellExecute = false });
+    if (Program.OnMono) LinuxApp.Start(exe, args);
     else Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false });
     Application.Exit();
   }
+
+  [System.Runtime.InteropServices.DllImport("libc")] static extern int chmod(string path, uint mode);
+  // Linux: the new file takes the old one's place in one step (the running copy keeps its own until it closes)
+  static void InstallImage(string downloaded) {
+    var h = new byte[11]; long size = new FileInfo(downloaded).Length; using (var f = File.OpenRead(downloaded)) f.Read(h, 0, 11);
+    if (size < 5000000 || h[0] != 0x7f || h[1] != 'E' || h[2] != 'L' || h[3] != 'F' || h[8] != 'A' || h[9] != 'I' || h[10] != 2) { Program.Try(() => File.Delete(downloaded)); throw new Exception("The download doesn't look like a Netbeast AppImage."); }
+    chmod(downloaded, 493);                    // rwxr-xr-x
+    var here = LinuxApp.File; if (rename(downloaded, here) != 0) throw new Exception("Netbeast can't write to " + Path.GetDirectoryName(here) + ".");
+    LinuxApp.Start(null, "/updated " + Process.GetCurrentProcess().Id); Application.Exit();
+  }
+  [System.Runtime.InteropServices.DllImport("libc")] static extern int rename(string from, string to);
 
   // Run by the new copy: remove the previous program file
   public static void CleanUp() {

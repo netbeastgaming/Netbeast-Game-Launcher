@@ -18,7 +18,7 @@ using System.Windows.Forms;
 [assembly: AssemblyFileVersion("1.2.0.0")]
 
 static class Program {
-  public const string Version = "1.3";
+  public const string Version = "1.4";
   public const string AppName = "Netbeast Gaming Launcher";   // display name; the data folder, exe name etc. keep the short identity where needed
   public static readonly bool Linux = Environment.OSVersion.Platform == PlatformID.Unix || Environment.OSVersion.Platform == PlatformID.MacOSX;
   public static readonly bool OnMono = Type.GetType("Mono.Runtime") != null;
@@ -41,7 +41,7 @@ static class Program {
 
   [STAThread]
   static void Main(string[] args) {
-    WebView2Files.Register();      // Rumble's sign-in page uses Microsoft's WebView2, unpacked from inside Netbeast when needed
+    LinuxApp.Begin(); WebView2Files.Register();      // Rumble's sign-in page uses Microsoft's WebView2, unpacked from inside Netbeast when needed
     // the optional administrator helper (CPU temperature and FPS), and turning it on or off
     if (args.Contains("/sensor")) { Sensor.RunHelper(args); return; }
     if (args.Contains("/setupsensor")) { Environment.Exit(Sensor.Setup()); return; }
@@ -72,6 +72,7 @@ static class Program {
     AppDomain.CurrentDomain.UnhandledException += (o, e) => CrashReport.Handle(e.ExceptionObject as Exception, "background thread");
 
     bool tray = args.Any(a => a.Equals("/tray", StringComparison.OrdinalIgnoreCase));
+    Secret.Tidy();                        // Linux: sign-ins are encrypted, and Netbeast's folder is yours alone
     CloudSave.Start();                    // bring in changes from the person's other PCs before anything reads the files
     Settings.Load();
     // get GOG's real icon cached early (before the intro's "Powered by" row is built), when GOG is in use and Galaxy isn't installed
@@ -116,7 +117,7 @@ static class Program {
   // Starts a fresh copy (used after changing the theme) and closes this one
   public static void Restart() {
     var exe = Updater.ExePath; var args = "/restart " + System.Diagnostics.Process.GetCurrentProcess().Id;
-    if (OnMono) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("mono", "\"" + exe + "\" " + args) { UseShellExecute = false });
+    if (OnMono) LinuxApp.Start(exe, args);
     else System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, args) { UseShellExecute = false });
     Application.Exit();
   }
