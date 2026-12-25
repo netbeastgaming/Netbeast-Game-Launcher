@@ -321,8 +321,11 @@ class MainForm : Form {
     flow.Controls.Add(libHeader); foreach (var c in libChildren) flow.Controls.Add(c);
     flow.Controls.Add(toolHeader); foreach (var c in toolChildren) flow.Controls.Add(c);
     flow.Controls.Add(starNote);    // Settings is on the bar at the bottom, beside CPU TEMP; the FPS line is docked below the menu
+    var report = Theme.MenuButton("\uD83D\uDC1E  Report a problem", 186, 30); report.Margin = new Padding(0, 6, 0, 0);
+    report.Click += delegate { ReportWindow.Open(this, string.Join(", ", games.GroupBy(g => g.Store).OrderByDescending(x => x.Count()).Select(x => x.Key + " " + x.Count()).ToArray())); };
+    flow.Controls.Add(report);
     // a reliable way to fully quit (so closing never depends on the tray icon)
-    var quit = Theme.MenuButton("\u23FB  Quit Netbeast", 186, 30); quit.Margin = new Padding(0, 6, 0, 2);
+    var quit = Theme.MenuButton("\u23FB  Quit Netbeast", 186, 30); quit.Margin = new Padding(0, 0, 0, 2);
     quit.Click += delegate { exiting = true; Close(); };
     flow.Controls.Add(quit);
     // the rows reach the edge of the menu, less room for its scroll bar
@@ -813,6 +816,7 @@ class MainForm : Form {
     if (!friendsStart) Program.Try(() => friendsStart = SteamFriends.Ready);      // (not for someone who hasn't set up Steam friends)
     if (friendsStart && !Settings.Minimal) ShowFriends(true);
     if (LinuxApp.File != null) LinuxApp.Menu(this);
+    if (!sampleMode) { var going = new System.Windows.Forms.Timer { Interval = 8000 }; going.Tick += delegate { going.Dispose(); GoBack.Started(); }; going.Start(); }      // this version starts fine
     ShowMini();
     if (Settings.Minimal) ApplyMinimal();
     ApplyVoice(false);
@@ -1006,7 +1010,7 @@ class MainForm : Form {
         if (Settings.CheckUpdates) {
           Updater.Release r = null;
           try { r = Updater.CheckNewer(); } catch { }
-          if (r != null) ui.Post(delegate { ShowUpdate(r); }, null);
+          if (r != null && r.Version != Settings.SkipVersion) ui.Post(delegate { ShowUpdate(r); }, null);
         }
         Thread.Sleep(3600000);
       }
