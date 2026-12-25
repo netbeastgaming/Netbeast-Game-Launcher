@@ -111,6 +111,7 @@ Netbeast is new, and the best help is telling me what breaks. [Report a bug](../
 - **Cloud save** (Settings → General): keeps settings, collections, ratings, notes and playtime the same on all your PCs through a folder you already sync (OneDrive, Dropbox, Google Drive…). No Netbeast server or account. Sign-ins, webhooks, game folders and launch options are never copied.
 - **Weekly Gaming Wrapped**: opens by itself every Sunday with your week and your all-time stats.
 - **Discord inside Netbeast**: the Discord button in the bottom bar opens Discord's own web app over your games in the main window (servers, DMs, calls), without the Discord app. **Undock** moves it to its own window and **Dock in Netbeast** puts it back. Hiding or closing it keeps you connected; right-click the button to close it completely or sign out. You sign in on Discord's own page.
+- **Your game on your Discord profile**: link Discord once (Settings → General → Discord) and your profile shows what you're playing and for how long, with or without the Discord app.
 - **What's using your memory**: point at RAM in the bottom bar to see the biggest programs and Netbeast's own share.
 - **Knows why a game isn't open yet**: if Steam or Epic is updating the game you just launched, a small notice says so, with Steam's progress. The same goes for the now-playing banner and the game's cover.
 - **Steam chat**: double-click a friend to chat over your games in the main window, using Steam's own web chat, without the Steam app. It has the same **Undock** and **Dock in Netbeast** buttons as Discord.
@@ -182,6 +183,8 @@ Netbeast doesn't include emulators, BIOS files or games. Use ROMs of games you o
 Netbeast includes PawnIO by namazso (GPL-2.0) and two PawnIO modules (LGPL-2.1), unmodified. Licenses and matching source code are in [`third_party/PawnIO`](third_party/PawnIO).
 
 It also includes Microsoft's WebView2 SDK files, unmodified and signed by Microsoft, under Microsoft's own license: see [`third_party/WebView2`](third_party/WebView2).
+
+The official build also carries Discord's Social SDK, unmodified, under Discord's own terms: see [`third_party/Discord`](third_party/Discord).
 
 ## License
 

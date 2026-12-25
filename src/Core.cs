@@ -170,7 +170,7 @@ static class Settings {
   public static HashSet<string> HiddenGames = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // individual game keys hidden from the library
   public static HashSet<string> Subscriptions = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // game keys you have through a subscription (Game Pass, EA Play, Ubisoft+)
   public static List<string> WishlistExtra = new List<string>();                                     // free-text wishlist entries (games not in the library)
-  public static bool DiscordRpc = false;                                                             // show the game you're playing on your Discord profile (needs the Discord desktop app)
+  public static bool DiscordRpc = false;                                                             // show the game you're playing on your Discord profile (linked to Discord, or with the Discord app open)
   public static string DiscordAppId = "";                                                            // your Discord application (client) ID for Rich Presence
   public static bool DiscordAnnounce = false;                                                        // post a "Now playing" message to a Discord channel (works without the Discord app)
   public static string DiscordAnnounceWebhook = "";                                                  // the channel webhook URL to post "Now playing" messages to
@@ -268,7 +268,7 @@ static class Settings {
         else if (k == "subscriptions") foreach (var h in v.Split('|')) { if (h.Trim() != "") Subscriptions.Add(h.Trim()); }
         else if (k == "wishlistExtra" && v.Trim() != "") WishlistExtra.Add(v.Trim());
         else if (k == "discordRpc") DiscordRpc = v == "1";
-        else if (k == "discordAppId") DiscordAppId = v.Trim();
+        else if (k == "discordAppId") DiscordAppId = v.Trim() == "1404063855583297538" ? "" : v.Trim();      // (Netbeast's own first one: the built-in one took over)
         else if (k == "discordAnnounce") DiscordAnnounce = v == "1";
         else if (k == "discordAnnounceWebhook") DiscordAnnounceWebhook = v.Trim();
         else if (k == "completion" && v.Trim() != "") foreach (var e in v.Split('|')) { int gt = e.LastIndexOf('>'); if (gt > 0) Completion[e.Substring(0, gt)] = e.Substring(gt + 1); }

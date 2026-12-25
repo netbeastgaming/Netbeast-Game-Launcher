@@ -1,0 +1,15 @@
+#include <windows.h>
+1 ICON "../src/Netbeast.ico"
+1 VERSIONINFO
+FILEVERSION 1,3,0,0
+PRODUCTVERSION 1,3,0,0
+FILETYPE VFT_APP
+{ BLOCK "StringFileInfo" { BLOCK "040904B0" {
+  VALUE "CompanyName", "netbeastgaming"
+  VALUE "FileDescription", "Netbeast: shows your game on Discord"
+  VALUE "FileVersion", "1.3"
+  VALUE "InternalName", "NetbeastDiscord"
+  VALUE "OriginalFilename", "NetbeastDiscord.exe"
+  VALUE "ProductName", "Netbeast Gaming Launcher"
+  VALUE "ProductVersion", "1.3" } }
+  BLOCK "VarFileInfo" { VALUE "Translation", 0x409, 1200 } }

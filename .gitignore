@@ -11,4 +11,6 @@ signing/metadata.json
 *.p12
 installer/version.txt
 installer/Version.g.cs
+third_party/Discord/cdiscord.h
+third_party/Discord/discord_partner_sdk.dll
 /Netbeast-source.zip
