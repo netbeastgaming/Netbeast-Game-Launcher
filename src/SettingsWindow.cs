@@ -223,6 +223,7 @@ class SettingsWindow : Form {
 
     // Plugins (the module hub: Netbeast's own features, on/off in one place)
     Page("Plugins", PluginsSection());
+    Page("Plugins", AddOnsSection());
 
 
     // Steam (Windows): starred games straight from their own program
@@ -1122,6 +1123,41 @@ class SettingsWindow : Form {
     };
     box.Controls.Add(state); box.Controls.Add(note); box.Controls.Add(button); box.Controls.Add(start); box.Controls.Add(credit);
     return box;
+  }
+
+  // Add-ons made by other people
+  Control AddOnsSection() {
+    var box = Section("\uD83E\uDDE9  Add-ons", 200);
+    var about = Note("Made by other people: new stores, and more in a game\u2019s right-click menu. An add-on can run programs on your PC, so only use ones from people you trust.", 16, 42, 448); about.Height = 36; box.Controls.Add(about);
+    var said = Note("", 16, 0, 448); box.Controls.Add(said); var rows = new List<Control>(); Action fill = null;
+    var add = Theme.FlatButton("Add from a file\u2026", 150, 32); var folder = Theme.FlatButton("Open the folder", 140, 32); var how = Theme.FlatButton("Make your own", 140, 32);
+    foreach (var b in new[] { add, folder, how }) { b.TextAlign = ContentAlignment.MiddleCenter; b.Padding = Padding.Empty; b.BackColor = b == add ? Theme.Accent : Theme.PanelHi; box.Controls.Add(b); }
+    fill = delegate {
+      foreach (var r in rows) r.Dispose(); rows.Clear(); int y = 86;
+      foreach (var x in AddOns.All()) {
+        var a = x; bool on = a.On, bad = a.Problem != "", changed = !on && !bad && AddOns.Changed(a);
+        var text = bad ? "Doesn\u2019t work: " + a.Problem : changed ? "Its files changed, so it was turned off. Turn it on again if you trust the change." : (a.About != "" ? a.About + " " : "") + a.Does + ".";
+        const int room = 300; int tall = TextRenderer.MeasureText(text, Theme.Font(8), new Size(room, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + 2;
+        var row = new Card { Location = new Point(14, y), Size = new Size(452, Math.Max(46, 25 + tall + 7)), BackColor = Theme.PanelHi };
+        row.Controls.Add(new Label { Text = a.Name + (a.Version != "" ? "  " + a.Version : "") + (a.Author != "" ? "  by " + a.Author : ""), Location = new Point(12, 6), Size = new Size(room + 8, 18), AutoEllipsis = true, UseMnemonic = false, ForeColor = Color.White, Font = Theme.Font(9.5f, FontStyle.Bold) });
+        row.Controls.Add(new Label { Text = text, Location = new Point(12, 25), Size = new Size(room + 8, tall), UseMnemonic = false, ForeColor = bad || changed ? Color.FromArgb(255, 190, 120) : Theme.Dim, Font = Theme.Font(8) });
+        var sw = Theme.FlatButton(on ? "On" : "Off", 52, 28); sw.Location = new Point(324, (row.Height - 28) / 2); sw.BackColor = on ? Theme.Accent : Theme.Panel; sw.Enabled = !bad;
+        var off = Theme.FlatButton("Remove", 64, 28); off.Font = Theme.Font(9); off.Location = new Point(382, (row.Height - 28) / 2); off.BackColor = Theme.Panel;
+        foreach (var b in new[] { sw, off }) { b.TextAlign = ContentAlignment.MiddleCenter; b.Padding = Padding.Empty; row.Controls.Add(b); }
+        sw.Click += delegate {
+          if (!on && MessageBox.Show(this, "Turn on " + a.Name + (a.Author != "" ? " by " + a.Author : "") + "?\n\n" + a.Does + "." + (a.Runs ? "\n\nIt runs its own program on your PC, with the same rights as you. Netbeast hasn\u2019t checked it. Only go on if you trust who made it." : ""), "Turn on an add-on", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+          try { AddOns.Allow(a, !on); } catch (Exception e) { MessageBox.Show(this, e.Message, "Add-ons"); }
+          if (a.Store != "") said.Text = "Restart Netbeast to see the change in your stores."; launchersChanged = true; BeginInvoke((Action)(() => { if (!box.IsDisposed) fill(); }));
+        };
+        off.Click += delegate { if (MessageBox.Show(this, "Remove " + a.Name + "?\n\nIts files are deleted. Your games stay.", "Remove an add-on", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return; try { AddOns.Remove(a); } catch (Exception e) { MessageBox.Show(this, "Couldn\u2019t remove it: " + e.Message, "Add-ons"); } launchersChanged = true; BeginInvoke((Action)(() => { if (!box.IsDisposed) fill(); })); };
+        box.Controls.Add(row); rows.Add(row); y += row.Height + 8;
+      }
+      if (rows.Count == 0) { var none = Note("You don\u2019t have any yet.", 16, y); box.Controls.Add(none); rows.Add(none); y += 26; }
+      add.Location = new Point(16, y + 4); folder.Location = new Point(174, y + 4); how.Location = new Point(322, y + 4); said.Location = new Point(16, y + 44); box.Height = y + 76;
+    };
+    add.Click += delegate { using (var d = new OpenFileDialog { Title = "Choose an add-on", Filter = "Netbeast add-on (*.zip)|*.zip" }) { if (d.ShowDialog(this) != DialogResult.OK) return; try { var a = AddOns.Install(d.FileName); said.Text = a.Name + " was added. It\u2019s off until you turn it on."; } catch (Exception e) { MessageBox.Show(this, e.Message, "Add-ons", MessageBoxButtons.OK, MessageBoxIcon.Information); } fill(); } };
+    folder.Click += delegate { Program.Try(() => { System.IO.Directory.CreateDirectory(AddOns.Root); Program.Open(AddOns.Root); }); }; how.Click += delegate { Program.Try(() => Program.Open("https://github.com/netbeastgaming/Netbeast-Game-Launcher/blob/main/ADDONS.md")); };
+    AddOns.Again(); fill(); return box;
   }
 
   // The module hub: Netbeast's own optional features, turned on and off in one place.

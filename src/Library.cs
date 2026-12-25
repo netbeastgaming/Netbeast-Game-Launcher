@@ -25,6 +25,7 @@ class Game {
   public bool NoLauncher;
   public bool NotInstalled;            // owned on a store (GOG) but not installed on this PC
   public string DirectExe, DirectArgs = "", DirectDir;
+  public string Art;                   // the cover an add-on gave: a file or a web address
   public string XboxLogo;                                  // Xbox / Microsoft Store: the game's own square logo   // starting the game's own program, skipping its launcher
   public string Key { get { return Store + ":" + (AppId ?? Target ?? Name ?? "").ToLowerInvariant(); } }
 }
@@ -33,7 +34,7 @@ static class Library {
   public const int CoverW = 176, CoverH = 256;
   public static string SteamRoot;
   public static string EpicNote = "";
-  public static readonly string[] Launchers = Program.Linux ? new[] { "Steam", "Epic", "GOG", "Amazon", "itch.io", "Emulators" } : new[] { "Steam", "Epic", "Xbox", "Rockstar", "GOG", "Ubisoft", "EA", "Battle.net", "Amazon", "itch.io" }.Concat(OtherStores.Names).Concat(new[] { "Emulators" }).ToArray();
+  public static readonly string[] Launchers = Program.Linux ? new[] { "Steam", "Epic", "GOG", "Amazon", "itch.io" }.Concat(AddOns.Stores()).Concat(new[] { "Emulators" }).ToArray() : new[] { "Steam", "Epic", "Xbox", "Rockstar", "GOG", "Ubisoft", "EA", "Battle.net", "Amazon", "itch.io" }.Concat(OtherStores.Names).Concat(AddOns.Stores()).Concat(new[] { "Emulators" }).ToArray();
   static bool On(string store) { return !Settings.Hidden.Contains(store); }
 
   public static List<Game> Scan() {
@@ -44,6 +45,7 @@ static class Library {
       if (On("GOG")) Program.Try(() => HeroicGog(games));
       if (On("Amazon")) Program.Try(() => HeroicAmazon(games));
       if (On("itch.io")) Program.Try(() => Itch(games));
+      Program.Try(() => AddOns.Games(games));
       EpicNote = ""; games.RemoveAll(g => !Here(g));
       if (On("Emulators")) Program.Try(() => Roms.Scan(games));
       Program.Try(() => Added(games));
@@ -65,7 +67,7 @@ static class Library {
     if (On("GOG")) Program.Try(() => GogOwned(games));          // the rest of the GOG library (signed in), shown as not-installed
     if (On("GOG")) Program.Try(() => StoreIcons.EnsureGogBrandIcon(games.Any(g => g.Store == "GOG")));   // GOG's real icon without Galaxy, when GOG is in use
     if (On("itch.io")) Program.Try(() => Itch(games));
-    Program.Try(() => OtherStores.Read(games));
+    Program.Try(() => OtherStores.Read(games)); Program.Try(() => AddOns.Games(games));
     if (On("Emulators")) Program.Try(() => Roms.Scan(games));
     Program.Try(() => Added(games));
     return Finish(games);
@@ -624,8 +626,9 @@ static class Library {
       Program.Try(() => { var f = Roms.FindCover(g); if (f != null) g.Cover = FitCover(f); });
       return;
     }
+    if (g.Art != null) Program.Try(() => g.Cover = AddOns.Cover(g));
     if (g.Store == "Steam") Program.Try(() => g.Cover = SteamCover(g.AppId));
-    var source = g.Cover != null ? "Steam" : null;
+    var source = g.Cover == null ? null : g.Art != null ? "its add-on" : "Steam";
     if (g.Store == "Epic") { Program.Try(() => g.Cover = EpicArt.Cover(g, false)); if (g.Cover != null) source = "Epic"; }
     if (g.Cover == null) { Program.Try(() => g.Cover = Igdb.Cover(Regex.Replace(g.Name ?? "", " Launcher$", ""))); if (g.Cover != null) source = "IGDB"; }         // when IGDB is set up in Settings
     if (g.Cover == null && g.Store != "Steam") { Program.Try(() => { var id = EpicArt.SteamId(g.Name); if (id != null) g.Cover = SteamCover(id); }); if (g.Cover != null) source = "Steam (same title)"; }

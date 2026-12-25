@@ -1,0 +1,7 @@
+{
+  "name": "My server games",
+  "version": "1.0",
+  "author": "Netbeast",
+  "description": "Shows every game folder in D:\\My Games as a store of its own. Change the folder in list.ps1.",
+  "store": { "name": "My Games", "color": "#3A7BD5", "run": "list.ps1" }
+}

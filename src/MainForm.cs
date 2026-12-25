@@ -1500,6 +1500,7 @@ int updatesCount;
       manage.DropDownItems.Add("\uD83D\uDCBE  " + g.Copies.Count + " copies installed \u2014 show them\u2026", null, delegate { BeginInvoke((Action)(() => OpenStorage(2))); });
     if (g.Folder != null)
       manage.DropDownItems.Add("\uD83D\uDCC1  Open install folder", null, delegate { Program.Try(() => Program.Open(g.Folder)); });
+    foreach (var x in AddOns.MenuFor(g)) { var a = x.Key; var i = x.Value; manage.DropDownItems.Add("\uD83E\uDDE9  " + i.Text, null, delegate { AddOns.Click(a, i, g); }); }
     m.Items.Add(new ToolStripSeparator());
     InOrder(organize, "Collections", "Status", "Rating", "Notes", "wishlist", "Hide"); InOrder(about, "Game info", "Achievements", "What\u2019s new", "How long", "Tips", "Can my PC"); InOrder(manage, "Launch options", "Controller mapping", "Open install", "Move", "Check its files", "Add-ons", "copies installed");
     foreach (var group in new[] { organize, about, manage }) if (group.DropDownItems.Count > 0) { StyleDrop(group); ((ToolStripDropDownMenu)group.DropDown).ShowImageMargin = false; m.Items.Add(group); }
