@@ -15,6 +15,7 @@ Some features talk directly from your PC to other services. Netbeast sends them 
 - **Game stores** (Steam, Epic) for cover art, upcoming games, game news and requirements, and, if you sign in to Epic, starting your Epic games, listing the games you own and checking them for updates.
 - **Amazon** if you sign in to it: listing the games you own, downloading them, and checking them for updates. Netbeast then shows up among your Amazon devices until you sign out in Netbeast.
 - **Epic and GOG cloud saves** if you turn on syncing game saves (it is off until you do): a game's save files are sent to, and fetched from, that store's own cloud with your own account. Netbeast's developer never gets them.
+- **CheapShark** when you open the Store: the name of a game you look up, or that's on your wishlist, to get its prices. A price you click opens through cheapshark.com, which passes you on to the store and may earn a commission from it. Netbeast earns nothing.
 - **IGDB** for game details, using developer keys you enter yourself.
 - **Weather and news** services for the weather card and news ticker (for weather, only your chosen city and its map location are sent, to Open-Meteo).
 - **GitHub** to check for Netbeast updates and to download the public list of where games keep their save files.

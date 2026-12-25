@@ -254,8 +254,8 @@ class MainForm : Form {
     };
     var upcoming = Theme.MenuButton("\uD83D\uDCC5  Upcoming games", 186, 30); upcoming.Margin = new Padding(0, 0, 0, 2);
     upcoming.Click += delegate { UpcomingWindow.Open(this); };
-    var deals = Theme.MenuButton("\uD83C\uDF81  Free games & deals", 186, 30); deals.Margin = new Padding(0, 0, 0, 2);
-    deals.Click += delegate { DealsWindow.Open(this, AllOwned().Where(g => Settings.Wishlist.Contains(g.Key)).ToList()); };
+    var deals = Theme.MenuButton("\uD83D\uDED2  Store", 186, 30); deals.Margin = new Padding(0, 0, 0, 2);
+    deals.Click += delegate { ShopWindow.Open(this, AllOwned, null); };
 
     // Inline, click-to-expand sections: Library and Tools open in place and stay open until collapsed (no pop-up menus).
     var libChildren = new List<Control>();
@@ -837,7 +837,7 @@ class MainForm : Form {
       new SetupStep { Icon = "\uD83C\uDFA8", Title = "Pick a theme", Desc = "Make Netbeast yours with a color theme.", Button = "Choose", Do = () => { SettingsWindow.NextPage = "Appearance"; OpenSettings(); } },
     };
     if (LinuxApp.File != null) steps.Add(new SetupStep { Icon = "\uD83D\uDCCC", Title = "Add to your app menu", Desc = "Moved this file later? Just open it once.", Button = "Add", Do = () => LinuxApp.AddToMenu(this) });
-    if (Program.Linux) { steps.RemoveRange(1, 2); steps[0].Desc = "From Steam, Heroic, itch.io and your emulators."; }      // (those two are for Windows)
+    if (Program.Linux) { steps.RemoveRange(1, 2); steps[0].Desc = "From Steam, Epic, GOG, Heroic, itch.io and your emulators."; }      // (those two are for Windows)
     Program.Try(() => SetupWindow.Open(this, steps));
   }
 
@@ -1368,7 +1368,7 @@ int updatesCount;
   }
   // Uninstall a game using its own uninstaller / the store, or Windows "Apps & features" as a fallback. Netbeast only deletes files itself for Epic games no launcher knows about, after asking.
   void Uninstall(Game g) {
-      if (AmazonGames.Has(g) || (Installs.Ours(g) && EpicManifest.For(g.Folder) != null)) {            // no launcher knows it: Netbeast takes it away, going by Epic's list of its files
+      if (AmazonGames.Has(g) || LinuxGames.Has(g) || (Installs.Ours(g) && EpicManifest.For(g.Folder) != null)) {            // no launcher knows it: Netbeast takes it away, going by Epic's list of its files
         if (MessageBox.Show(this, "Uninstall " + g.Name + "?\n\nThis deletes the game\u2019s files in " + g.Folder + ". Anything else in that folder, like mods or saves, stays.", "Uninstall " + g.Name, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
         if (PlayTracker.On(g) || Installs.For(g) != null) { status.Text = "Close " + g.Name + " first."; return; } status.Text = "Uninstalling " + g.Name + "\u2026";
         ThreadPool.QueueUserWorkItem(delegate { bool ok = false; Program.Try(() => ok = Installs.Uninstall(g)); ui.Post(delegate { if (IsDisposed) return; status.Text = ok ? g.Name + " is uninstalled." : "Couldn\u2019t uninstall " + g.Name + "."; Rescan(true); }, null); }); return;
@@ -1505,9 +1505,9 @@ int updatesCount;
     InOrder(organize, "Collections", "Status", "Rating", "Notes", "wishlist", "Hide"); InOrder(about, "Game info", "Achievements", "What\u2019s new", "How long", "Tips", "Can my PC"); InOrder(manage, "Launch options", "Controller mapping", "Open install", "Move", "Check its files", "Add-ons", "copies installed");
     foreach (var group in new[] { organize, about, manage }) if (group.DropDownItems.Count > 0) { StyleDrop(group); ((ToolStripDropDownMenu)group.DropDown).ShowImageMargin = false; m.Items.Add(group); }
     if (!g.NotInstalled) m.Items.Add(new ToolStripSeparator());
-    if (!Program.Linux && !g.NotInstalled && (g.Store == "Steam" || g.Folder != null || g.Store == "Added"))
+    if ((!Program.Linux || LinuxGames.Has(g)) && !g.NotInstalled && (g.Store == "Steam" || g.Folder != null || g.Store == "Added"))
       m.Items.Add("\uD83D\uDDD1  Uninstall\u2026", null, delegate { BeginInvoke((Action)(() => {
-        if (Installs.Ours(g)) { Uninstall(g); return; }
+        if (Installs.Ours(g) || LinuxGames.Has(g)) { Uninstall(g); return; }
         if (MessageBox.Show(this, "Uninstall " + g.Name + "?\n\nThis runs the game's own uninstaller (or opens where you can remove it). Netbeast won't delete anything itself.", "Uninstall " + g.Name, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes) Uninstall(g);
       })); });
     if (g.Store == "Added")
@@ -1574,13 +1574,13 @@ int updatesCount;
   void Play(Game g) {
     hoverWait.Stop(); HoverCard.HideNow();
     var coming = Installs.For(g); if (coming != null && !Installs.Untouched(coming)) { Sfx.Select(); if (InstallWindow.Open(this, g)) AskLauncher(g); return; }                          // on its way: how far it is
-    if (g.NotInstalled && !Program.Linux && ((g.Store == "Epic" && EpicAccount.SignedIn && !string.IsNullOrEmpty(g.EpicNs)) || (g.Store == "Amazon" && AmazonAccount.SignedIn) || (g.Store == "Steam" && Library.SteamRoot != null && StoreIcons.LauncherExe("Steam") != null))) {      // from Netbeast itself
+    if (g.NotInstalled && (!Program.Linux || g.Store == "Epic") && ((g.Store == "Epic" && EpicAccount.SignedIn && !string.IsNullOrEmpty(g.EpicNs)) || (g.Store == "Amazon" && AmazonAccount.SignedIn) || (g.Store == "Steam" && Library.SteamRoot != null && StoreIcons.LauncherExe("Steam") != null))) {      // from Netbeast itself
       Sfx.Select(); if (InstallWindow.Open(this, g)) AskLauncher(g); return;
     }
     if (g.NotInstalled && g.Store != "GOG") { AskLauncher(g); return; }
     if (g.NotInstalled) {    // owned on GOG but not installed here: download and install it right inside Netbeast (DRM-free, no Galaxy)
       Sfx.Select();
-      if (!Program.Linux && GogAccount.SignedIn) {
+      if (GogAccount.SignedIn) {
         if (GogInstallWindow.Open(this, g)) { status.Text = g.Name + " installed."; Rescan(true); }
         return;
       }
@@ -1598,6 +1598,10 @@ int updatesCount;
         Process.Start(new ProcessStartInfo(lo.Exe, lo.Args ?? "") { UseShellExecute = true, WorkingDirectory = wd ?? "" });
         status.Text = "Started " + g.Name + " (custom)"; PlayTracker.Begin(g); return;
       } catch (Exception x) { status.Text = "Couldn't run the custom program: " + x.Message; return; }
+    }
+    if (LinuxGames.Has(g)) {      // installed by Netbeast on Linux: through Proton or Wine
+      status.Text = "Starting " + g.Name + "\u2026 (the first time takes longer)"; PlayTracker.Begin(g); var more = lo != null && string.IsNullOrEmpty(lo.Exe) ? lo.Args ?? "" : "";
+      ThreadPool.QueueUserWorkItem(delegate { string bad = null; try { LinuxGames.Start(g, more); } catch (Exception x) { bad = x.Message; } ui.Post(delegate { if (IsDisposed) return; if (bad == null) { status.Text = "Started " + g.Name; return; } PlayTracker.Cancel(g); status.Text = g.Name + " didn\u2019t start."; MessageBox.Show(this, bad, "Couldn't start " + g.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning); }, null); }); return;
     }
     if (EpicLaunch.CanTry(g)) { PlayEpic(g); return; }
     if (g.Store == "GOG" && g.DirectExe != null && File.Exists(g.DirectExe) && StoreSaves.On(g)) { SavesFirst(g, () => { if (!PlayDirect(g)) PlayByLauncher(g); }); return; }

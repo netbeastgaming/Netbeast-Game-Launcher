@@ -63,7 +63,7 @@ class InstallWindow : Form {
   }
   void Post(Action a) { Program.Try(() => { if (!gone && IsHandleCreated) BeginInvoke((Action)(() => { if (!gone) a(); })); }); }
   static string Safe(string n) { foreach (var c in Path.GetInvalidFileNameChars()) n = n.Replace(c.ToString(), c == ':' ? " -" : ""); n = System.Text.RegularExpressions.Regex.Replace(n.Replace("\u2122", "").Replace("\u00AE", ""), " {2,}", " ").Replace(" - -", " -").Trim(' ', '.'); return n == "" ? "Game" : n; }
-  static long Free(string path) { long f = 0; Program.Try(() => f = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(path))).AvailableFreeSpace); return f; }
+  static long Free(string path) { return Storage.FreeAt(path); }
   List<Place> Places() {
     var o = new List<Place>();
     if (move) {
@@ -71,6 +71,7 @@ class InstallWindow : Form {
       else foreach (var d in Storage.Drives()) Program.Try(() => { if (d.Name.Equals(Path.GetPathRoot(game.Folder), StringComparison.OrdinalIgnoreCase)) return; var f = Path.Combine(d.RootDirectory.FullName, game.Store == "Amazon" ? "Amazon Games" : "Epic Games", Path.GetFileName(game.Folder.TrimEnd('\\', '/'))); o.Add(new Place { Folder = f, Show = f, Free = d.AvailableFreeSpace }); });
       return o.OrderByDescending(p => p.Free).ToList();
     }
+    if (Program.Linux) { var f = Path.Combine(LinuxGames.Home, Safe(game.Name)); o.Add(new Place { Folder = f, Show = f, Free = Free(f) }); foreach (var d in Storage.Drives()) Program.Try(() => { var r = d.RootDirectory.FullName; if (r == "/" || r.TrimEnd('/') == "/home") return; var x = Path.Combine(r, "Games", Safe(game.Name)); o.Add(new Place { Folder = x, Show = x, Free = d.AvailableFreeSpace }); }); return o; }
     if (steam) foreach (var l in GameUpdate.SteamLibs()) { if (Directory.Exists(Path.Combine(l, "steamapps"))) o.Add(new Place { Folder = l, Show = l, Free = Free(l) }); }
     else foreach (var d in Storage.Drives()) { string f = null; long free = 0; Program.Try(() => { f = Path.Combine(d.RootDirectory.FullName, game.Store == "Amazon" ? "Amazon Games" : "Epic Games", Safe(game.Name)); free = d.AvailableFreeSpace; }); if (f != null) o.Add(new Place { Folder = f, Show = f, Free = free }); }
     o = o.OrderByDescending(p => p.Free).ToList(); string left;

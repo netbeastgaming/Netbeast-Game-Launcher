@@ -164,7 +164,7 @@ static class Installs {
           var v = File.ReadAllLines(Path.Combine(Dir(g), "servers")); if (j.Update) Program.Try(() => { var now = new HashSet<string>(p.Files.Select(f => f.Name), StringComparer.OrdinalIgnoreCase); Remove(j.Folder, AmazonGames.Names(g).Where(n => !now.Contains(n))); });      // files the old version had
           AmazonGames.Installed(g, j.Folder, v.Length > 1 ? v[1] : "", File.ReadAllBytes(Path.Combine(Dir(g), "list"))); Forget(j); Log("done: " + g.Name); if (!j.Update) AmazonGames.Extras(g, j.Folder); j.Percent = 100; j.Now = Install.State.Done; return;
         }
-        Finish(j, p, was); Forget(j); Log("done: " + g.Name + " " + p.Version); if (!string.IsNullOrEmpty(p.PrereqPath)) Extras(j, p);
+        Finish(j, p, was); if (Program.Linux) LinuxGames.Keep(g, j.Folder, p.Version); Forget(j); Log("done: " + g.Name + " " + p.Version); if (!string.IsNullOrEmpty(p.PrereqPath)) Extras(j, p);
         if (j.Addons.Count > 0) { j.AddonsOnly = j.Update = true; Save(); }                       // the game can't be given up anymore: from here on it's there
       }
       for (int n = 1, all = j.Addons.Count; j.Addons.Count > 0; n++) {
@@ -207,14 +207,15 @@ static class Installs {
   }
   // Can Netbeast itself look after this installed game? (Epic's launcher has no record of it)
   public static bool Ours(Game g) { return AmazonGames.Has(g) || EpicOurs(g); }
-  public static bool EpicOurs(Game g) { return !Program.Linux && g.Store == "Epic" && !g.NotInstalled && string.IsNullOrEmpty(g.EpicFile) && !(g.Target ?? "").StartsWith("heroic://") && g.Folder != null && !string.IsNullOrEmpty(g.EpicNs) && !string.IsNullOrEmpty(g.EpicItem) && !g.AppId.Equals("Fortnite", StringComparison.OrdinalIgnoreCase); }
+  public static bool EpicOurs(Game g) { return (!Program.Linux || LinuxGames.Has(g)) && g.Store == "Epic" && !g.NotInstalled && string.IsNullOrEmpty(g.EpicFile) && !(g.Target ?? "").StartsWith("heroic://") && g.Folder != null && !string.IsNullOrEmpty(g.EpicNs) && !string.IsNullOrEmpty(g.EpicItem) && !g.AppId.Equals("Fortnite", StringComparison.OrdinalIgnoreCase); }
   // Brings it up to date, or repairs it: every file is compared with Epic's list, and only what's different is downloaded
   public static void Renew(Game g) { Add(new Install { Game = g, Folder = g.Folder, Update = true, Addons = g.Store == "Epic" ? AddonsIn(g.Folder) : new List<EpicAddon>() }); }
   public static bool Uninstall(Game g) {
+    if (Program.Linux && g.Store == "GOG") return LinuxGames.Uninstall(g);
     if (g.Store == "Amazon") { Remove(g.Folder, AmazonGames.Names(g)); AmazonGames.Gone(g); Log("removed: " + g.Name); return true; }
     var m = EpicManifest.For(g.Folder); if (m == null) return false; var names = EpicPlan.Read(File.ReadAllBytes(m.Path)).Files.Select(f => f.Name).ToList(); if (names.Count == 0) return false;
     foreach (var a in Directory.GetFiles(Path.Combine(g.Folder, ".egstore"), "*.addon")) Program.Try(() => names.AddRange(EpicPlan.Read(File.ReadAllBytes(a)).Files.Select(f => f.Name)));
-    var store = Path.Combine(g.Folder, ".egstore"); Remove(g.Folder, names.Concat(Directory.GetFiles(store, "*", SearchOption.AllDirectories).Select(f => f.Substring(g.Folder.TrimEnd('\\', '/').Length + 1)))); Log("removed: " + g.Name); return true;
+    var store = Path.Combine(g.Folder, ".egstore"); Remove(g.Folder, names.Concat(Directory.GetFiles(store, "*", SearchOption.AllDirectories).Select(f => f.Substring(g.Folder.TrimEnd('\\', '/').Length + 1)))); if (Program.Linux) LinuxGames.Gone(g); Log("removed: " + g.Name); return true;
   }
 
   // ---------- Steam ----------

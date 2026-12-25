@@ -41,14 +41,16 @@ class WishlistWindow : Form {
     addBtn.Click += delegate { AddManual(); };
     Controls.Add(addBtn);
 
-    var remove = Theme.FlatButton("Remove selected", 150, 34); remove.TextAlign = ContentAlignment.MiddleCenter; remove.Padding = Padding.Empty; remove.BackColor = Theme.PanelHi;
+    var remove = Theme.FlatButton("Remove selected", 140, 34); remove.TextAlign = ContentAlignment.MiddleCenter; remove.Padding = Padding.Empty; remove.BackColor = Theme.PanelHi;
     remove.Anchor = AnchorStyles.Left | AnchorStyles.Bottom; remove.Location = new Point(20, 474);
     remove.Click += delegate { RemoveSelected(); };
-    var close = Theme.FlatButton("Close", 100, 34); close.TextAlign = ContentAlignment.MiddleCenter; close.Padding = Padding.Empty; close.BackColor = Theme.PanelHi;
-    close.Anchor = AnchorStyles.Right | AnchorStyles.Bottom; close.Location = new Point(520 - 20 - 100, 474);
+    var close = Theme.FlatButton("Close", 80, 34); close.TextAlign = ContentAlignment.MiddleCenter; close.Padding = Padding.Empty; close.BackColor = Theme.PanelHi;
+    close.Anchor = AnchorStyles.Right | AnchorStyles.Bottom; close.Location = new Point(520 - 20 - 80, 474);
     close.Click += delegate { Close(); }; CancelButton = close;
-    var run = Theme.FlatButton("\uD83D\uDDA5  Can my PC run it?", 190, 34); run.TextAlign = ContentAlignment.MiddleCenter; run.Padding = Padding.Empty; run.BackColor = Theme.PanelHi;
-    run.Anchor = AnchorStyles.Left | AnchorStyles.Bottom; run.Location = new Point(180, 474); run.Click += delegate { CheckSelected(); };
+    var run = Theme.FlatButton("\uD83D\uDDA5  Can my PC run it?", 170, 34); run.TextAlign = ContentAlignment.MiddleCenter; run.Padding = Padding.Empty; run.BackColor = Theme.PanelHi;
+    run.Anchor = AnchorStyles.Left | AnchorStyles.Bottom; run.Location = new Point(166, 474); run.Click += delegate { CheckSelected(); };
+    var prices = Theme.FlatButton("Prices", 70, 34); prices.TextAlign = ContentAlignment.MiddleCenter; prices.Padding = Padding.Empty; prices.BackColor = Theme.PanelHi; prices.Anchor = AnchorStyles.Left | AnchorStyles.Bottom; prices.Location = new Point(342, 474); Controls.Add(prices);
+    prices.Click += delegate { int i = list.SelectedIndex; var r = i >= 0 && i < rows.Count ? NameOf(rows[i]) : null; var o = Owner; Close(); ShopWindow.Open(o, () => games, r); };      // in the Store
     list.DoubleClick += delegate { CheckSelected(); };
     Controls.Add(remove); Controls.Add(run); Controls.Add(close);
     // each game's verdict beside its name, as Steam answers

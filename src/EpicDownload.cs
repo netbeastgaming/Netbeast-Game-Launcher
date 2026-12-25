@@ -135,7 +135,7 @@ class EpicDownload : Fetch {
   }
   void Room() {
     long need = 0, free = long.MaxValue; for (int i = 0; i < good.Length; i++) if (!skip[i] && !good[i]) { var f = new FileInfo(At(i)); need += Math.Max(0, plan.Files[i].Size - (f.Exists ? f.Length : 0)); }
-    Program.Try(() => free = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(folder))).AvailableFreeSpace);
+    long at = Storage.FreeAt(folder); if (at > 0) free = at;
     if (need > 0 && free < need + 500000000L) throw new Exception("There isn't enough room on " + Path.GetPathRoot(Path.GetFullPath(folder)).TrimEnd('\\') + ": it needs " + Storage.Size(need) + " and has " + Storage.Size(free) + ".");
   }
 

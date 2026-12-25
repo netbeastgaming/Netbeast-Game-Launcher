@@ -46,7 +46,7 @@ static class StoreOwned {
     lock (asking) {
       Program.Try(() => { lock (gate) if (Program.Linux || !AmazonAccount.SignedIn || DateTime.UtcNow - amazonAt < TimeSpan.FromHours(3)) return; Amazon(); });
       lock (gate) if (DateTime.UtcNow - epicAt < TimeSpan.FromHours(3)) return;
-      if (Program.Linux || !EpicAccount.SignedIn) return;
+      if (!EpicAccount.SignedIn) return;
       List<Own> all; try { all = EpicAccount.Library(); } catch { return; }                   // offline, or the sign-in ran out: the last list stays
       if (all.Count == 0) return; lock (gate) epicAt = DateTime.UtcNow;
       // titles Netbeast doesn't know yet are looked up a few at a time, so starting an Epic game never has to wait for this
@@ -65,8 +65,9 @@ static class StoreOwned {
   static string Key(string name) { return Igdb.Key(Igdb.Clean(name ?? "")); }
   // The ones that aren't in this list of installed games. The same Game each time, so its cover is only loaded once.
   public static List<Game> NotInstalled(List<Game> games) {
-    var o = new List<Game>(); if (Program.Linux) return o;
+    var o = new List<Game>();
     lock (gate) foreach (var store in Stores) {
+      if (Program.Linux && store != "Epic") continue;
       var here = games.Where(g => g.Store == store && !g.NotInstalled).ToList();
       var ids = new HashSet<string>(here.SelectMany(g => new[] { g.AppId, g.EpicItem }).Where(s => !string.IsNullOrEmpty(s)), StringComparer.OrdinalIgnoreCase); var names = new HashSet<string>(here.Select(g => Key(g.Name)).Where(k => k != "")); var seen = new HashSet<string>();
       foreach (var w in Load(store)) {
