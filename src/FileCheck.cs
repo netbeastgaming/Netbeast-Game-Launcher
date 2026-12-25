@@ -11,6 +11,7 @@ class FileCheckState { public bool Began, Looked, Done, Failed; public int Damag
 
 static class FileCheck {
   static readonly HashSet<string> on = new HashSet<string>();
+  public static bool Any { get { lock (on) return on.Count > 0; } }
   public static bool On(Game g) { lock (on) return on.Contains(g.Key); }
   // say: on a background thread, each time there's something new. launch: stands for this message (the result is a new one, so it shows even if you hid the first)
   public static void Start(Game g, Action<object, LaunchWait> say) {

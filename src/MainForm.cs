@@ -1001,7 +1001,7 @@ class MainForm : Form {
     weather.RefreshWeather();
     if (Settings.ShowNews && !Settings.Minimal) ticker.Start();
     Rescan();
-    if (!sampleMode) ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(8000); Program.Try(Installs.GoOn); });      // installs that weren't finished last time
+    if (!sampleMode) ThreadPool.QueueUserWorkItem(delegate { LauncherCheck.Start(); Thread.Sleep(8000); Program.Try(Installs.GoOn); });      // installs that weren't finished last time
     if (JustUpdated) tray.ShowBalloonTip(4000, Program.AppName + " updated", "You're now on version " + Program.Version + ".", ToolTipIcon.Info);
     if (!sampleMode) new Thread(() => {
       // the upcoming games list: refresh it in the background when it's more than 6 hours old
