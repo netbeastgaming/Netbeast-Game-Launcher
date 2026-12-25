@@ -196,6 +196,7 @@ class MainForm : Form {
     UpdateNow.Installed += () => ui.Post(delegate { if (!IsDisposed && !UpdateNow.Busy) Rescan(); }, null);
     StoreOwned.Changed += () => ui.Post(delegate { if (IsDisposed || scanning || sampleMode) return; OwnedChanged(); if (filter == "owned") ShowGames(); }, null);
     Installs.Changed += j => ui.Post(delegate { InstallChanged(j); }, null);
+    LauncherCheck.Startup += s => ui.Post(delegate { if (!IsDisposed) Program.Try(() => tray.ShowBalloonTip(9000, LauncherStartup.Title(s) + " starts with Windows", "So Netbeast leaves it open. To have it closed when nothing needs it: turn on \u201CAlso close launchers that start with Windows\u201D in Settings \u2192 Games.", ToolTipIcon.Info)); }, null);
     InstallWatch.Said += (g, t) => ui.Post(delegate { if (IsDisposed) return; if (t != null) status.Text = t; else Rescan(); }, null);
     GameUpdates.Changed += () => ui.Post(delegate { UpdatesChanged(); }, null);
     PerfReport.Finished += (s, usual) => ui.Post(delegate { if (!IsDisposed) PerfNotice.Show(s, usual, this, () => { ShowFromTray(); StatsWindow.Open(this, AllOwned(), true); }); }, null);
