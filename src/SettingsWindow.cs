@@ -884,21 +884,21 @@ class SettingsWindow : Form {
 
   Control DiscordSection() {
     var box = Section("\uD83C\uDFAE  Discord", 442);
-    var about = Note("Shows \u201CPlaying <game>\u201D on your Discord profile while you play. You don\u2019t need the Discord app: link your account once, on Discord\u2019s own page in your browser. When the Discord app is open, Netbeast uses that instead. Turn it on or off in Settings \u2192 Plugins.", 16, 42, 450);
+    var about = Note("Shows \u201CPlaying <game>\u201D on your Discord profile while you play. You don\u2019t need the Discord app: link your account once, on Discord\u2019s own page, with the same sign-in as Discord inside Netbeast. When the Discord app is open, Netbeast uses that instead. Turn it on or off in Settings \u2192 Plugins.", 16, 42, 450);
     about.Height = 66; box.Controls.Add(about);
     var state = new Label { Location = new Point(16, 116), Size = new Size(286, 40), Font = Theme.Font(9.5f, FontStyle.Bold), UseMnemonic = false };
     var link = Theme.FlatButton("", 150, 34); link.TextAlign = ContentAlignment.MiddleCenter; link.Padding = Padding.Empty; link.Location = new Point(310, 114);
     box.Controls.Add(state); box.Controls.Add(link);
     Action show = () => {
       bool can = DiscordLink.Possible, on = DiscordLink.Linked, busy = DiscordLink.Linking;
-      state.Text = busy ? "Approve it on Discord\u2019s page in your browser\u2026" : DiscordLink.Problem != "" ? DiscordLink.Problem : on ? (Settings.DiscordRpc ? "Linked to Discord" : "Linked, but turned off in Plugins") : can ? "Not linked to Discord" : "This copy of Netbeast needs the Discord app";
+      state.Text = DiscordLink.InBrowser ? "Approve it on Discord\u2019s page in your browser\u2026" : busy ? "Linking\u2026" : DiscordLink.Problem != "" ? DiscordLink.Problem : on ? (Settings.DiscordRpc ? "Linked to Discord" : "Linked, but turned off in Plugins") : can ? "Not linked to Discord" : "This copy of Netbeast needs the Discord app";
       state.ForeColor = !busy && DiscordLink.Problem != "" ? Theme.Gold : Color.White;
       link.Visible = can || on; link.Text = busy ? "Cancel" : on ? "Unlink" : "Link Discord\u2026"; link.BackColor = busy || on ? Theme.PanelHi : Theme.Accent;
     };
     show();
     Action heard = () => Program.Try(() => { if (box.IsHandleCreated && !box.IsDisposed) box.BeginInvoke((Action)(() => { if (!box.IsDisposed) show(); })); });
     DiscordLink.Changed += heard; box.Disposed += delegate { DiscordLink.Changed -= heard; };
-    link.Click += delegate { if (DiscordLink.Linking) DiscordLink.Cancel(); else if (DiscordLink.Linked) DiscordLink.Unlink(); else DiscordLink.Link(); show(); };
+    link.Click += delegate { if (DiscordLink.Linking) DiscordLink.Cancel(); else if (DiscordLink.Linked) DiscordLink.Unlink(); else DiscordLinkPage.Link(this); show(); };
 
     var idle = Check("Show Netbeast when no game is running", Settings.DiscordIdle, 166);
     idle.CheckedChanged += delegate { Settings.DiscordIdle = idle.Checked; Settings.Save(); Discord.Again(); };

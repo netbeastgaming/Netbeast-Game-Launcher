@@ -47,6 +47,9 @@ static class DiscordChat {
     if (Program.Linux) { Program.Try(() => Program.Open(Home)); return; }
     try { Show(null); } catch (Exception x) { Trouble(x.Message); }
   }
+  // Signed in while linking (DiscordLinkPage): a Discord page that's still asking to sign in opens again, signed in
+  internal static void SignedInElsewhere() { if (dock != null) Program.Try(SignInAgain); }
+  [MethodImpl(MethodImplOptions.NoInlining)] static void SignInAgain() { DiscordBrowser.SignInAgain(); }
   // An invite or channel link: in Netbeast for someone who uses Discord here, otherwise the way it always opened
   public static void OpenLink(string url) {
     if (UsedBefore && IsDiscord(url)) { try { Show(url); return; } catch { } }
@@ -78,6 +81,7 @@ static class DiscordBrowser {
     dock.Show();
     if (go) { target = url; if (view.CoreWebView2 != null) view.CoreWebView2.Navigate(url); }
   }
+  public static void SignInAgain() { var web = view != null ? view.CoreWebView2 : null; Uri u; if (web != null && Uri.TryCreate(web.Source, UriKind.Absolute, out u) && (u.AbsolutePath.StartsWith("/login") || u.AbsolutePath.StartsWith("/register"))) web.Navigate("https://discord.com/app"); }
   static void Make() {
     var back = Color.FromArgb(30, 31, 34);
     var v = view = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = back, Visible = false };
