@@ -33,7 +33,7 @@ static class Library {
   public const int CoverW = 176, CoverH = 256;
   public static string SteamRoot;
   public static string EpicNote = "";
-  public static readonly string[] Launchers = Program.Linux ? new[] { "Steam", "Epic", "GOG", "Amazon", "itch.io", "Emulators" } : new[] { "Steam", "Epic", "Xbox", "Rockstar", "GOG", "Ubisoft", "EA", "Battle.net", "Amazon", "itch.io", "Emulators" };
+  public static readonly string[] Launchers = Program.Linux ? new[] { "Steam", "Epic", "GOG", "Amazon", "itch.io", "Emulators" } : new[] { "Steam", "Epic", "Xbox", "Rockstar", "GOG", "Ubisoft", "EA", "Battle.net", "Amazon", "itch.io" }.Concat(OtherStores.Names).Concat(new[] { "Emulators" }).ToArray();
   static bool On(string store) { return !Settings.Hidden.Contains(store); }
 
   public static List<Game> Scan() {
@@ -65,6 +65,7 @@ static class Library {
     if (On("GOG")) Program.Try(() => GogOwned(games));          // the rest of the GOG library (signed in), shown as not-installed
     if (On("GOG")) Program.Try(() => StoreIcons.EnsureGogBrandIcon(games.Any(g => g.Store == "GOG")));   // GOG's real icon without Galaxy, when GOG is in use
     if (On("itch.io")) Program.Try(() => Itch(games));
+    Program.Try(() => OtherStores.Read(games));
     if (On("Emulators")) Program.Try(() => Roms.Scan(games));
     Program.Try(() => Added(games));
     return Finish(games);
@@ -594,6 +595,7 @@ static class Library {
     if (g.Store == "Emulators") return false;
     if (Program.Linux && g.Store != "Added") return false;
     if (g.Store == "GOG") return true;
+    if (OtherStores.NeedsLauncher(g.Store)) return false;
     if (g.Store == "Rockstar" || g.Store == "Ubisoft" || g.Store == "EA" || g.Store == "Battle.net" || g.Store == "Amazon" || g.Store == "Xbox" || g.Name == "Fortnite") return false;
     if (g.Folder == null || !Directory.Exists(g.Folder)) return false;
     bool exe = false;
@@ -609,7 +611,7 @@ static class Library {
   static readonly string[] skipExe = { "setup", "unins", "crash", "redist", "anticheat", "prereq", "helper", "report", "launcher", "vc_", "dxsetup", "ue4prereq", "eac" };
 
   public static string MainExe(Game g) {
-    if (g.Target != null && !g.Target.Contains("://") && g.Store != "Steam" && g.Store != "Epic" && File.Exists(g.Target) && g.Target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return g.Target;
+    if (g.Target != null && !g.Target.Contains("://") && !OtherStores.ThroughLauncher(g) && g.Store != "Steam" && g.Store != "Epic" && File.Exists(g.Target) && g.Target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return g.Target;
     if (g.Folder == null || !Directory.Exists(g.Folder)) return null;
     var best = new DirectoryInfo(g.Folder).EnumerateFiles("*.exe", SearchOption.AllDirectories)
       .Where(f => !skipExe.Any(w => f.Name.ToLowerInvariant().Contains(w)))

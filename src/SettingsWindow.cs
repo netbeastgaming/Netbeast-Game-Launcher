@@ -110,12 +110,13 @@ class SettingsWindow : Form {
     Page("Appearance", weather);
 
     // Game launchers
-    var launchers = Section("\uD83D\uDDC2  Game launchers", 78 + (Library.Launchers.Length + 1) / 2 * 34 + 42 + (Program.Linux ? 110 : 236));
+    var shownStores = Library.Launchers.Where(OtherStores.Show).ToArray();
+    var launchers = Section("\uD83D\uDDC2  Game launchers", 78 + (shownStores.Length + 1) / 2 * 34 + 42 + (Program.Linux ? 110 : 236));
     launchers.Controls.Add(Note("Turn a launcher off to hide its games from Netbeast.", 16, 40));
     launchers.Controls.Add(Note(Program.Linux ? "On Linux, Epic, GOG and Amazon games come from the Heroic Games Launcher."
-      : "Epic, GOG and Amazon games installed with the Heroic Games Launcher are found too.", 16, 78 + (Library.Launchers.Length + 1) / 2 * 34, 450));
-    for (int i = 0; i < Library.Launchers.Length; i++) {
-      var store = Library.Launchers[i];
+      : "Smaller ones, like Riot Games and HoYoPlay, are listed once you have games there. Games installed with Heroic are found too.", 16, 78 + (shownStores.Length + 1) / 2 * 34, 450));
+    for (int i = 0; i < shownStores.Length; i++) {
+      var store = shownStores[i];
       int x = 16 + (i % 2) * 230, y = 70 + (i / 2) * 34;
       var dot = new Label { Text = "\u25CF", AutoSize = true, Location = new Point(x, y + 1), ForeColor = Theme.StoreColor(store), Font = Theme.Font(12) };
       var box = new CheckBox { Text = store == "Ubisoft" ? "Ubisoft Connect" : store == "EA" ? "EA app" : store == "Emulators" ? "Emulators & ROMs" : store == "Amazon" ? (Program.Linux ? "Amazon (via Heroic)" : "Amazon") : store == "Xbox" ? "Xbox / MS Store" : store, Checked = !Settings.Hidden.Contains(store),
@@ -126,7 +127,7 @@ class SettingsWindow : Form {
       };
       launchers.Controls.Add(dot); launchers.Controls.Add(box);
     }
-    int at = 78 + (Library.Launchers.Length + 1) / 2 * 34 + 48;      // below that: what Netbeast does with their windows
+    int at = 78 + (shownStores.Length + 1) / 2 * 34 + 48;      // below that: what Netbeast does with their windows
     var minLaunch = Check("Minimize the launcher to the taskbar when a game starts", Settings.MinimizeLaunchers && !Program.Linux, at);
     minLaunch.Enabled = !Program.Linux;
     minLaunch.CheckedChanged += delegate { Settings.MinimizeLaunchers = minLaunch.Checked; Settings.Save(); };
@@ -304,7 +305,7 @@ class SettingsWindow : Form {
 
     // Voice commands (Windows)
     if (!Program.Linux) {
-      var voice = Section("\uD83C\uDFA4  Voice commands", 466);
+      var voice = Section("\uD83C\uDFA4  Voice commands", 562);
       voice.Controls.Add(Note("Turn voice commands on or off in Settings \u2192 Plugins.", 16, 42));
       var wake = Check("Only when I say \u201CNetbeast\u201D first", Settings.VoiceWake, 70);
       var voiceNote = Note("Say \u201CNetbeast, open Fortnite\u201D or \u201CNetbeast, close the game\u201D. You can also control the Spotify player: \u201Cskip song\u201D, \u201Cprevious song\u201D, \u201Cpause music\u201D or \u201Cplay music\u201D. Uses Windows\u2019 own speech recognition, on this PC: nothing you say is recorded or sent anywhere. A closed game gets 10 seconds to save and quit before it\u2019s stopped.", 38, 100, 430);
@@ -344,6 +345,11 @@ class SettingsWindow : Form {
       strict.SelectedIndex = Math.Max(0, Math.Min(2, Settings.VoiceStrictness));
       strict.SelectedIndexChanged += delegate { Settings.VoiceStrictness = strict.SelectedIndex; Settings.Save(); };
       voice.Controls.Add(strict);
+      voice.Controls.Add(new Label { Text = "Key to turn voice commands off and on", Location = new Point(16, 474), AutoSize = true, ForeColor = Color.White, Font = Theme.Font(9, FontStyle.Bold) });
+      var vkey = new KeyBox(Settings.VoiceKey, true) { Location = new Point(18, 496), Width = 180 }; voice.Controls.Add(vkey);
+      var vtaken = new Label { Location = new Point(208, 500), Size = new Size(256, 20), ForeColor = Color.FromArgb(255, 190, 120), Font = Theme.Font(9) }; voice.Controls.Add(vtaken); Action vsay = () => vtaken.Text = Settings.VoiceKey != "" && Voice.KeyTaken ? "Another app uses that key. Pick another." : ""; vsay();
+      vkey.Picked += n => { Settings.VoiceKey = n; Settings.Save(); Clips.Tell(); vsay(); };
+      voice.Controls.Add(Note("Click the box and press the keys you want. It works in games too. Backspace: no key.", 16, 528, 448));
       Page("General", voice);
     }
 
@@ -774,13 +780,13 @@ class SettingsWindow : Form {
     };
     box.Controls.Add(state); box.Controls.Add(link);
     var on = Check("Clip button: press a key to keep what just happened", Settings.ClipOn, 122); box.Controls.Add(on);
-    var key = new ComboBox { Location = new Point(38, 154), Width = 150, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Theme.PanelHi, ForeColor = Color.White, FlatStyle = FlatStyle.Flat }; foreach (var k in Clips.Keys) key.Items.Add(k.Name); key.SelectedItem = Clips.Picked.Name; box.Controls.Add(key);
+    var key = new KeyBox(Settings.ClipKey, false) { Location = new Point(38, 154), Width = 150 }; box.Controls.Add(key);
     var taken = new Label { Location = new Point(198, 158), Size = new Size(264, 20), ForeColor = Color.FromArgb(255, 190, 120), Font = Theme.Font(9) }; box.Controls.Add(taken);
     Action keys = () => { key.Enabled = Settings.ClipOn; taken.Text = Settings.ClipOn && Clips.KeyTaken ? "Another app uses that key. Pick another." : ""; }; keys();
-    on.CheckedChanged += delegate { Settings.ClipOn = on.Checked; Settings.Save(); Clips.Tell(); keys(); }; key.SelectedIndexChanged += delegate { Settings.ClipKey = (string)key.SelectedItem; Settings.Save(); Clips.Tell(); keys(); };
+    on.CheckedChanged += delegate { Settings.ClipOn = on.Checked; Settings.Save(); Clips.Tell(); keys(); }; key.Picked += n => { Settings.ClipKey = n; Settings.Save(); Clips.Tell(); keys(); };
     var what = Note("Works in any game. Live on Twitch: makes a clip there. OBS connected: saves its replay buffer, and marks the spot in a Hybrid MP4 recording. Every press is also written down with the time and game, so you can find it later.", 38, 190, 424); what.Height = 68; box.Controls.Add(what);
     var list = Theme.FlatButton("Open my moments", 160, 32); list.TextAlign = ContentAlignment.MiddleCenter; list.Padding = Padding.Empty; list.BackColor = Theme.PanelHi; list.Location = new Point(38, 270);
-    list.Click += delegate { if (System.IO.File.Exists(Clips.List)) Program.Try(() => Program.Open(Clips.List)); else MessageBox.Show(this, "Nothing here yet. Press " + Clips.Picked.Name + " while you play.", "My moments"); }; box.Controls.Add(list);
+    list.Click += delegate { if (System.IO.File.Exists(Clips.List)) Program.Try(() => Program.Open(Clips.List)); else MessageBox.Show(this, "Nothing here yet. Press " + Settings.ClipKey + " while you play.", "My moments"); }; box.Controls.Add(list);
     return box;
   }
 

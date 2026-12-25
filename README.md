@@ -63,6 +63,7 @@ Netbeast is new, and the best help is telling me what breaks. Click **Report a p
 <summary><b>See the full list</b></summary>
 
 - **One library**: finds installed games from Steam, Epic Games (including Fortnite), Rockstar Games Launcher, GOG, Ubisoft Connect, the EA app and Battle.net, and lets you add any other game yourself.
+- **Smaller stores too** (Windows): installed games from Riot Games, HoYoPlay, Minecraft (Prism Launcher, PolyMC, MultiMC and ATLauncher packs), Roblox, Meta Quest (PC), Humble, Game Jolt, IndieGala, Google Play Games, STOVE, Viveport, Big Fish, Legacy Games, LoadingBay, Robot Cache and Hikari Field.
 - **Choose your launchers**: switch any launcher off in Settings to hide its games.
 - **Emulators and ROMs**: set up your emulators (RetroArch, standalone emulators and so on) and ROM folders in Settings, and your ROMs appear in the library with clean names and the system on each tile.
 - **Cover art grid**: Steam covers, sharp program icons for everything else, store filters with counts, and instant search.
