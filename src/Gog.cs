@@ -116,6 +116,12 @@ static class GogAccount {
     }
   }
 
+  // The same sign-in, for one game's own part of GOG (its cloud saves). The answer as GOG gives it
+  public static string ForGame(string client, string secret) {
+    Access(); string r; lock (gate) r = refresh;
+    using (var w = Web.Client()) return w.DownloadString("https://auth.gog.com/token?client_id=" + Uri.EscapeDataString(client) + "&client_secret=" + Uri.EscapeDataString(secret) + "&grant_type=refresh_token&refresh_token=" + Uri.EscapeDataString(r) + "&without_new_session=1");
+  }
+
   static void FetchName() {
     var tok = Access();
     string json;

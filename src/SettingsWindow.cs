@@ -1001,6 +1001,10 @@ class SettingsWindow : Form {
     var save = Theme.FlatButton("Back up to a file\u2026", 170, 32); save.TextAlign = ContentAlignment.MiddleCenter; save.Padding = Padding.Empty; save.BackColor = Theme.PanelHi; save.Location = new Point(16, 288); save.Click += delegate { BackupData.Save(this); };
     var restore = Theme.FlatButton("Restore from a file\u2026", 170, 32); restore.TextAlign = ContentAlignment.MiddleCenter; restore.Padding = Padding.Empty; restore.BackColor = Theme.PanelHi; restore.Location = new Point(194, 288); restore.Click += delegate { BackupData.Restore(this); };
     box.Controls.Add(save); box.Controls.Add(restore);
+    if (!Program.Linux) {
+      box.Height += 126; box.Controls.Add(head("Game saves", 340)); var games = Check("Sync game saves with Epic and GOG", Settings.StoreSaves, 362); games.CheckedChanged += delegate { Settings.StoreSaves = games.Checked; Settings.Save(); }; box.Controls.Add(games);
+      var what = Note("For games Netbeast starts without their launcher, when you\u2019re signed in to the store. The save is fetched before the game starts and sent when you close it. This PC\u2019s save is copied to your save backups before it\u2019s replaced, and you\u2019re asked if both changed.", 38, 388, 432); what.Height = 66; box.Controls.Add(what);
+    }
     show();
     Later(() => CloudSave.Drives(), found => { drivesFound = drives = found; if (first.Enabled) show(); });
     return box;

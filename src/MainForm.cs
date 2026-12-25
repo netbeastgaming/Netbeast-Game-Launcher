@@ -113,6 +113,7 @@ class MainForm : Form {
         Thread.Sleep(8000);
       }
     }) { IsBackground = true }.Start();
+    StoreSaves.Said += s => { if (s != "") Program.Try(() => BeginInvoke((Action)(() => { status.Text = s; }))); };
     StreamerMode.Status += msg => Program.Try(() => BeginInvoke((Action)(() => { if (!Settings.StreamerMode) return; lastStreamerMsg = System.Text.RegularExpressions.Regex.Replace(msg, "^Streamer mode\\s*[:\u2014-]\\s*", ""); streamNote = "Last change: " + lastStreamerMsg; ShowStreamBadge(); })));
     // streamer mode: are the connected platforms still signed in?
     StreamHealth.Changed += () => Program.Try(() => BeginInvoke((Action)StreamChecked));
@@ -1578,7 +1579,23 @@ int updatesCount;
       } catch (Exception x) { status.Text = "Couldn't run the custom program: " + x.Message; return; }
     }
     if (EpicLaunch.CanTry(g)) { PlayEpic(g); return; }
+    if (g.Store == "GOG" && g.DirectExe != null && File.Exists(g.DirectExe) && StoreSaves.On(g)) { SavesFirst(g, () => { if (!PlayDirect(g)) PlayByLauncher(g); }); return; }
     if (PlayDirect(g)) return;
+    PlayByLauncher(g);
+  }
+  // Its save from the store's cloud first, when that's turned on
+  readonly HashSet<string> fetching = new HashSet<string>();
+  bool SavesReady(Game g) {      // (in the background)
+    return StoreSaves.Before(g, (x, here, cloud) => { var p = StoreSaves.Pick.Cancel; ui.Send(delegate { if (!IsDisposed) p = StoreSaveAsk.Ask(this, x, here, cloud); }, null); return p; });
+  }
+  void SavesFirst(Game g, Action go) {
+    if (!fetching.Add(g.Key)) return;                                   // pressed Play again while it's busy
+    ThreadPool.QueueUserWorkItem(delegate {
+      bool ok = true; try { ok = SavesReady(g); } catch { }
+      ui.Post(delegate { fetching.Remove(g.Key); if (IsDisposed) return; if (ok) go(); else status.Text = g.Name + " wasn\u2019t started."; }, null);
+    });
+  }
+  void PlayByLauncher(Game g) {
     if (g.Store == "Steam" && LauncherCloser.ViaUbisoft(g) && !LauncherCloser.IsOpen("Ubisoft")) {      // one of Ubisoft's: Ubisoft Connect first, then Steam
       status.Text = "Opening Ubisoft Connect for " + g.Name + "\u2026"; PlayTracker.Begin(g);
       ThreadPool.QueueUserWorkItem(delegate {
@@ -1786,11 +1803,14 @@ int updatesCount;
       Process.Start(p);
     } catch { return false; }                                                     // fall back to the launcher
     status.Text = "Started " + g.Name + (g.Store == "Steam" ? " without Steam" : g.Target != null && g.Target.StartsWith("heroic://") ? " without a launcher" : "");
-    PlayTracker.Begin(g);
+    PlayTracker.Begin(g); StoreSaves.Started(g);
     return true;
   }
 
   void PlayEpic(Game g) {
+    if (StoreSaves.On(g)) SavesFirst(g, () => StartEpic(g)); else StartEpic(g);
+  }
+  void StartEpic(Game g) {
     status.Text = "Starting " + g.Name + " without the Epic launcher\u2026";
     ThreadPool.QueueUserWorkItem(delegate {
       string reason = null; ProcessStartInfo start = null; LauncherCloser.UbisoftFirst(g, () => true);      // (one of Ubisoft's games: Ubisoft Connect goes first)
@@ -1800,7 +1820,7 @@ int updatesCount;
           try {
             Process.Start(start);
             status.Text = "Started " + g.Name + " without the Epic launcher";
-            PlayTracker.Begin(g);
+            PlayTracker.Begin(g); StoreSaves.Started(g);
             return;
           } catch (Exception x) { reason = x.Message; }
         }
