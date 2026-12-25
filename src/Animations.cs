@@ -16,7 +16,7 @@ class Intro : Form {
   double movie, lastTick;        // how far into the movie (seconds), and when the timer last ticked
 
   public Intro() {
-    FormBorderStyle = FormBorderStyle.None; ClientSize = new Size(960, 540);
+    FormBorderStyle = FormBorderStyle.None; ClientSize = new Size(Wide, Wide * 9 / 16);
     StartPosition = FormStartPosition.Manual; DoubleBuffered = true; KeyPreview = true; ShowInTaskbar = false;
     Program.Try(() => Location = Displays.CenterFor(Size));
     BackColor = Color.Black;
@@ -34,15 +34,23 @@ class Intro : Form {
     FormClosing += (o, e) => { if (!finished && e.CloseReason == CloseReason.UserClosing) e.Cancel = true; };
     Setup();
     Shown += delegate { Sound(); clock.Restart(); lastTick = 0; movie = 0; timer.Start(); };
-    FormClosed += delegate { timer.Dispose(); };
+    FormClosed += delegate { timer.Dispose(); if (frame != null) frame.Dispose(); };
   }
 
   public void Finish() { finished = true; if (!IsDisposed) Close(); }
 
+  // The movie is drawn at 960 x 540 and shown smaller; the loading bar is drawn at the size it's shown, so its words stay sharp and readable
+  const int Wide = 640; Bitmap frame;
   protected override void OnPaint(PaintEventArgs e) {
-    float t = (float)movie;
-    try { Scene(e.Graphics, t); } catch { }
-    try { Progress(e.Graphics, t); } catch { }
+    float t = (float)movie; var g = e.Graphics;
+    try {
+      if (frame == null) frame = new Bitmap((int)W, (int)H, PixelFormat.Format32bppPArgb);
+      using (var f = Graphics.FromImage(frame)) try { Scene(f, t); } catch { }
+      g.CompositingMode = CompositingMode.SourceCopy; g.InterpolationMode = InterpolationMode.HighQualityBilinear; g.PixelOffsetMode = PixelOffsetMode.Half;
+      g.DrawImage(frame, new Rectangle(0, 0, ClientSize.Width, ClientSize.Height), 0, 0, W, H, GraphicsUnit.Pixel);
+      g.CompositingMode = CompositingMode.SourceOver; g.PixelOffsetMode = PixelOffsetMode.Default;
+    } catch { }
+    try { Progress(g, t, ClientSize.Width / W); } catch { }
   }
 
   // Its own sound, in step with the picture (Netbeast's own, made for this intro). Off with one setting
@@ -53,9 +61,9 @@ class Intro : Form {
   }
 
   // Loading bar along the bottom: how far through the intro Netbeast is, until the main window opens
-  public static void Progress(Graphics g, float t) {
+  public static void Progress(Graphics g, float t, float s = 1) {
     g.ResetTransform(); g.SmoothingMode = SmoothingMode.AntiAlias;
-    float p = Clamp(t / Length), fade = Clamp(t / 0.4f); var track = new RectangleF(230, 508, 500, 5);
+    float p = Clamp(t / Length), fade = Clamp(t / 0.4f); var track = new RectangleF(230 * s, 540 * s - (s < 0.8f ? 22 : 32), 500 * s, s < 0.8f ? 4 : 5);
     using (var shape = Theme.Round(track, 2.5f)) using (var b = new SolidBrush(A((int)(60 * fade), Color.White))) g.FillPath(b, shape);
     if (p > 0.005f) {
       var fill = new RectangleF(track.X, track.Y, Math.Max(6, track.Width * p), track.Height);
