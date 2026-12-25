@@ -1,4 +1,4 @@
-// Netbeast - the launcher check: every half minute, is a game launcher still open that nothing needs anymore? Closing them after a game (Launchers.cs) only works for games started from
+// Netbeast - the launcher check: every 15 seconds, is a game launcher still open that nothing needs anymore? Closing them after a game (Launchers.cs) only works for games started from
 // Netbeast while it stays open. This one looks at what's there, so it also finds launchers left after a chat, a download, an update, a game that never started, or a restart of Netbeast.
 using System;
 using System.Collections.Generic;
@@ -23,7 +23,7 @@ static class LauncherCheck {
   }
   public static void Start() {
     if (on || Program.Linux) return; on = true;
-    new Thread(() => { Thread.Sleep(45000); string last = null; while (true) { try { Once(); } catch (Exception x) { if (x.Message != last) LauncherCloser.Log("launcher check: " + (last = x.Message)); } Thread.Sleep(30000); } }) { IsBackground = true, Priority = ThreadPriority.BelowNormal }.Start();
+    new Thread(() => { Thread.Sleep(15000); string last = null; while (true) { try { Once(); } catch (Exception x) { if (x.Message != last) LauncherCloser.Log("launcher check: " + (last = x.Message)); } Thread.Sleep(15000); } }) { IsBackground = true, Priority = ThreadPriority.BelowNormal }.Start();
   }
 
   // How long it may stay with nothing to do, in seconds. -1: it's not Netbeast's to close
@@ -31,14 +31,14 @@ static class LauncherCheck {
     if (k.Showing && k.Steam) return -1;                        // you have Steam or one of its windows open
     if (k.Showing) return k.Used ? 300 : -1;                    // left on the screen after a game. One you opened yourself stays
     if (k.Used) return 90;
-    return k.Minimized || !k.Autostart ? 300 : -1;                              // down in the taskbar for 5 minutes. Only an icon by the clock: the same, unless you have it start with Windows and didn't say those may be closed too
+    return k.Minimized || !k.Autostart ? 120 : -1;                              // down in the taskbar for 2 minutes. Only an icon by the clock: the same, unless you have it start with Windows and didn't say those may be closed too
   }
   static void Once() {
     if (!Settings.AutoClose || !FpsWatch.Ready) return; Game game = null; bool looked = false;
     foreach (var store in LauncherCloser.Stores) {
       if (!LauncherCloser.IsOpen(store)) { lock (all) { var g = For(store); g.Idle = DateTime.UtcNow; g.Written = -1; g.Said = ""; if (g.Used && DateTime.UtcNow - g.Use > TimeSpan.FromMinutes(3)) { g.Used = false; Save(); } } continue; }
       if (!looked) { looked = true; game = FpsWatch.RunningGame(); }
-      Seen s; lock (all) s = For(store); long w = InstallWatch.Written(store); bool writing = w >= 0 && s.Written >= 0 && w - s.Written > 6000000; s.Written = w;
+      Seen s; lock (all) s = For(store); long w = InstallWatch.Written(store); bool writing = w >= 0 && s.Written >= 0 && w - s.Written > 3000000; s.Written = w;
       var k = new Look { Steam = store == "Steam", Used = s.Used, Autostart = !Settings.CloseStartupLaunchers && LauncherStartup.Starts(store) }; LauncherCloser.Windows(store, out k.Showing, out k.Minimized); k.Busy = game != null ? "a game is running (" + game.Name + ")" : Busy(store) ?? (writing ? "it's downloading" : null);
       var now = DateTime.UtcNow; if (k.Busy != null) s.Idle = now; k.Idle = (int)(now - s.Idle).TotalSeconds; int may = Allowed(k);
       if (k.Busy != null || may < 0 || k.Idle < may || now < s.Until) { var why = k.Busy ?? (may < 0 ? (k.Showing ? "its window is open" : "it's set to start with Windows") : null); if (k.Busy == null && may < 0 && !k.Showing) Tip(store); if (why != null && why != s.Said) { s.Said = why; LauncherCloser.Log(store + " stays: " + why); } continue; }
