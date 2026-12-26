@@ -7,6 +7,7 @@ NAME=NetbeastGaming.Test; PUBLISHER="CN=NetbeastTest"; PUBLISHERNAME="Netbeast (
 if [ -f store/identity.sh ]; then . store/identity.sh; elif [ "$1" = final ]; then echo "store/identity.sh is missing"; exit 1; fi
 bash build.sh store
 V=$(sed -n 's/.*public const string Version = "\([0-9.]*\)".*/\1/p' src/Core.cs); while [ "$(tr -dc . <<<"$V" | wc -c)" -lt 3 ]; do V=$V.0; done
+V=${STOREV:-$V} # an update sent to the Store needs a higher number than the package it replaces
 P=bin/store/package; mkdir -p $P/Assets; cp bin/store/Netbeast.exe $P/
 NAME="$NAME" PUBLISHER="$PUBLISHER" PUBLISHERNAME="$PUBLISHERNAME" VERSION="$V" python3 - $P <<'PY'
 import os, sys
