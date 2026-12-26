@@ -21,5 +21,5 @@ mcs -nostdlib -noconfig -sdk:4.8 -target:winexe -optimize+ -win32icon:src/Netbea
   -r:$R/mscorlib.dll -r:$R/System.dll -r:$R/System.Core.dll -r:$R/System.Drawing.dll -r:$R/System.Windows.Forms.dll -r:$R/System.Management.dll -r:$R/System.Xml.dll -r:$R/System.Xml.Linq.dll -r:$R/System.Security.dll -r:$R/System.IO.Compression.dll -r:$R/System.IO.Compression.FileSystem.dll \
   -r:third_party/WebView2/Microsoft.Web.WebView2.Core.dll -r:third_party/WebView2/Microsoft.Web.WebView2.WinForms.dll \
   -resource:third_party/WebView2/Microsoft.Web.WebView2.Core.dll,Microsoft.Web.WebView2.Core.dll -resource:third_party/WebView2/Microsoft.Web.WebView2.WinForms.dll,Microsoft.Web.WebView2.WinForms.dll \
-  $W -resource:src/netbeast.png,netbeast-logo.png -resource:src/intro-windows.png,intro-windows.png -resource:src/intro-covers.jpg,intro-covers.jpg -resource:src/intro-text.png,intro-text.png -resource:src/intro.wav,intro.wav $D src/*.cs
+  $W -resource:src/netbeast.png,netbeast-logo.png -resource:src/intro-windows.png,intro-windows.png -resource:src/intro-covers.jpg,intro-covers.jpg -resource:src/intro-text.png,intro-text.png -resource:src/intro.wav,intro.wav -resource:src/lang/es.txt,lang-es.txt -resource:src/lang/pt.txt,lang-pt.txt -resource:src/lang/de.txt,lang-de.txt $D src/*.cs
 echo "Built $OUT"

@@ -21,7 +21,7 @@ if exist bin\discord\NetbeastDiscord.exe.gz set DISCORD=/resource:bin\discord\Ne
   /r:third_party\WebView2\Microsoft.Web.WebView2.Core.dll /r:third_party\WebView2\Microsoft.Web.WebView2.WinForms.dll ^
   /resource:third_party\WebView2\Microsoft.Web.WebView2.Core.dll,Microsoft.Web.WebView2.Core.dll /resource:third_party\WebView2\Microsoft.Web.WebView2.WinForms.dll,Microsoft.Web.WebView2.WinForms.dll ^
   /resource:third_party\WebView2\WebView2Loader.x64.dll,WebView2Loader.x64.dll /resource:third_party\WebView2\WebView2Loader.x86.dll,WebView2Loader.x86.dll /resource:third_party\WebView2\WebView2Loader.arm64.dll,WebView2Loader.arm64.dll ^
-  /resource:third_party\PawnIO\bin\PawnIO_setup.exe,PawnIO_setup.exe /resource:third_party\PawnIO\bin\AMDFamily17.bin,AMDFamily17.bin /resource:third_party\PawnIO\bin\IntelMSR.bin,IntelMSR.bin /resource:src\netbeast.png,netbeast-logo.png /resource:src\intro-windows.png,intro-windows.png /resource:src\intro-covers.jpg,intro-covers.jpg /resource:src\intro-text.png,intro-text.png /resource:src\intro.wav,intro.wav %DISCORD% src\*.cs
+  /resource:third_party\PawnIO\bin\PawnIO_setup.exe,PawnIO_setup.exe /resource:third_party\PawnIO\bin\AMDFamily17.bin,AMDFamily17.bin /resource:third_party\PawnIO\bin\IntelMSR.bin,IntelMSR.bin /resource:src\netbeast.png,netbeast-logo.png /resource:src\intro-windows.png,intro-windows.png /resource:src\intro-covers.jpg,intro-covers.jpg /resource:src\intro-text.png,intro-text.png /resource:src\intro.wav,intro.wav /resource:src\lang\es.txt,lang-es.txt /resource:src\lang\pt.txt,lang-pt.txt /resource:src\lang\de.txt,lang-de.txt %DISCORD% src\*.cs
 if errorlevel 1 (
   echo Build failed.
   exit /b 1
