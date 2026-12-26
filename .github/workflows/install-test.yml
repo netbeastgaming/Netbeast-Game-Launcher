@@ -99,4 +99,6 @@ jobs:
           if [ -f "$crash" ]; then head -80 "$crash"; echo "Netbeast wrote a crash report"; exit 1; fi
           if [ "$code" != 124 ]; then echo "Netbeast closed by itself (code $code)"; exit 1; fi
           echo "Netbeast was still running after 45 seconds"
+          drawing="$HOME/.config/Netbeast Gaming Launcher/drawing.log"
+          if [ -f "$drawing" ]; then echo "something couldn't be drawn here (not a crash):"; head -8 "$drawing"; fi
           ls -la "$HOME/.config/Netbeast Gaming Launcher" | head -20
