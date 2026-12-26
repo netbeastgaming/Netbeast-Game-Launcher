@@ -578,14 +578,14 @@ class UpcomingCard : Control
                 if (countdown != "")
                 {
                     var size = g.MeasureString(Lang.T(countdown), Theme.Font(8.5f, FontStyle.Bold));
-                    var pill = new RectangleF(Width - 12 - size.Width - 14, y + 50, size.Width + 14, 22);
+                    var tag = new RectangleF(Width - 12 - size.Width - 14, y + 50, size.Width + 14, 22);
                     int days = (int)(Game.Sort - DateTime.Today).TotalDays;
                     var col = days <= 7 ? Color.FromArgb(46, 160, 90) : Theme.Accent;
-                    using (var p = Theme.Round(pill, 11))
+                    using (var p = Theme.Round(tag, 11))
                     using (var b = new SolidBrush(col))
                         g.FillPath(b, p);
                     using (var mid = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                        g.DrawString(Lang.T(countdown), Theme.Font(8.5f, FontStyle.Bold), Brushes.White, pill, mid);
+                        g.DrawString(Lang.T(countdown), Theme.Font(8.5f, FontStyle.Bold), Brushes.White, tag, mid);
                 }
             }
         }
