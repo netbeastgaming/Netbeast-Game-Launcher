@@ -986,12 +986,13 @@ static class Installs
                         Thread.Sleep(10000);
                     Log("extras for " + j.Game.Name + ": " + Path.GetFileName(exe));
                     using (
-                        var x = Process.Start(
+                        var x = Outside.Start(
                             new ProcessStartInfo(exe, p.PrereqArgs)
                             {
                                 UseShellExecute = true,
                                 WorkingDirectory = Path.GetDirectoryName(exe),
-                            }
+                            },
+                            true
                         )
                     )
                         if (x != null && x.WaitForExit(600000) && (x.ExitCode == 0 || x.ExitCode == 1638 || x.ExitCode == 3010))
@@ -1141,7 +1142,7 @@ static class Installs
 
     internal static bool CloseSteam()
     {
-        Process.Start(new ProcessStartInfo(StoreIcons.LauncherExe("Steam"), "-shutdown") { UseShellExecute = true });
+        Outside.Start(new ProcessStartInfo(StoreIcons.LauncherExe("Steam"), "-shutdown") { UseShellExecute = true });
         for (int i = 0; i < 90 && LauncherCloser.IsOpen("Steam"); i++)
             Thread.Sleep(1000);
         if (LauncherCloser.IsOpen("Steam"))

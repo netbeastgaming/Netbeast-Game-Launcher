@@ -428,22 +428,43 @@ class FriendsPanel : Panel
     int round;
     bool started;
 
-    public FriendsPanel(Action hide)
+    // Friends from more than Steam, in the one place: a tab for each. Steam's list is Netbeast's own; Xbox's is Xbox's page
+    public static FriendsPanel Now;
+    readonly Panel tabs = new Panel
     {
-        Dock = DockStyle.Right;
-        Width = 300;
-        BackColor = Theme.Panel;
-        Padding = new Padding(8, 10, 8, 6);
-        var head = new Panel { Dock = DockStyle.Top, Height = 30 };
-        var title = new Label
-        {
-            Text = "\uD83D\uDC65  Steam friends",
-            Dock = DockStyle.Fill,
-            TextAlign = ContentAlignment.MiddleLeft,
-            ForeColor = Color.White,
-            Font = Theme.Font(10.5f, FontStyle.Bold),
-            Padding = new Padding(4, 0, 0, 0),
-        };
+        Dock = DockStyle.Top,
+        Height = 38,
+        Padding = new Padding(0, 0, 0, 8),
+    };
+    readonly Dictionary<string, Button> tabOf = new Dictionary<string, Button>();
+    Control[] steam; // what the Steam tab shows
+    public string Tab = "Steam";
+
+    public void Pick(string which)
+    {
+        if (!tabOf.ContainsKey(which) || !tabOf[which].Visible)
+            which = "Steam";
+        Tab = which;
+        foreach (var t in tabOf)
+            t.Value.BackColor = t.Key == which ? Theme.Accent : Theme.PanelHi;
+        foreach (var c in steam)
+            c.Visible = which == "Steam";
+        if (which == "Xbox")
+            XboxFriends.Open(this);
+        else
+            XboxFriends.Aside(); // kept, so coming back to it is at once; it's closed when the panel is
+    }
+
+    // A page in place of the list
+    public void Host(Control page)
+    {
+        page.Dock = DockStyle.Fill;
+        Controls.Add(page);
+        page.BringToFront();
+    }
+
+    void Tabs(Action hide)
+    {
         var close = new LinkLabel
         {
             Text = "Hide",
@@ -458,8 +479,63 @@ class FriendsPanel : Panel
         {
             hide();
         };
+        tabs.Controls.Add(close);
+        foreach (var name in new[] { "Xbox", "Steam" }) // docked from the left, so the last one added is first
+        {
+            var n = name;
+            var b = Theme.FlatButton(n, 82, 30);
+            b.Dock = DockStyle.Left;
+            b.TextAlign = ContentAlignment.MiddleCenter;
+            b.Padding = Padding.Empty;
+            b.Font = Theme.Font(9.5f, FontStyle.Bold);
+            b.BackColor = n == "Steam" ? Theme.Accent : Theme.PanelHi;
+            b.UseMnemonic = false;
+            b.Click += delegate
+            {
+                Sfx.Select();
+                Pick(n);
+            };
+            tabOf[n] = b;
+            tabs.Controls.Add(b);
+            tabs.Controls.Add(new Panel { Dock = DockStyle.Left, Width = 6 });
+        }
+        Controls.Add(tabs);
+        tabs.SendToBack(); // docked before the rest: at the very top
+    }
+
+    // Which tabs there are goes by the parts that are turned on (Settings, Plugins)
+    void ShowTabs()
+    {
+        bool any = tabOf["Xbox"].Visible = !Program.Linux && Parts.Shown("xboxmic");
+        if (tabs.Visible != any)
+            tabs.Visible = any;
+        if (!tabOf[Tab].Visible)
+            Pick("Steam");
+    }
+
+    public FriendsPanel(Action hide)
+    {
+        Now = this;
+        Disposed += delegate
+        {
+            if (Now == this)
+                Now = null;
+        };
+        Dock = DockStyle.Right;
+        Width = 380;
+        BackColor = Theme.Panel;
+        Padding = new Padding(8, 10, 8, 6);
+        var head = new Panel { Dock = DockStyle.Top, Height = 30 };
+        var title = new Label
+        {
+            Text = "\uD83D\uDC65  Steam friends",
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleLeft,
+            ForeColor = Color.White,
+            Font = Theme.Font(10.5f, FontStyle.Bold),
+            Padding = new Padding(4, 0, 0, 0),
+        };
         head.Controls.Add(title);
-        head.Controls.Add(close);
         var bar = new Panel
         {
             Dock = DockStyle.Bottom,
@@ -501,6 +577,9 @@ class FriendsPanel : Panel
         Controls.Add(header);
         Controls.Add(head);
         Controls.Add(bar);
+        steam = new Control[] { list, header, head, bar };
+        Tabs(hide);
+        ShowTabs();
         reload.Click += delegate
         {
             Reload();
@@ -527,8 +606,12 @@ class FriendsPanel : Panel
             if (!Visible)
             {
                 refresh.Stop();
+                XboxFriends.Close(); // nothing runs while the panel is out of sight
                 return;
             }
+            ShowTabs();
+            if (Tab != "Steam")
+                Pick(Tab);
             if (SteamFriends.Ready)
             {
                 Reload();

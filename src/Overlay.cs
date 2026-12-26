@@ -132,7 +132,7 @@ class OverlayForm : Form
         TopMost = true;
         DoubleBuffered = true;
         BackColor = Color.FromArgb(18, 18, 24);
-        Size = new Size(184, 120);
+        Size = new Size(184, Program.Store ? 66 : 120);
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
     }
 
@@ -263,6 +263,8 @@ class OverlayForm : Form
                 using (var b = new SolidBrush(Load(gpu)))
                     g.DrawString(gpu + "%", value, b, x + 110, y - 1);
             y += row;
+            if (Program.Store)
+                return; // no game FPS in the Store edition
             // FPS
             g.DrawString("FPS", label, dim, x, y + 2);
             if (fps >= 0)

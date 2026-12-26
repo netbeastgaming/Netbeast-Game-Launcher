@@ -137,7 +137,7 @@ static class UpdateNow
         var exe = StoreIcons.LauncherExe(store);
         if (string.IsNullOrEmpty(exe))
             return false;
-        Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true });
+        Outside.Start(new ProcessStartInfo(exe) { UseShellExecute = true });
         return true;
     }
 

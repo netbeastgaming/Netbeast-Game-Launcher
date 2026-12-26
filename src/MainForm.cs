@@ -484,7 +484,8 @@ partial class MainForm : Form
                             outsideGame = FpsWatch.RunningGame() != null;
                         }
                         bool gameOn = PlayTracker.Current != null || outsideGame;
-                        Sensor.WantFps(gameOn);
+                        if (Sensor.Offered)
+                            Sensor.WantFps(gameOn);
                         if (!gameOn)
                         {
                             SideFps(-1, null, null);
@@ -495,7 +496,7 @@ partial class MainForm : Form
                         if (playing.HasValue)
                             PerfReport.AddFps(playing.Value.Key, playing.Value.Value);
                         string noFps =
-                            !playing.HasValue && PlayTracker.Current != null && PlayTracker.Detected && !Sensor.Running
+                            Sensor.Offered && !playing.HasValue && PlayTracker.Current != null && PlayTracker.Detected && !Sensor.Running
                                 ? PlayTracker.Current.Name
                                 : null;
                         SideFps(playing.HasValue ? playing.Value.Value : -1, playing.HasValue ? playing.Value.Key.Name : null, noFps);
@@ -655,8 +656,10 @@ partial class MainForm : Form
 
     // The clip button's key: only taken from other apps while it's turned on
     const int HOTKEY_CLIP = 0xB1E,
-        HOTKEY_VOICE = 0xB1F;
-    bool clipKeyOn,
+        HOTKEY_VOICE = 0xB1F,
+        HOTKEY_XBOXMIC = 0xB20;
+    bool xboxKeyOn,
+        clipKeyOn,
         voiceKeyOn;
 
     // ---------- stats ----------

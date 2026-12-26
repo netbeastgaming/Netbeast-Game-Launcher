@@ -792,7 +792,7 @@ class MonitorBar : Control
                 h(sp ? "This PC\n" + string.Join("\n", specs.Split('|').Select(x => x.Trim()).Where(x => x != "").ToArray()) : null);
         }
         Cursor =
-            over || (cpuTempArea.Contains(e.Location) && !Program.Linux && Settings.CpuTemp && !Sensor.Running)
+            over || (cpuTempArea.Contains(e.Location) && Sensor.Offered && Settings.CpuTemp && !Sensor.Running)
                 ? Cursors.Hand
                 : Cursors.Default;
     }
@@ -862,7 +862,7 @@ class MonitorBar : Control
                 cl();
             return;
         }
-        if (cpuTempArea.Contains(e.Location) && !Program.Linux && Settings.CpuTemp && !Sensor.Running)
+        if (cpuTempArea.Contains(e.Location) && Sensor.Offered && Settings.CpuTemp && !Sensor.Running)
         {
             var c = CpuTempClicked;
             if (c != null)
@@ -893,23 +893,24 @@ class MonitorBar : Control
         ramArea = new RectangleF(ramAt, 0, x - ramAt - 10, 36);
         gpuArea = new RectangleF(x, 0, 200, 36);
         x = Gauge(g, x, "GPU", snap.Gpu);
-        bool offerStart = !Program.Linux && snap.CpuTemp < 0 && Settings.CpuTemp && !Sensor.Running;
+        bool offerStart = Sensor.Offered && snap.CpuTemp < 0 && Settings.CpuTemp && !Sensor.Running;
         bool roomy = x + 146 + 260 + 50 <= Width; // a small window (minimal mode): the temperatures make room for the Settings button
         cpuTempArea = roomy ? new RectangleF(x + 146, 0, 150, 36) : RectangleF.Empty;
         if (roomy)
         {
             Temperature(g, x, "GPU TEMP", snap.GpuTemp, 70, 83, "--");
-            Temperature(
-                g,
-                x + 146,
-                "CPU TEMP",
-                snap.CpuTemp,
-                70,
-                85,
-                Program.Linux ? "--"
-                    : offerStart ? "click to start"
-                    : "N/A"
-            );
+            if (snap.CpuTemp >= 0 || !Program.Store)
+                Temperature(
+                    g,
+                    x + 146,
+                    "CPU TEMP",
+                    snap.CpuTemp,
+                    70,
+                    85,
+                    Program.Linux ? "--"
+                        : offerStart ? "click to start"
+                        : "N/A"
+                );
         }
         // Settings / Steam friends / Close-launchers buttons. In minimal mode these move up to the top bar, so hide them here.
         if (Compact)
@@ -926,7 +927,10 @@ class MonitorBar : Control
                         : "N/A"
                     )
                     : snap.CpuTemp + " \u00B0C";
-            float afterTemp = x + 146 + 70 + g.MeasureString(cpuShown, Theme.Font(10.5f, FontStyle.Bold)).Width + 14;
+            float afterTemp =
+                snap.CpuTemp < 0 && Program.Store
+                    ? x + 146
+                    : x + 146 + 70 + g.MeasureString(cpuShown, Theme.Font(10.5f, FontStyle.Bold)).Width + 14;
             int btnCount = 1 + (FriendsShown ? 1 : 0) + (DiscordShown ? 1 : 0) + (Program.Linux ? 0 : 1); // Settings, Steam friends, Discord, and (Windows) Close game launchers
             float groupW = btnCount * 32 + (btnCount - 1) * 6;
             float gx = roomy ? afterTemp : Width - 24 - groupW;

@@ -54,6 +54,50 @@ static class Mic
         return list;
     }
 
+    [DllImport("winmm.dll")]
+    static extern int waveOutGetNumDevs();
+
+    [DllImport("winmm.dll", CharSet = CharSet.Unicode)]
+    static extern int waveOutGetDevCapsW(IntPtr id, ref WAVEOUTCAPS caps, int size);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct WAVEOUTCAPS
+    {
+        public short wMid,
+            wPid;
+        public int vDriverVersion;
+
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string szPname;
+        public int dwFormats;
+        public short wChannels;
+        public short wReserved1;
+        public int dwSupport;
+    }
+
+    // The same for speakers and headphones
+    public static List<string> Outputs()
+    {
+        var list = new List<string>();
+        if (Program.Linux)
+            return list;
+        Program.Try(() =>
+        {
+            int n = waveOutGetNumDevs();
+            for (int i = 0; i < n; i++)
+            {
+                var caps = new WAVEOUTCAPS();
+                if (waveOutGetDevCapsW((IntPtr)i, ref caps, Marshal.SizeOf(typeof(WAVEOUTCAPS))) == 0)
+                {
+                    var name = (caps.szPname ?? "").Trim();
+                    if (name != "")
+                        list.Add(name);
+                }
+            }
+        });
+        return list;
+    }
+
     // The device index whose name matches, or -1 for "use the default".
     public static int IndexOf(string name)
     {

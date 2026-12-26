@@ -121,7 +121,7 @@ static class Plugins
                 psi.WorkingDirectory = t.Dir;
             else
                 Program.Try(() => psi.WorkingDirectory = System.IO.Path.GetDirectoryName(t.Path));
-            var p = Process.Start(psi);
+            var p = Outside.Start(psi);
             if (p == null)
                 return;
             if (track)

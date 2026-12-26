@@ -76,9 +76,11 @@ static class Settings
     public static bool DiscordDocked = true,
         SteamChatDocked = true,
         StoreDocked = true,
-        CaptureDocked = true;
-    public static int CaptureWay; // how the capture card is read (see CaptureWays)
-    public static string CaptureTried = ""; // the card all the ways were tried with
+        XboxMicDocked = true,
+        XboxSound = true; // the people you talk to on the Xbox are heard on this PC
+    public static string XboxMuteKey = "",
+        XboxMicDevice = "", // the microphone the Xbox hears, by name. Empty: the one Windows uses
+        XboxSoundDevice = ""; // and the speakers its sound plays on
     public static bool EpicStoreSignIn = true; // the Epic sign-in Netbeast has also signs you in to Epic's store. Off once you sign out of the stores
     public static bool DefenderAsked;
     public static bool UseAntiMicro;
@@ -378,12 +380,16 @@ static class Settings
                     SteamChatDocked = v == "1";
                 else if (k == "epicStoreSignIn")
                     EpicStoreSignIn = v == "1";
-                else if (k == "captureWay")
-                    int.TryParse(v, out CaptureWay);
-                else if (k == "captureTried")
-                    CaptureTried = v;
-                else if (k == "captureDocked")
-                    CaptureDocked = v == "1";
+                else if (k == "xboxMicDocked")
+                    XboxMicDocked = v == "1";
+                else if (k == "xboxSound")
+                    XboxSound = v == "1";
+                else if (k == "xboxMuteKey")
+                    XboxMuteKey = v;
+                else if (k == "xboxMicDevice")
+                    XboxMicDevice = v;
+                else if (k == "xboxSoundDevice")
+                    XboxSoundDevice = v;
                 else if (k == "storeDocked")
                     StoreDocked = v == "1";
                 else if (k == "defenderAsked")
@@ -563,9 +569,11 @@ static class Settings
                 "discordDocked=" + (DiscordDocked ? "1" : "0"),
                 "steamChatDocked=" + (SteamChatDocked ? "1" : "0"),
                 "storeDocked=" + (StoreDocked ? "1" : "0"),
-                "captureWay=" + CaptureWay,
-                "captureTried=" + CaptureTried,
-                "captureDocked=" + (CaptureDocked ? "1" : "0"),
+                "xboxMicDocked=" + (XboxMicDocked ? "1" : "0"),
+                "xboxSound=" + (XboxSound ? "1" : "0"),
+                "xboxMuteKey=" + XboxMuteKey,
+                "xboxMicDevice=" + XboxMicDevice,
+                "xboxSoundDevice=" + XboxSoundDevice,
                 "epicStoreSignIn=" + (EpicStoreSignIn ? "1" : "0"),
                 "defenderAsked=" + (DefenderAsked ? "1" : "0"),
                 "useAntiMicro=" + (UseAntiMicro ? "1" : "0"),

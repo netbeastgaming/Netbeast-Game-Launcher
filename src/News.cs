@@ -120,6 +120,14 @@ class NewsTicker : Control
             double now = clock.Elapsed.TotalSeconds,
                 gone = moved > 0 ? Math.Min(0.1, now - moved) : 0;
             moved = now;
+            // Windows doesn't always say the mouse left (it can go straight onto a page inside Netbeast): then the headline
+            // would stay underlined and the ticker stopped. So while one is underlined, the mouse is looked for
+            if (hovered != null && !ClientRectangle.Contains(PointToClient(Cursor.Position)))
+            {
+                hovered = null;
+                Cursor = Cursors.Default;
+                Invalidate();
+            }
             if (hovered == null && items.Count > 0 && message == null)
             {
                 int was = (int)offset;

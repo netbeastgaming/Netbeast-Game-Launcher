@@ -15,10 +15,16 @@ using System.Windows.Forms;
 
 static class Program
 {
-    public const string Version = "1.4";
+    public const string Version = "1.5";
     public const string AppName = "Netbeast Gaming Launcher"; // display name; the data folder, exe name etc. keep the short identity where needed
     public static readonly bool Linux =
         Environment.OSVersion.Platform == PlatformID.Unix || Environment.OSVersion.Platform == PlatformID.MacOSX;
+    // The Microsoft Store edition ("bash build.sh store"): the Store brings its updates, and it has no parts that need administrator rights
+#if STORE
+    public static bool Store = true;
+#else
+    public static bool Store = false;
+#endif
     public static readonly bool OnMono = Type.GetType("Mono.Runtime") != null;
 
     // Hands work from background threads back to the window thread
@@ -52,6 +58,12 @@ static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        int handedOn;
+        if (Outside.GoBetween(args, out handedOn))
+        {
+            Environment.Exit(handedOn);
+            return;
+        }
         LinuxApp.Begin();
         WebView2Files.Register(); // Rumble's sign-in page uses Microsoft's WebView2, unpacked from inside Netbeast when needed
         // the optional administrator helper (CPU temperature and FPS), and turning it on or off
@@ -129,14 +141,30 @@ static class Program
         Themes.Apply();
         if (updated)
             Updater.CleanUp();
+        // The capture card window is gone since 1.5: what it kept on this PC goes too (only its own files, in Netbeast's folder)
         if (!Linux)
+            System.Threading.ThreadPool.QueueUserWorkItem(
+                delegate
+                {
+                    foreach (var old in new[] { "capture", "webview2-capture1", "webview2-capture2" })
+                        Try(() =>
+                        {
+                            var d = Path.Combine(DataDir, old);
+                            if (Directory.Exists(d))
+                                Directory.Delete(d, true);
+                        });
+                    Try(() => File.Delete(Path.Combine(DataDir, "capture-used.txt")));
+                    Try(() => File.Delete(Path.Combine(DataDir, "xbox-friends.txt"))); // from trying things out, before 1.5 was finished
+                }
+            );
+        if (!Linux && !Store)
             System.Threading.ThreadPool.QueueUserWorkItem(
                 delegate
                 {
                     Try(Updater.TellWindows);
                 }
             );
-        if (GoBack.Starting())
+        if (!Store && GoBack.Starting())
         {
             Environment.Exit(0);
             return;
@@ -146,7 +174,8 @@ static class Program
             Application.Run(new Opening(() => new MainForm(tray, wake) { JustUpdated = updated }));
         else
             Application.Run(new MainForm(tray, wake) { JustUpdated = updated });
-        GoBack.Started();
+        if (!Store)
+            GoBack.Started();
         CloudSave.Finish();
         // The window (and its tray icon) is gone; end the process even if a download is still waiting on the network
         Environment.Exit(0);
@@ -241,7 +270,7 @@ static class Program
                 new System.Diagnostics.ProcessStartInfo("xdg-open", "\"" + target + "\"") { UseShellExecute = false }
             );
         else
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(target) { UseShellExecute = true });
+            Outside.Start(new System.Diagnostics.ProcessStartInfo(target) { UseShellExecute = true });
     }
 
     // True when Netbeast is running with administrator rights.

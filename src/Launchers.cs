@@ -118,7 +118,7 @@ static class LauncherCloser
             {
                 var exe = StoreIcons.LauncherExe(store);
                 if (!string.IsNullOrEmpty(exe))
-                    Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe) });
+                    Outside.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe) });
             });
             return;
         } // only its tray icon is showing
@@ -264,7 +264,7 @@ static class LauncherCloser
             store == "Steam" || store == "Epic" ? "-silent"
             : store == "EA" ? "--silent"
             : "";
-        Process.Start(
+        Outside.Start(
             new ProcessStartInfo(exe, args)
             {
                 UseShellExecute = true,
@@ -581,7 +581,7 @@ static class LauncherCloser
                 var exe = k.GetValue("SteamExe") as string;
                 if (exe != null)
                 {
-                    Program.Try(() => Process.Start(exe.Replace('/', '\\'), "-shutdown"));
+                    Program.Try(() => Outside.Start(new ProcessStartInfo(exe.Replace('/', '\\'), "-shutdown")));
                     closed = 1;
                 }
             }

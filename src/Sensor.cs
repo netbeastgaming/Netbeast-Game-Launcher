@@ -26,6 +26,12 @@ using Microsoft.Win32.SafeHandles;
 
 static class Sensor
 {
+    // The helper needs administrator rights and a driver, which the Microsoft Store doesn't allow
+    public static bool Offered
+    {
+        get { return !Program.Linux && !Program.Store; }
+    }
+
     public const string TaskName = "Netbeast Sensor Daemon"; // the current, in-place logon task
     const string OldTaskName = "Netbeast Sensor Helper"; // an earlier design kept a copy in Program Files; we clean it up
     const string MutexName = @"Global\NetbeastSensorHelper";

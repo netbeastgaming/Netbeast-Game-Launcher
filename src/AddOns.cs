@@ -574,7 +574,7 @@ static class AddOns
         {
             var p = How(a, file, args);
             About(p, g);
-            using (Process.Start(p)) { }
+            using (Outside.Start(p)) { }
         }
         catch (Exception x)
         {
