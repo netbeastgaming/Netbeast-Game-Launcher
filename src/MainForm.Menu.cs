@@ -298,7 +298,7 @@ partial class MainForm
             );
         if (g.Store == "Steam" && !g.NotInstalled && !Program.Linux)
             manage.DropDownItems.Add(
-                "\uD83D\uDD27  Check its files",
+                "\uD83D\uDD27  Repair: check its files",
                 null,
                 delegate
                 {
@@ -350,7 +350,7 @@ partial class MainForm
             );
         if (g.Store == "Amazon" ? AmazonGames.Has(g) && AmazonAccount.SignedIn : Installs.EpicOurs(g) && EpicAccount.SignedIn)
             manage.DropDownItems.Add(
-                "\uD83D\uDD27  Check its files and update",
+                "\uD83D\uDD27  Repair or update: check its files",
                 null,
                 delegate
                 {
@@ -683,7 +683,7 @@ partial class MainForm
         m.Items.Add(new ToolStripSeparator());
         InOrder(organize, "Collections", "Status", "Rating", "Notes", "wishlist", "Hide");
         InOrder(about, "Game info", "Achievements", "What\u2019s new", "How long", "Tips", "Can my PC");
-        InOrder(manage, "Launch options", "Controller mapping", "Open install", "Move", "Check its files", "Add-ons", "copies installed");
+        InOrder(manage, "Launch options", "Controller mapping", "Open install", "Move", "Repair", "Add-ons", "copies installed");
         foreach (var group in new[] { organize, about, manage })
             if (group.DropDownItems.Count > 0)
             {

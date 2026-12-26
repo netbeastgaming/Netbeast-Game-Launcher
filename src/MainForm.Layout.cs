@@ -571,6 +571,52 @@ partial class MainForm
             StreamerMode.Turn(!Settings.StreamerMode);
             StreamerSwitched();
         };
+        // Xbox bridge on and off from here, without its page coming up, and how it's doing while that page is out of sight
+        if (!Program.Linux)
+        {
+            var badge = xboxBadge = ViewButton("\u25CB  XBOX BRIDGE OFF", "");
+            badge.Width = 180;
+            badge.Font = Theme.Font(9f, FontStyle.Bold);
+            badge.Click += delegate
+            {
+                XboxMic.Toggle();
+            };
+            Action told = () =>
+            {
+                if (badge.IsDisposed)
+                    return;
+                bool on = XboxMic.Running,
+                    muted = XboxMic.Linked && XboxMic.Live && XboxMic.Muted,
+                    problem = on && !XboxMic.Linked && XboxMic.Trouble != null;
+                badge.Text = Lang.T(
+                    !on ? "\u25CB  XBOX BRIDGE OFF"
+                    : problem ? "\u26A0  XBOX BRIDGE"
+                    : !XboxMic.Linked ? "\u25CB  XBOX CONNECTING"
+                    : muted ? "\u25CF  XBOX MUTED"
+                    : "\u25CF  XBOX CONNECTED"
+                );
+                badge.BackColor =
+                    !on ? Theme.Panel
+                    : !XboxMic.Linked || muted ? Color.FromArgb(150, 95, 20)
+                    : XboxMic.Live ? Color.FromArgb(30, 140, 90)
+                    : Theme.PanelHi;
+                badge.ForeColor = on ? Color.White : Theme.Dim;
+                badge.FlatAppearance.MouseOverBackColor = Theme.Hover(badge.BackColor);
+                tips.SetToolTip(
+                    badge,
+                    on
+                        ? Lang.T(XboxMic.Status) + "\n" + Lang.T("Click to turn Xbox bridge off.")
+                        : "Xbox bridge is off. Click to connect your microphone to your Xbox, without opening its page."
+                );
+            };
+            told();
+            XboxMic.StateChanged += told;
+            badge.Disposed += delegate
+            {
+                XboxMic.StateChanged -= told;
+            };
+            views.Controls.Add(badge);
+        }
         views.Controls.Add(streamBadge);
         views.Controls.Add(sortButton);
         // one View button instead of a row of them: grid or list, couch mode and minimal mode
@@ -711,6 +757,8 @@ partial class MainForm
             sidePanel.Visible = !on;
         if (streamBadge != null)
             streamBadge.Visible = !on && Parts.Shown("streaming");
+        if (xboxBadge != null)
+            xboxBadge.Visible = !on && Parts.Shown("xboxmic");
         viewButton.Visible = !on;
         if (playerButton != null)
             playerButton.Visible = !on && Parts.Shown("spotify");
@@ -794,10 +842,13 @@ partial class MainForm
             playerButton.Visible = !Settings.Minimal && Parts.Shown("spotify");
         if (voiceButton != null)
             voiceButton.Visible = !Settings.Minimal && Parts.Shown("voice");
+        if (xboxBadge != null)
+            xboxBadge.Visible = !Settings.Minimal && Parts.Shown("xboxmic");
         ShowStreamBadge(); // (sizes the row too)
     }
 
     FlowLayoutPanel viewsPanel;
+    Button xboxBadge;
 
     // the top bar's button row sizes itself to the buttons showing
     void FitViews()
@@ -821,6 +872,8 @@ partial class MainForm
         }
         if (streamBadge != null && !Settings.Minimal && Parts.Shown("streaming"))
             w += streamBadge.Width + 6;
+        if (xboxBadge != null && !Settings.Minimal && Parts.Shown("xboxmic"))
+            w += xboxBadge.Width + 6;
         if (viewsPanel.Width != w)
             viewsPanel.Width = w;
     }

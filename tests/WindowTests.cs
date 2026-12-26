@@ -59,6 +59,27 @@ static class MainWindowTests
         Check.That("both games have a tile", Check.Inside(main).OfType<GameTile>().Count(t => t.Visible) >= 2);
         Check.That("every part is there", Everything(true));
         Check.That("Xbox bridge is in the menu", Named("Xbox bridge").Visible);
+        // Xbox bridge's button in the top bar: off, connecting, connected, muted, a problem
+        var badge = (Button)Check.Get(main, "xboxBadge");
+        Check.That("Xbox bridge off: its button says so", badge.Visible && badge.Text.Contains("XBOX BRIDGE OFF"));
+        XboxMic.dock = new WebDock("Xbox bridge", new Panel(), Color.Black, 840, new Size(1100, 760), true, () => true, on => { });
+        XboxMic.Told();
+        Check.That("started: connecting", badge.Text.Contains("XBOX CONNECTING") && XboxMic.Status.StartsWith("Connecting"));
+        XboxMic.Trouble = "stuck";
+        XboxMic.Told();
+        Check.That("it got nowhere out of sight: the button says to look", badge.Text.Contains("\u26A0") && XboxMic.Status.Contains("Open Xbox bridge"));
+        XboxMic.Trouble = null;
+        XboxMic.Linked = true;
+        XboxMic.Told();
+        Check.That("connected: it says so", badge.Text.Contains("XBOX CONNECTED") && views.Width == wide);
+        XboxMic.Live = XboxMic.Muted = true;
+        XboxMic.Told();
+        Check.That("muted: it says that", badge.Text.Contains("XBOX MUTED"));
+        XboxMic.Linked = XboxMic.Live = XboxMic.Muted = false;
+        XboxMic.dock.Quit();
+        XboxMic.dock = null;
+        XboxMic.Told();
+        Check.That("turned off: off again", badge.Text.Contains("XBOX BRIDGE OFF") && XboxMic.Status == null);
         Named("Tools").PerformClick();
         Check.Wait(200);
         Check.That("Tools opens", Named("Storage").Visible);
@@ -67,7 +88,7 @@ static class MainWindowTests
             Parts.Set(p.Id, false);
         Check.Call(main, "PartsChanged");
         Check.Wait(300);
-        Check.That("turned off: they're gone", Everything(false) && !Named("Xbox bridge").Visible && Named("Storage").Visible);
+        Check.That("turned off: they're gone", Everything(false) && !Named("Xbox bridge").Visible && !badge.Visible && Named("Storage").Visible);
         Settings.Minimal = true;
         Check.Call(main, "ApplyMinimal");
         Check.Wait(300);

@@ -221,6 +221,24 @@ class WebDock
             Pane.Visible = false;
     }
 
+    // In its place in the main window without being shown, at the size it would have there: for a page that starts working
+    // before anyone looks at it. False: there's no main window to be in
+    public bool Background()
+    {
+        if (!Alive || Docking.In == null)
+            return false;
+        Pane.InMain = true;
+        Pane.BarShown = true;
+        Pane.Visible = false;
+        Pane.Dock = DockStyle.None;
+        Docking.In(Pane);
+        if (Pane.Parent == null)
+            return false;
+        var room = Pane.Parent.ClientSize;
+        Pane.Size = new Size(Math.Max(room.Width, size.Width), Math.Max(room.Height, size.Height));
+        return true;
+    }
+
     public void Move(bool undock)
     {
         if (!Alive)

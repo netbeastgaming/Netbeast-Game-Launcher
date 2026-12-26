@@ -218,6 +218,56 @@ partial class MainForm : Form
             m.Show(monitor, at);
         };
         GameNews.Changed += () => Program.Try(() => BeginInvoke((Action)NewsChanged));
+        // covers that move: the part that reads them lives in this window, and they rest while a game runs or Netbeast isn't in use
+        MovingCovers.Host = this;
+        var coverRest = new System.Windows.Forms.Timer { Interval = 1000 };
+        coverRest.Tick += delegate
+        {
+            MovingCovers.Rest =
+                !Settings.MovingCovers
+                || PlayTracker.Detected
+                || !Visible
+                || WindowState == FormWindowState.Minimized
+                || Settings.Minimal
+                || Form.ActiveForm == null;
+        };
+        coverRest.Start();
+        Disposed += delegate
+        {
+            coverRest.Dispose();
+        };
+        MovingCovers.Ready += key =>
+            Program.Try(
+                () =>
+                    BeginInvoke(
+                        (Action)(
+                            () =>
+                            {
+                                foreach (Control c in grid.Controls)
+                                {
+                                    var t = c as GameTile;
+                                    if (t != null && t.Game.Key == key)
+                                        t.CoverArrived();
+                                }
+                            }
+                        )
+                    )
+            );
+        // review scores as they come in: only the covers are drawn again
+        Reviews.Changed += () =>
+            Program.Try(
+                () =>
+                    BeginInvoke(
+                        (Action)(
+                            () =>
+                            {
+                                foreach (Control c in grid.Controls)
+                                    if (c is GameTile)
+                                        c.Invalidate();
+                            }
+                        )
+                    )
+            );
         StoreIcons.DiscordArrived += () =>
             Program.Try(
                 () =>
