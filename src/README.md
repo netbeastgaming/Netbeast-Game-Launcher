@@ -36,7 +36,8 @@ Netbeast is a C# 5 Windows Forms program for .NET Framework 4.8, and runs on Mon
 | `FileCheck.cs` | "Check its files" for a Steam game: Steam compares the game's files with its own and downloads the damaged ones again |
 | `Fireworks.cs` | fireworks over the games, for New Year and the 4th of July: rockets climb up the library and burst across it |
 | `FpsWatch.cs` | which library game is running right now, and its frames per second |
-| `Friends.cs` | your Steam friends: who's online and what they're playing, through Steam's own Web API |
+| `Friends.cs` | the friends panel, with a tab for each store, and your Steam friends: who's online and what they're playing, through Steam's own Web API |
+| `FriendsPages.cs` | the panel's other tabs: your GOG friends and who's online (with the GOG sign-in from Settings), and what a store's own friends page needs (Xbox's is in `XboxMic.cs`) |
 | `GameGrid.cs` | the grid the games are in, with snow and fireworks on holidays |
 | `GameMove.cs` | moving an installed game to another drive |
 | `GameNews.cs` | "What's new": the patch notes and announcements of the Steam games installed on this PC, from Steam's public news feed |
@@ -160,6 +161,6 @@ Netbeast is a C# 5 Windows Forms program for .NET Framework 4.8, and runs on Mon
 | `WebDock.cs` | a chat page (Discord, Steam chat) that opens docked in the main window, over the games |
 | `Wishlist.cs` | Wishlist: games you'd like to get |
 | `Wrapped.cs` | "Gaming Wrapped": a celebratory recap built from the playtime Netbeast tracks - total hours, |
-| `XboxMic.cs` | Xbox bridge: this PC's microphone on your Xbox, through Xbox's Remote Play page (Windows) |
+| `XboxMic.cs` | Xbox bridge: this PC's microphone on your Xbox, through Xbox's Remote Play page (Windows). Also Xbox's own friends list, chats and parties in the friends panel's Xbox tab |
 | `YouTubeStream.cs` | streamer mode on YouTube |
 | `lang/*.txt` | The translations, one text per line |

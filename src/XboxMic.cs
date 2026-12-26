@@ -876,43 +876,7 @@ static class XboxMicPage
 static class XboxFriends
 {
     const string Page = "https://play.xbox.com/"; // where xbox.com/play ends up, without the detour
-    static Panel box;
-
-    public static void Open(FriendsPanel list)
-    {
-        if (Program.Linux || list == null || list.IsDisposed)
-            return;
-        if (box != null)
-        {
-            box.Visible = true;
-            box.BringToFront();
-            return;
-        }
-        try
-        {
-            Make(list);
-        }
-        catch (Exception x)
-        {
-            SpotifyHost.Log("Xbox friends couldn't open: " + x.Message);
-            Close();
-        }
-    }
-
-    // Out of sight while another tab is looked at: the page stays loaded, so the list is there at once on coming back
-    public static void Aside()
-    {
-        if (box != null && !box.IsDisposed)
-            box.Visible = false;
-    }
-
-    public static void Close()
-    {
-        var b = box;
-        box = null;
-        if (b != null && !b.IsDisposed)
-            b.Dispose();
-    }
+    public static readonly FriendsPage Tab = new FriendsPage("Xbox", Fill);
 
     // Xbox's page only has its friends list in its wide layout, in a column of its own. So the page is laid out wide,
     // and this box shows just that column: the rest of the page is off to the side, out of sight
@@ -942,9 +906,8 @@ static class XboxFriends
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    static void Make(FriendsPanel list)
+    static void Fill(Panel b)
     {
-        var b = box = new Panel { BackColor = Theme.Panel };
         var v = new WebView2
         {
             Location = Point.Empty,
@@ -956,7 +919,6 @@ static class XboxFriends
         {
             Place(b, v);
         };
-        list.Host(b);
         v.Height = b.ClientSize.Height;
         Start(b, v);
     }
@@ -1029,14 +991,10 @@ static class XboxFriends
     {
         try
         {
-            WebView2Files.PrepareLoader();
-            await WebPages.Ready(v, "Stores");
-            if (b.IsDisposed)
+            var web = await FriendsPage.Ready(b, v);
+            if (web == null)
                 return;
-            var web = v.CoreWebView2;
             web.IsMuted = true;
-            web.Settings.IsPasswordAutosaveEnabled = false;
-            web.Settings.IsGeneralAutofillEnabled = false;
             web.NavigationStarting += (o, e) =>
             {
                 if (e.Uri != "about:blank" && !StorePage.IsWeb(e.Uri))
@@ -1075,7 +1033,7 @@ static class XboxFriends
         catch (Exception x)
         {
             SpotifyHost.Log("Xbox friends couldn't open: " + x.GetType().Name + ": " + x.Message);
-            Close();
+            Tab.Close();
         }
     }
 }

@@ -26,6 +26,7 @@ GitHub builds Netbeast and runs its tests on Windows and Linux each time the cod
 - Closing launchers after playing, Steam included
 - The Epic and Xbox store pages with sign-in
 - Steam friends and chat, Discord, the music player
+- Xbox friends, chats, parties and adding a friend in the friends panel; GOG friends and who's online
 - Xbox bridge: this PC's microphone in Xbox party chat and in a game's own voice chat, with the controller on the PC (Xbox Series X)
 - CPU temperature and game FPS on an AMD processor
 - The installer, updating from one version to the next, and going back

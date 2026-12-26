@@ -22,6 +22,7 @@ class SteamFriend
         Game;
     public int State; // 0 offline, 1 online, 2 busy, 3 away, 4 snooze, 5 looking to trade, 6 looking to play
     public long LastOff; // when they were last online (Unix time), when Steam says
+    public bool NoStatus; // whether they're online isn't known
     public Image Avatar;
     public bool InGame
     {
@@ -62,7 +63,9 @@ class SteamFriend
                 case 6:
                     return "Looking to play";
                 default:
-                    return LastOff > 0 ? "Last online " + SteamFriends.Ago(LastOff) : "Offline";
+                    return NoStatus ? ""
+                        : LastOff > 0 ? "Last online " + SteamFriends.Ago(LastOff)
+                        : "Offline";
             }
         }
     }
@@ -428,7 +431,13 @@ class FriendsPanel : Panel
     int round;
     bool started;
 
-    // Friends from more than Steam, in the one place: a tab for each. Steam's list is Netbeast's own; Xbox's is Xbox's page
+    // Friends from more than Steam, in the one place: a tab for each. Steam's list is Netbeast's own; Xbox's and GOG's are
+    // their own pages
+    static readonly Dictionary<string, FriendsPage> pages = new Dictionary<string, FriendsPage>
+    {
+        { "Xbox", XboxFriends.Tab },
+        { "GOG", GogFriends.Tab },
+    };
     public static FriendsPanel Now;
     readonly Panel tabs = new Panel
     {
@@ -449,10 +458,11 @@ class FriendsPanel : Panel
             t.Value.BackColor = t.Key == which ? Theme.Accent : Theme.PanelHi;
         foreach (var c in steam)
             c.Visible = which == "Steam";
-        if (which == "Xbox")
-            XboxFriends.Open(this);
-        else
-            XboxFriends.Aside(); // kept, so coming back to it is at once; it's closed when the panel is
+        foreach (var p in pages)
+            if (p.Key == which)
+                p.Value.Open(this);
+            else
+                p.Value.Aside(); // kept, so coming back to it is at once; it's closed when the panel is
     }
 
     // A page in place of the list
@@ -480,7 +490,7 @@ class FriendsPanel : Panel
             hide();
         };
         tabs.Controls.Add(close);
-        foreach (var name in new[] { "Xbox", "Steam" }) // docked from the left, so the last one added is first
+        foreach (var name in new[] { "GOG", "Xbox", "Steam" }) // docked from the left, so the last one added is first
         {
             var n = name;
             var b = Theme.FlatButton(n, 82, 30);
@@ -506,7 +516,9 @@ class FriendsPanel : Panel
     // Which tabs there are goes by the parts that are turned on (Settings, Plugins)
     void ShowTabs()
     {
-        bool any = tabOf["Xbox"].Visible = !Program.Linux && Parts.Shown("xboxmic");
+        tabOf["Xbox"].Visible = !Program.Linux && Parts.Shown("xboxmic");
+        tabOf["GOG"].Visible = !Program.Linux && (GogAccount.SignedIn || Library.HasGogGames());
+        bool any = tabOf["Xbox"].Visible || tabOf["GOG"].Visible;
         if (tabs.Visible != any)
             tabs.Visible = any;
         if (!tabOf[Tab].Visible)
@@ -606,7 +618,8 @@ class FriendsPanel : Panel
             if (!Visible)
             {
                 refresh.Stop();
-                XboxFriends.Close(); // nothing runs while the panel is out of sight
+                foreach (var p in pages.Values)
+                    p.Close(); // nothing runs while the panel is out of sight
                 return;
             }
             ShowTabs();
@@ -1036,7 +1049,7 @@ class FriendsPanel : Panel
         Program.Try(() => list.AutoScrollPosition = new Point(-scroll.X, -scroll.Y));
     }
 
-    class FriendRow : Control
+    internal class FriendRow : Control
     {
         SteamFriend f;
         bool hover;

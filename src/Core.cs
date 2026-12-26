@@ -10,12 +10,12 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Netbeast Gaming Launcher")]
 [assembly: AssemblyProduct("Netbeast Gaming Launcher")]
-[assembly: AssemblyVersion(Program.Version + ".0.0")]
-[assembly: AssemblyFileVersion(Program.Version + ".0.0")]
+[assembly: AssemblyVersion(Program.Version + ".0")] // right for 1.5 and for 1.5.1
+[assembly: AssemblyFileVersion(Program.Version + ".0")]
 
 static class Program
 {
-    public const string Version = "1.5";
+    public const string Version = "1.5.1";
     public const string AppName = "Netbeast Gaming Launcher"; // display name; the data folder, exe name etc. keep the short identity where needed
     public static readonly bool Linux =
         Environment.OSVersion.Platform == PlatformID.Unix || Environment.OSVersion.Platform == PlatformID.MacOSX;
