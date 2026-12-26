@@ -22,6 +22,23 @@ static class RuleTests
         Versions();
         Launchers();
         XboxMicrophone();
+        GogFriendsList();
+    }
+
+    static void GogFriendsList()
+    {
+        const string list =
+            "{\"items\":[{\"user_id\":\"48628349957132247\",\"username\":\"zed\",\"is_employee\":false,\"images\":{\"medium\":\"https://images.gog.com/a_avm.jpg\"}},"
+            + "{\"user_id\":48628349957132249,\"username\":\"Amy\",\"images\":{\"medium\":\"http://plain.example/a.jpg\"}},"
+            + "{\"user_id\":\"48628349957132251\",\"username\":\"bob\"},{\"user_id\":\"x\",\"username\":\"bad\"},{\"username\":\"nobody\"}]}";
+        var all = GogAccount.ReadFriends(list, "{\"total_count\":1,\"items\":[{\"user_id\":48628349957132251,\"client_id\":\"c\"}]}");
+        Check.That("GOG friends: the three real ones, the one online first, then by name", string.Join(",", all.Select(f => f.Name)) == "bob,Amy,zed");
+        Check.That("a long id is kept exactly, also when GOG sends it as a number", all[1].Id == "48628349957132249");
+        Check.That("who is online", all[0].Online && all[0].Status == "Online" && !all[1].Online && all[1].Status == "Offline");
+        Check.That("pictures only from https", all[2].AvatarUrl == "https://images.gog.com/a_avm.jpg" && all[1].AvatarUrl == null);
+        var unknown = GogAccount.ReadFriends(list, null);
+        Check.That("no answer about who's online: nobody is called offline", unknown.Count == 3 && unknown.All(f => f.NoStatus && f.Status == ""));
+        Check.That("an empty list is a list", GogAccount.ReadFriends("{\"items\":[]}", null).Count == 0);
     }
 
     static void XboxMicrophone()

@@ -259,6 +259,62 @@ static class GogAccount
         }
     }
 
+    // Your friends on GOG and who is online now, with the sign-in from Settings: nothing to sign in to again.
+    // (The servers GOG's own app asks. They aren't written up by GOG, so this can stop working when GOG changes them.)
+    public static List<SteamFriend> Friends()
+    {
+        var tok = Access();
+        Func<string, string> get = url =>
+        {
+            using (var w = Web.Client())
+            {
+                w.Headers[HttpRequestHeader.Authorization] = "Bearer " + tok;
+                return w.DownloadString(url);
+            }
+        };
+        var who = get("https://embed.gog.com/userData.json");
+        var me = Json.Text(who, "galaxyUserId");
+        if (me == "")
+            me = Json.Number(who, "galaxyUserId");
+        if (!Regex.IsMatch(me, "^\\d{1,24}$"))
+            throw new Exception("GOG didn't say which account this is.");
+        var list = get("https://chat.gog.com/users/" + me + "/friends");
+        var ids = ReadFriends(list, null).Select(f => f.Id).ToArray();
+        string online = null;
+        if (ids.Length > 0)
+            Program.Try(() => online = get("https://presence.gog.com/statuses?user_id=" + string.Join(",", ids)));
+        return ReadFriends(list, online);
+    }
+
+    // GOG's answers as a list: those online first, then by name. Without the second answer nobody's status is known
+    public static List<SteamFriend> ReadFriends(string friends, string statuses)
+    {
+        // ids are longer than a number keeps exactly: they're read as text
+        Func<string, string> text = j => Regex.Replace(j ?? "", "\"user_id\"\\s*:\\s*(\\d+)", "\"user_id\":\"$1\"");
+        var on = new HashSet<string>(Regex.Matches(text(statuses), "\"user_id\":\"(\\d+)\"").Cast<Match>().Select(m => m.Groups[1].Value));
+        var all = new List<SteamFriend>();
+        var items = Json.At(Json.Parse(text(friends)), "items") as List<object>;
+        foreach (var i in items ?? new List<object>())
+        {
+            var id = Json.At(i, "user_id") as string;
+            var name = Json.At(i, "username") as string;
+            if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(name) || !Regex.IsMatch(id, "^\\d{1,24}$"))
+                continue;
+            var pic = Json.At(i, "images.medium") as string;
+            all.Add(
+                new SteamFriend
+                {
+                    Id = id,
+                    Name = name,
+                    AvatarUrl = pic != null && pic.StartsWith("https://") ? pic : null,
+                    State = on.Contains(id) ? 1 : 0,
+                    NoStatus = statuses == null,
+                }
+            );
+        }
+        return all.OrderBy(f => f.Online ? 0 : 1).ThenBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+
     // Every game the person owns on GOG (installed or not). Empty list if signed out or something went wrong.
     public static List<GogGame> Owned()
     {

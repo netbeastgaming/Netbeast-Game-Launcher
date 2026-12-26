@@ -22,7 +22,7 @@ Some features talk directly from your PC to other services. Netbeast sends them 
 - **GitHub** to check for Netbeast updates and to download the public list of where games keep their save files.
 - **Twitch, Kick and YouTube** if you turn on streamer mode and connect them (see below).
 - **Rumble**, if you connect it, to change your stream's category. You sign in on Rumble's own page; its sign-in is stored encrypted on your PC.
-- **GOG**, if you sign in, to show, install and update the games you own.
+- **GOG**, if you sign in, to show, install and update the games you own. The GOG tab of the friends panel asks GOG for your friends list and which of them are online.
 - **EA and Ubisoft**, if you sign in, to list the games you own. You sign in on their own page. Netbeast keeps only the list of games; the page's sign-in stays in Netbeast's folder on your PC until you press Sign out.
 - **Battle.net**'s public version list, to see whether your installed games have an update. No account information is sent.
 - **Steam's Web API**, if you add your own key, for your friends list, achievements, hours played and the games you own.
