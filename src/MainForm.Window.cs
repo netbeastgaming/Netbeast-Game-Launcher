@@ -630,12 +630,20 @@ partial class MainForm
         if (m.Msg == WM_HOTKEY && m.WParam.ToInt32() == HOTKEY_VOICE)
             Program.Try(SwitchVoice);
         if (m.Msg == WM_HOTKEY && m.WParam.ToInt32() == HOTKEY_XBOXMIC)
+        {
+            int held = (int)((m.LParam.ToInt64() >> 16) & 0xFFFF); // which key it was
             Program.Try(() =>
             {
+                if (Settings.XboxHoldToTalk)
+                {
+                    XboxMic.Hold(held); // on while the key is down
+                    return;
+                }
                 var muted = XboxMic.Switch();
                 if (muted != null)
                     ClipNote.Pop("Xbox bridge", muted.Value ? "Muted" : "Your microphone is on");
             });
+        }
         if (m.Msg == WM_HOTKEY && m.WParam.ToInt32() == HOTKEY_CLIP)
             Clips.Take(
                 (title, text) =>

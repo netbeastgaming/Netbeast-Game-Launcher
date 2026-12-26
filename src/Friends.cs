@@ -447,7 +447,7 @@ class FriendsPanel : Panel
     };
     readonly Dictionary<string, Button> tabOf = new Dictionary<string, Button>();
     Control[] steam; // what the Steam tab shows
-    public string Tab = "Steam";
+    public string Tab = Settings.FriendsTab; // where you left it
 
     public void Pick(string which)
     {
@@ -504,6 +504,12 @@ class FriendsPanel : Panel
             {
                 Sfx.Select();
                 Pick(n);
+                // the tab you chose is the one it opens on next time (not one Netbeast went to by itself)
+                if (Settings.FriendsTab != Tab)
+                {
+                    Settings.FriendsTab = Tab;
+                    Settings.Save();
+                }
             };
             tabOf[n] = b;
             tabs.Controls.Add(b);

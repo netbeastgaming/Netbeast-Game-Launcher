@@ -54,6 +54,8 @@ static class Settings
     public static string BackupDir = ""; // where save backups go; "" = Documents\Netbeast Save Backups
     public static bool AutoBackup = true;
     public static bool HoverCard = true;
+    public static bool ReviewScores = true; // how players rate each game on Steam, on its cover
+    public static bool MovingCovers; // covers that move, from SteamGridDB (Windows)
     public static string TikTokCategories = "";
     public const string DefaultPlayerSpotify = "spotify:playlist:6ubwzk54oWADPq1er4kg4W"; // the Spotify player in the main window
     public static string PlayerSpotify = DefaultPlayerSpotify;
@@ -77,7 +79,10 @@ static class Settings
         SteamChatDocked = true,
         StoreDocked = true,
         XboxMicDocked = true,
-        XboxSound = true; // the people you talk to on the Xbox are heard on this PC
+        XboxSound = true, // the people you talk to on the Xbox are heard on this PC
+        XboxHoldToTalk, // the Xbox bridge's key is held to talk, instead of pressed to mute
+        XboxAutoConnect; // Xbox bridge picks your console by itself when it opens
+    public static string FriendsTab = "Steam"; // the friends panel's tab you looked at last
     public static string XboxMuteKey = "",
         XboxMicDevice = "", // the microphone the Xbox hears, by name. Empty: the one Windows uses
         XboxSoundDevice = ""; // and the speakers its sound plays on
@@ -308,6 +313,10 @@ static class Settings
                     AutoBackup = v != "0";
                 else if (k == "hoverCard")
                     HoverCard = v != "0";
+                else if (k == "reviewScores")
+                    ReviewScores = v != "0";
+                else if (k == "movingCovers")
+                    MovingCovers = v == "1";
                 else if (k == "transparent")
                     Transparent = v == "1";
                 else if (k == "hidusbf")
@@ -384,6 +393,12 @@ static class Settings
                     XboxMicDocked = v == "1";
                 else if (k == "xboxSound")
                     XboxSound = v == "1";
+                else if (k == "xboxHoldToTalk")
+                    XboxHoldToTalk = v == "1";
+                else if (k == "xboxAutoConnect")
+                    XboxAutoConnect = v == "1";
+                else if (k == "friendsTab")
+                    FriendsTab = v == "Xbox" || v == "GOG" ? v : "Steam";
                 else if (k == "xboxMuteKey")
                     XboxMuteKey = v;
                 else if (k == "xboxMicDevice")
@@ -532,6 +547,8 @@ static class Settings
                 "backupDir=" + BackupDir,
                 "autoBackup=" + (AutoBackup ? "1" : "0"),
                 "hoverCard=" + (HoverCard ? "1" : "0"),
+                "reviewScores=" + (ReviewScores ? "1" : "0"),
+                "movingCovers=" + (MovingCovers ? "1" : "0"),
                 "transparent=" + (Transparent ? "1" : "0"),
                 "opacity=" + OpacityLevel,
                 "hidusbf=" + HidusbfSetup,
@@ -571,6 +588,9 @@ static class Settings
                 "storeDocked=" + (StoreDocked ? "1" : "0"),
                 "xboxMicDocked=" + (XboxMicDocked ? "1" : "0"),
                 "xboxSound=" + (XboxSound ? "1" : "0"),
+                "xboxHoldToTalk=" + (XboxHoldToTalk ? "1" : "0"),
+                "xboxAutoConnect=" + (XboxAutoConnect ? "1" : "0"),
+                "friendsTab=" + FriendsTab,
                 "xboxMuteKey=" + XboxMuteKey,
                 "xboxMicDevice=" + XboxMicDevice,
                 "xboxSoundDevice=" + XboxSoundDevice,

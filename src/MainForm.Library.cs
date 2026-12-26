@@ -267,6 +267,11 @@ partial class MainForm
             extra = 0;
         var steamOwned = new HashSet<Game>(owned);
         shown = shown.Where(g => !steamOwned.Contains(g) || extra++ < OwnedShown).ToList();
+        if (!sampleMode)
+        {
+            Reviews.Want(shown); // review scores for the covers: asked in the background, kept for a month
+            MovingCovers.Want(shown); // and covers that move, for the games that have none yet
+        }
         grid.SuspendLayout();
         while (grid.Controls.Count > 0)
             grid.Controls[0].Dispose();

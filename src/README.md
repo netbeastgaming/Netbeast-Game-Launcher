@@ -51,6 +51,8 @@ Netbeast is a C# 5 Windows Forms program for .NET Framework 4.8, and runs on Mon
 | `HotKeys.cs` | keys that work anywhere, also in a game: written as "Ctrl+Alt+V", and a box to set one by pressing it |
 | `HoverTips.cs` | the text that shows when the mouse rests on something |
 | `Igdb.cs` | game details and cover art from IGDB (igdb.com), using the person's own free Twitch developer keys |
+| `MovingCovers.cs` | covers that move (Windows): found on SteamGridDB with the person's own key, read into small frames by the built-in browser part, and played only while they're on the screen and no game runs |
+| `Reviews.cs` | review scores on the covers: the share of a game's Steam reviews that are positive, from Steam's public answer |
 | `Installs.cs` | installing games from Netbeast |
 | `InstallWindow.cs` | "Install": where to put an Epic or Steam game, how big it is, and how far along it is |
 | `Json.cs` | reading JSON |

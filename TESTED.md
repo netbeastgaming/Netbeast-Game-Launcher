@@ -27,7 +27,9 @@ GitHub builds Netbeast and runs its tests on Windows and Linux each time the cod
 - The Epic and Xbox store pages with sign-in
 - Steam friends and chat, Discord, the music player
 - Xbox friends, chats, parties and adding a friend in the friends panel; GOG friends and who's online
-- Xbox bridge: this PC's microphone in Xbox party chat and in a game's own voice chat, with the controller on the PC (Xbox Series X)
+- Review scores on the covers, from Steam's reviews service
+- Animated covers from SteamGridDB: finding them, reading them into frames, and playing them
+- Xbox bridge: this PC's microphone in Xbox party chat and in a game's own voice chat, with the controller on the PC (Xbox Series X). Also turning it on from the top bar with its page out of sight, and picking the console by itself
 - CPU temperature and game FPS on an AMD processor
 - The installer, updating from one version to the next, and going back
 - Microsoft Store edition: games start outside the package and saves land in their normal place (Windows 11)

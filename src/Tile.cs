@@ -26,6 +26,18 @@ class GameTile : Control
         DoubleBuffered = true;
         SetStyle(ControlStyles.ResizeRedraw, true); // (Windows redraws only the new edge of something that grows, unless asked)
         BackColor = Theme.Bg;
+        if (!Row)
+            moving = MovingCovers.For(g, this);
+    }
+
+    MovingCover moving; // its cover moves, when it has one that does
+
+    // A moving cover for this game has just arrived
+    public void CoverArrived()
+    {
+        if (moving == null && !Row && !IsDisposed)
+            moving = MovingCovers.For(Game, this);
+        Invalidate();
     }
 
     protected override void OnMouseEnter(EventArgs e)
@@ -133,6 +145,11 @@ class GameTile : Control
             self.Dispose();
             self = null;
         }
+        if (disposing && moving != null)
+        {
+            MovingCovers.Done(moving);
+            moving = null;
+        }
         base.Dispose(disposing);
     }
 
@@ -150,7 +167,14 @@ class GameTile : Control
         using (var shape = Theme.Round(box, 12))
         {
             g.SetClip(shape);
-            if (Game.Cover != null)
+            var frame = moving != null ? moving.Frame() : null;
+            if (frame != null)
+            {
+                g.InterpolationMode = InterpolationMode.Bilinear; // drawn many times a second: the quick way
+                g.DrawImage(frame, 0, 0, Width, Height);
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            }
+            else if (Game.Cover != null)
                 g.DrawImage(Game.Cover, 0, 0, Width, Height);
             else
             {
@@ -275,6 +299,24 @@ class GameTile : Control
                     g.FillPath(b, p);
                 using (var mid = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
                     g.DrawString(Lang.T("\u2601 OWNED"), Theme.Font(8, FontStyle.Bold), Brushes.White, pill, mid);
+            }
+
+            // how its reviews on Steam are, in the top corner: under the pill that's there for a game on its way or not installed
+            var score = Reviews.For(Game);
+            if (score != null)
+            {
+                var word = score.Value + "%";
+                var sw = g.MeasureString(word, Theme.Font(8, FontStyle.Bold)).Width + 14;
+                var at = new RectangleF(10, job != null || Game.NotInstalled ? 38 : 10, sw, 20);
+                var col =
+                    score.Value >= 80 ? Color.FromArgb(235, 34, 140, 84)
+                    : score.Value >= 50 ? Color.FromArgb(235, 176, 122, 20)
+                    : Color.FromArgb(235, 176, 54, 54);
+                using (var p = Theme.Round(at, 10))
+                using (var b = new SolidBrush(col))
+                    g.FillPath(b, p);
+                using (var mid = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                    g.DrawString(word, Theme.Font(8, FontStyle.Bold), Brushes.White, at, mid);
             }
 
             bool on = PlayTracker.On(Game),

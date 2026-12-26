@@ -23,6 +23,67 @@ static class RuleTests
         Launchers();
         XboxMicrophone();
         GogFriendsList();
+        ReviewScores();
+        CoversThatMove();
+    }
+
+    static void CoversThatMove()
+    {
+        Func<string, string, string, string> item = (url, mime, more) =>
+            "{\"id\":1,\"score\":SCORE,\"mime\":\"" + mime + "\",\"url\":\"" + url + "\"" + more + "}";
+        var json =
+            "{\"success\":true,\"data\":["
+            + item("https://cdn2.steamgriddb.com/grid/low.webp", "image/webp", "").Replace("SCORE", "1")
+            + ","
+            + item("https://cdn2.steamgriddb.com/grid/flashing.webp", "image/webp", ",\"epilepsy\":true").Replace("SCORE", "9")
+            + ","
+            + item("https://cdn2.steamgriddb.com/grid/rude.webp", "image/webp", ",\"nsfw\":true").Replace("SCORE", "8")
+            + ","
+            + item("https://elsewhere.example/grid/other.webp", "image/webp", "").Replace("SCORE", "7")
+            + ","
+            + item("http://cdn2.steamgriddb.com/grid/plain.webp", "image/webp", "").Replace("SCORE", "7")
+            + ","
+            + item("https://cdn2.steamgriddb.com/grid/video.mp4", "video/mp4", "").Replace("SCORE", "6")
+            + ","
+            + item("https://cdn2.steamgriddb.com/grid/best.png", "image/png", ",\"nsfw\":false,\"epilepsy\":false").Replace("SCORE", "5")
+            + "]}";
+        Check.That("covers that move: the best one that's fit to show", MovingCovers.Pick(json) == "https://cdn2.steamgriddb.com/grid/best.png");
+        Check.That(
+            "none, an error, junk: no cover",
+            MovingCovers.Pick("{\"success\":true,\"data\":[]}") == null
+                && MovingCovers.Pick("{\"success\":false,\"errors\":[\"Game not found\"]}") == null
+                && MovingCovers.Pick("<html>") == null
+        );
+        var file = System.IO.Path.Combine(Program.DataDir, "test.nbm");
+        var frames = new System.Collections.Generic.List<byte[]> { new byte[300], new byte[400], new byte[500] };
+        frames[1][7] = 42;
+        MovingCovers.WriteFrames(file, frames, new System.Collections.Generic.List<int> { 100, 50, 200 });
+        System.Collections.Generic.List<byte[]> back;
+        System.Collections.Generic.List<int> ms;
+        Check.That(
+            "its frames come back from the file as they went in",
+            MovingCovers.ReadFrames(file, out back, out ms) && back.Count == 3 && back[1].Length == 400 && back[1][7] == 42 && ms[2] == 200
+        );
+        System.IO.File.WriteAllBytes(file, new byte[] { 1, 2, 3 });
+        Check.That("a damaged file isn't played", !MovingCovers.ReadFrames(file, out back, out ms));
+        var ends = new[] { 100, 150, 350 };
+        Check.That(
+            "which frame shows when, round after round",
+            MovingCover.IndexAt(ends, 0) == 0 && MovingCover.IndexAt(ends, 99) == 0 && MovingCover.IndexAt(ends, 100) == 1 && MovingCover.IndexAt(ends, 349) == 2 && MovingCover.IndexAt(ends, 350) == 0 && MovingCover.IndexAt(ends, 800) == 0 + 1
+        );
+        Check.That("off until it's turned on, and nothing without a key", !Settings.MovingCovers && MovingCovers.For(From("Steam"), null) == null);
+    }
+
+    static void ReviewScores()
+    {
+        Check.That(
+            "Steam's answer becomes a percentage",
+            Reviews.Read("{\"success\":1,\"query_summary\":{\"review_score\":8,\"total_positive\":870,\"total_negative\":130,\"total_reviews\":1000}}") == 87
+        );
+        Check.That("a handful of reviews says nothing", Reviews.Read("{\"query_summary\":{\"total_positive\":4,\"total_reviews\":5}}") == -1);
+        Check.That("no reviews, junk and nothing: no score", Reviews.Read("{\"query_summary\":{\"total_positive\":0,\"total_reviews\":0}}") == -1 && Reviews.Read("<html>") == -1 && Reviews.Read(null) == -1);
+        Check.That("numbers that can't be right: no score", Reviews.Read("{\"total_positive\":50,\"total_reviews\":20}") == -1);
+        Check.That("a game nobody was asked about has no score", Reviews.For(From("Steam")) == null);
     }
 
     static void GogFriendsList()
@@ -50,6 +111,8 @@ static class RuleTests
         foreach (var other in new[] { "http://www.xbox.com/", "https://evilxbox.example/", "https://xbox.com.evil.example/" })
             Check.That("but not " + other, !XboxMic.IsXbox(other));
         Check.That("nothing open: nothing to mute", XboxMic.Switch() == null);
+        XboxMic.Hold(0x56);
+        Check.That("nothing open: holding the talk key does nothing", !XboxMic.Muted && !XboxMic.Live);
         Check.That(
             "Remote Play turned off on the console is explained",
             XboxMic.Help(XboxMic.Reason("{\"state\":\"Failed\",\"code\":\"ConsoleStreamingDisabled\"}")).Contains("Enable remote features")

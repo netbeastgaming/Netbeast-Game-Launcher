@@ -19,6 +19,43 @@ static class XboxMic
     public static bool Linked { get; internal set; } // Remote Play is connected
     public static bool KeyTaken;
     public static event Action KeyChanged;
+    public static event Action StateChanged; // connected or not, muted or not: for the main window's menu, where it shows while this is hidden
+
+    internal static void Told()
+    {
+        var c = StateChanged;
+        if (c != null)
+            Program.Try(c);
+    }
+
+    internal static string Trouble; // why it isn't connecting, as the page keeps it; "stuck": it didn't get anywhere by itself
+
+    // In a few words, for the main window's button. Null: Xbox bridge is off
+    public static string Status
+    {
+        get
+        {
+            return !Running ? null
+                : Linked
+                    ? (
+                        !Live ? "Connected to your Xbox"
+                        : Muted ? "Connected to your Xbox. Your microphone is muted"
+                        : "Connected to your Xbox. Your microphone is on"
+                    )
+                : Trouble == "stuck" ? "Xbox bridge couldn\u2019t connect by itself. Open Xbox bridge in the menu to see why"
+                : Trouble != null ? Help(Trouble)
+                : "Connecting to your Xbox\u2026";
+        }
+    }
+
+    // On and off from the main window, without its page coming up: it connects to your console by itself
+    public static void Toggle()
+    {
+        if (Running)
+            Quit();
+        else
+            Start(true);
+    }
 
     public static bool Running
     {
@@ -37,11 +74,16 @@ static class XboxMic
 
     public static void Open()
     {
+        Start(false);
+    }
+
+    static void Start(bool hidden)
+    {
         if (Program.Linux)
             return;
         try
         {
-            Make();
+            Make(hidden);
         }
         catch (Exception x)
         {
@@ -52,9 +94,9 @@ static class XboxMic
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    static void Make()
+    static void Make(bool hidden)
     {
-        XboxMicPage.Open();
+        XboxMicPage.Open(hidden);
     }
 
     public static void Quit()
@@ -109,6 +151,47 @@ static class XboxMic
         Muted = !Muted;
         Mute(Muted);
         return Muted;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern short GetAsyncKeyState(int key);
+
+    static Timer held;
+
+    // Hold to talk: the microphone is on from the key going down until it's let go
+    public static void Hold(int key)
+    {
+        if (!Running || Mute == null || held != null || key <= 0)
+            return;
+        Muted = false;
+        Mute(false);
+        var t = held = new Timer { Interval = 30 };
+        t.Tick += delegate
+        {
+            bool down = false;
+            Program.Try(() => down = (GetAsyncKeyState(key) & 0x8000) != 0);
+            if (down && Running && Settings.XboxHoldToTalk)
+                return;
+            t.Dispose();
+            held = null;
+            if (Running && Mute != null && Settings.XboxHoldToTalk)
+            {
+                Muted = true;
+                Mute(true);
+            }
+        };
+        t.Start();
+    }
+
+    // Turning hold to talk on mutes until the key is held; turning it off opens the microphone again
+    public static void HoldToTalk(bool on)
+    {
+        Settings.XboxHoldToTalk = on;
+        Settings.Save();
+        if (!Running || Mute == null)
+            return;
+        Muted = on;
+        Mute(on);
     }
 
     public static void SetKey(string key)
@@ -250,6 +333,30 @@ static class XboxMic
     else if (!grip && tries % 20 === 5) say('ctl no menu yet');
   };
   setInterval(unmute, 700);
+  // The consoles to pick from, on the page that lists them: tiles in the page's main part. The last tile adds a console
+  var consoles = function () {
+    if (!/remote|console/i.test(location.pathname)) return [];
+    var all = document.querySelectorAll('main button, main a, main [role=button]'), out = [];
+    for (var i = 0; i < all.length; i++) {
+      var r = all[i].getBoundingClientRect();
+      if (r.width >= 90 && r.width <= 280 && r.height >= 120 && r.height <= 320 && !all[i].disabled) out.push(all[i]);
+    }
+    return out;
+  };
+  var ready = 0;
+  setInterval(function () {
+    if (nb.linked || ready < 0) return;
+    ready = consoles().length ? ready + 1 : 0;
+    if (ready >= 2) { ready = -1; say('console ready'); }
+  }, 500);
+  // Picks your console, as a click on its tile would: the first one. With one tile only, it has to be a console, not the add tile
+  nb.connect = function () {
+    var all = consoles(), pick = null;
+    for (var i = 0; i < all.length && !pick; i++) if (/available/i.test(name(all[i]) + ' ' + (all[i].textContent || ''))) pick = all[i];
+    if (!pick && all.length > 1) pick = all[0];
+    say('ctl consoles ' + all.length + (pick ? ', picked one' : ', none picked'));
+    if (pick && !nb.linked) pick.click();
+  };
   // How wide the page's own column is (Home, Library, Friends) while it shows: Netbeast keeps it out of sight, so the bridge
   // has just the consoles to pick from. Nothing once the picture is on
   var side = -1;
@@ -308,17 +415,25 @@ static class XboxMicPage
         told; // that it isn't has been said
     static string trouble; // why Remote Play didn't start
 
-    public static void Open()
+    static bool background; // started from the main window's button, with its page out of sight
+    static int waited;
+
+    public static void Open(bool hidden)
     {
         if (XboxMic.Running)
         {
-            XboxMic.dock.Show();
+            if (!hidden)
+                XboxMic.dock.Show();
             return;
         }
-        XboxMic.Muted = XboxMic.Live = XboxMic.Linked = false;
+        background = hidden;
+        waited = 0;
+        XboxMic.Live = XboxMic.Linked = false;
+        XboxMic.Muted = Settings.XboxHoldToTalk; // hold to talk: quiet until the key is held
+        connected = false;
         seen = picked = true;
         told = false;
-        trouble = null;
+        XboxMic.Trouble = trouble = null;
         var back = Theme.Bg;
         // The page sits in a frame, so its own column on the left (Home, Library, Friends) can be kept past the frame's edge
         var v = view = new WebView2 { DefaultBackgroundColor = back };
@@ -356,6 +471,15 @@ static class XboxMicPage
         watch.Tick += delegate
         {
             Gamepad.Read();
+            // out of sight, nobody sees a sign-in page or Xbox's own message: after a while the main window says to look
+            if (background && !XboxMic.Linked && XboxMic.Trouble == null && ++waited >= 25)
+                XboxMic.Trouble = "stuck";
+            if (XboxMic.Linked)
+            {
+                waited = 0;
+                if (XboxMic.Trouble == "stuck")
+                    XboxMic.Trouble = null;
+            }
             var form = v.FindForm();
             bool now = v.Visible && form != null && form.WindowState != FormWindowState.Minimized;
             seen = now;
@@ -387,19 +511,25 @@ static class XboxMicPage
                 return;
             XboxMic.dock = null;
             XboxMic.Linked = false;
+            XboxMic.Trouble = null;
             XboxMic.Mute = null;
             XboxMic.Live = XboxMic.Muted = false;
+            XboxMic.Told();
             view = null;
             MemoryUse.PageClosed("Xbox bridge");
             XboxMic.Rekey();
         };
         XboxMic.Rekey(); // its mute key only works while it's open
         ShowState();
-        d.Show();
+        if (!hidden || !d.Background())
+        {
+            background = false;
+            d.Show();
+        }
         Start(d, v);
         // your Xbox friends beside it, when the friends panel is showing
         var list = FriendsPanel.Now;
-        if (list != null && !list.IsDisposed && list.Visible)
+        if (!background && list != null && !list.IsDisposed && list.Visible)
             list.Pick("Xbox");
     }
 
@@ -521,7 +651,8 @@ static class XboxMicPage
             picture();
         };
         row.Controls.Add(mics);
-        word("Mute key:");
+        word(Settings.XboxHoldToTalk ? "Talk key:" : "Mute key:");
+        var keyWord = (Label)row.Controls[row.Controls.Count - 1];
         var key = new KeyBox(Settings.XboxMuteKey, true)
         {
             Width = 120,
@@ -535,6 +666,39 @@ static class XboxMicPage
             ShowState();
         };
         row.Controls.Add(key);
+        Func<string, bool, string, Action<bool>, CheckBox> tick = (text, on, tip, act) =>
+        {
+            var c = new CheckBox
+            {
+                Text = text,
+                Checked = on,
+                AutoSize = true,
+                ForeColor = Color.Gainsboro,
+                Font = Theme.Font(9),
+                Margin = new Padding(10, 7, 4, 0),
+                TabStop = false,
+                UseMnemonic = false,
+            };
+            c.CheckedChanged += delegate
+            {
+                Program.Try(() => act(c.Checked));
+                ShowState();
+                picture();
+            };
+            tips.SetToolTip(c, tip);
+            row.Controls.Add(c);
+            return c;
+        };
+        tick(
+            "Hold to talk",
+            Settings.XboxHoldToTalk,
+            "Your microphone is only on while you hold the key. Off: the key mutes and unmutes",
+            on =>
+            {
+                XboxMic.HoldToTalk(on);
+                keyWord.Text = on ? "Talk key:" : "Mute key:";
+            }
+        );
         // at the top right, out of the way of the things you use while you play
         var again = add(
             "\u21BB",
@@ -627,6 +791,16 @@ static class XboxMicPage
             picture();
         };
         below.Controls.Add(outs);
+        tick(
+            "Connect by itself",
+            Settings.XboxAutoConnect,
+            "Picks your console as soon as Xbox bridge opens, so you don\u2019t have to click it. With more than one console: the first",
+            on =>
+            {
+                Settings.XboxAutoConnect = on;
+                Settings.Save();
+            }
+        );
         bar.Controls.Add(below);
         // the two things to know, under the buttons. They wrap when the page is narrow
         Action<string, int, int, Color> note = (text, y, tall, color) =>
@@ -660,6 +834,7 @@ static class XboxMicPage
 
     static void ShowState()
     {
+        XboxMic.Told();
         if (state == null || state.IsDisposed)
             return;
         state.Text =
@@ -667,7 +842,13 @@ static class XboxMicPage
             : XboxMic.Linked && !(seen && picked)
                 ? "\u26A0  Click the Remote Play picture: your controller only works while it\u2019s selected"
             : XboxMic.Linked && !Gamepad.Connected ? "No controller on this PC. Plug yours in with a USB cable"
-            : XboxMic.Live ? (XboxMic.Muted ? "\u25CF  Muted" : "\u25CF  Your microphone is going to the Xbox")
+            : XboxMic.Live
+                ? (
+                    !XboxMic.Muted ? "\u25CF  Your microphone is going to the Xbox"
+                    : !Settings.XboxHoldToTalk ? "\u25CF  Muted"
+                    : Settings.XboxMuteKey == "" ? "\u25CF  Muted. Set a talk key to use hold to talk"
+                    : "\u25CF  Muted. Hold " + Settings.XboxMuteKey + " to talk"
+                )
             : trouble != null ? XboxMic.Help(trouble) + "  (" + trouble + ")"
             : XboxMic.Linked ? "\u25CB  Connected to your Xbox. Turning on your microphone\u2026"
             : "\u25CB  Pick your console below to start. Your microphone turns on by itself";
@@ -704,7 +885,7 @@ static class XboxMicPage
             {
                 if (why == "" && trouble != null) // trying again, and it's going well so far
                 {
-                    trouble = null;
+                    XboxMic.Trouble = trouble = null;
                     ShowState();
                 }
                 return;
@@ -712,7 +893,7 @@ static class XboxMicPage
             SpotifyHost.Log("Xbox bridge: Remote Play didn't start: " + why + (status >= 400 ? " (" + status + ")" : ""));
             if (XboxMic.Linked)
                 return;
-            trouble = why;
+            XboxMic.Trouble = trouble = why;
             ShowState();
         }
         catch (Exception x)
@@ -722,6 +903,7 @@ static class XboxMicPage
     }
 
     static int side; // how wide the page's own column is, as the page said
+    static bool connected; // Netbeast picked the console once since the bridge was opened: after a disconnect it's yours to pick
 
     // The page fills its frame. Before the picture is on, its own column is out of sight to the left
     static void Fit()
@@ -777,13 +959,14 @@ static class XboxMicPage
                             + (said == "link connected" ? ", a controller on this PC: " + (Gamepad.Connected ? "yes" : "no") : "")
                     );
                     XboxMic.Linked = said == "link connected";
+                    connected |= XboxMic.Linked;
                     Fit();
                     if (XboxMic.Linked)
                         Program.Try(() => v.Focus());
                     if (XboxMic.Linked)
-                        trouble = null;
+                        XboxMic.Trouble = trouble = null;
                     else if (said == "link failed")
-                        trouble = "no link";
+                        XboxMic.Trouble = trouble = "no link";
                     ShowState();
                     return;
                 }
@@ -792,6 +975,15 @@ static class XboxMicPage
                 {
                     side = int.Parse(col.Groups[1].Value);
                     Fit();
+                    return;
+                }
+                if (said == "console ready")
+                {
+                    if ((Settings.XboxAutoConnect || background) && !connected && !XboxMic.Linked)
+                    {
+                        connected = true;
+                        Program.Try(() => web.ExecuteScriptAsync("window.__nb && window.__nb.connect && window.__nb.connect()"));
+                    }
                     return;
                 }
                 if (said == "focus on" || said == "focus off")

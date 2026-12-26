@@ -431,6 +431,18 @@ partial class SettingsWindow
             {
                 new[] { "news", "News ticker", "Scrolling gaming headlines along the bottom of the window." },
                 new[] { "hover", "Hover info cards", "Show game details when you hover a tile." },
+                new[]
+                {
+                    "reviews",
+                    "Review scores on covers",
+                    "How many of a game\u2019s reviews on Steam are positive, as a percentage on its cover.",
+                },
+                new[]
+                {
+                    "moving",
+                    "Animated covers",
+                    "Covers that move, from SteamGridDB with your own free key. They rest while you play. Without a key, covers stay as they are.",
+                },
                 new[] { "holiday", "Holiday themes", "Dress Netbeast up on holidays, then return to your theme." },
                 new[]
                 {
@@ -461,6 +473,8 @@ partial class SettingsWindow
             : k == "autoclose" ? Settings.AutoClose
             : k == "holiday" ? Settings.HolidayThemes
             : k == "hover" ? Settings.HoverCard
+            : k == "reviews" ? Settings.ReviewScores
+            : k == "moving" ? Settings.MovingCovers
             : k == "overlay" ? Settings.Overlay
             : Settings.DisplayProfilesOn;
         Action<string, bool> set = (k, v) =>
@@ -479,6 +493,14 @@ partial class SettingsWindow
                 Settings.HolidayThemes = v;
             else if (k == "hover")
                 Settings.HoverCard = v;
+            else if (k == "reviews")
+                Settings.ReviewScores = v;
+            else if (k == "moving")
+            {
+                Settings.MovingCovers = v;
+                if (v)
+                    MovingCovers.AskKey(this); // its key, the first time, or a new one
+            }
             else if (k == "overlay")
                 Settings.Overlay = v;
             else
@@ -488,7 +510,7 @@ partial class SettingsWindow
                 Discord.Again();
             if (k == "news" && newsChanged != null)
                 newsChanged(); // ticker shows/hides right away
-            if (k == "hover" || k == "controller")
+            if (k == "hover" || k == "controller" || k == "reviews" || k == "moving")
                 launchersChanged = true; // the grid refreshes when Settings closes
         };
         int y = 44;
