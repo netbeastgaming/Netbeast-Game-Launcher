@@ -432,7 +432,14 @@ partial class SettingsWindow
                 new[] { "news", "News ticker", "Scrolling gaming headlines along the bottom of the window." },
                 new[] { "hover", "Hover info cards", "Show game details when you hover a tile." },
                 new[] { "holiday", "Holiday themes", "Dress Netbeast up on holidays, then return to your theme." },
-                new[] { "overlay", "In-game overlay", "Show CPU temp and FPS over games (borderless/windowed)." },
+                new[]
+                {
+                    "overlay",
+                    "In-game overlay",
+                    Program.Store
+                        ? "Show CPU and GPU use over games (borderless/windowed)."
+                        : "Show CPU temp and FPS over games (borderless/windowed).",
+                },
                 new[] { null, "Works by itself" },
                 new[] { "discord", "Discord Rich Presence", "Show your game on your Discord profile. Link it on the General page." },
                 new[]

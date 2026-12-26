@@ -845,7 +845,7 @@ class SpotifyView : Panel
         Uri at;
         if (url == null || !Uri.TryCreate(url, UriKind.Absolute, out at) || at.Scheme != "https")
             return;
-        Program.Try(() => System.Diagnostics.Process.Start(url));
+        Program.Try(() => Program.Open(url));
     }
 
     void Show(string what)

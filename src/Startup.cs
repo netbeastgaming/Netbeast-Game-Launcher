@@ -75,12 +75,16 @@ static class Startup
     // Netbeast never changes the entry by itself: only ticking or unticking "Start with Windows" writes it.
     public static bool IsOn()
     {
+        if (Program.Store)
+            return StoreStartup.State() == 2 || StoreStartup.State() == 4;
         return !string.IsNullOrEmpty(Entry()) && !TurnedOffInTaskManager();
     }
 
     // The entry opens a different copy of Netbeast (moved, renamed or downloaded again): that copy's path, else null
     public static string OtherCopy()
     {
+        if (Program.Store)
+            return null;
         var e = Entry();
         if (string.IsNullOrEmpty(e))
             return null;
@@ -92,8 +96,19 @@ static class Startup
         return m.Success ? m.Groups[1].Value : e;
     }
 
+    // Store edition: once it's turned off in Windows' own Startup settings, only the person can turn it on there again
+    public static bool Blocked
+    {
+        get { return Program.Store && (StoreStartup.State() & 1) == 1; }
+    }
+
     public static void Set(bool on)
     {
+        if (Program.Store)
+        {
+            StoreStartup.Set(on);
+            return;
+        }
         if (Program.Linux)
         {
             Program.Try(() =>

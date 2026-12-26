@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Threading;
 using System.Windows.Forms;
@@ -190,7 +191,7 @@ static class Clips
 // A few seconds in the corner, over the game. Clicks go through it and the game keeps the keyboard
 class ClipNote : Form
 {
-    static ClipNote now;
+    static readonly System.Collections.Generic.List<ClipNote> shown = new System.Collections.Generic.List<ClipNote>(); // one for each screen it's on
     readonly System.Windows.Forms.Timer end = new System.Windows.Forms.Timer { Interval = 3500 };
 
     ClipNote(string title, string text)
@@ -232,8 +233,7 @@ class ClipNote : Form
         FormClosed += delegate
         {
             end.Dispose();
-            if (now == this)
-                now = null;
+            shown.Remove(this);
         };
     }
 
@@ -251,19 +251,29 @@ class ClipNote : Form
         }
     }
 
-    public static void Pop(string title, string text)
+    // On the screen you're working on, or on each of the ones that are asked for
+    public static void Pop(string title, string text, params Screen[] on)
     {
-        if (now != null)
-            now.Close();
-        now = new ClipNote(title, text);
-        var a = Screen.PrimaryScreen.WorkingArea;
-        Program.Try(() =>
+        foreach (var old in shown.ToArray())
+            old.Close();
+        var areas = on.Select(s => s.WorkingArea).ToList();
+        if (areas.Count == 0)
         {
-            if (!Program.Linux)
-                a = Screen.FromHandle(Native.Foreground()).WorkingArea;
-        });
-        now.Location = new Point(a.Right - now.Width - 20, a.Bottom - now.Height - 20);
-        now.Show();
-        now.end.Start();
+            var a = Screen.PrimaryScreen.WorkingArea;
+            Program.Try(() =>
+            {
+                if (!Program.Linux)
+                    a = Screen.FromHandle(Native.Foreground()).WorkingArea;
+            });
+            areas.Add(a);
+        }
+        foreach (var a in areas)
+        {
+            var note = new ClipNote(title, text);
+            shown.Add(note);
+            note.Location = new Point(a.Right - note.Width - 20, a.Bottom - note.Height - 20);
+            note.Show();
+            note.end.Start();
+        }
     }
 }

@@ -17,7 +17,9 @@ if [ -f bin/discord/NetbeastDiscord.exe.gz ]; then for f in NetbeastDiscord.exe.
 # "bash build.sh linux" leaves out the parts only Windows can use (browser loaders, the CPU temperature driver, Discord's SDK): bin/linux/Netbeast.exe
 W="-resource:third_party/WebView2/WebView2Loader.x64.dll,WebView2Loader.x64.dll -resource:third_party/WebView2/WebView2Loader.x86.dll,WebView2Loader.x86.dll -resource:third_party/WebView2/WebView2Loader.arm64.dll,WebView2Loader.arm64.dll -resource:third_party/PawnIO/bin/PawnIO_setup.exe,PawnIO_setup.exe -resource:third_party/PawnIO/bin/AMDFamily17.bin,AMDFamily17.bin -resource:third_party/PawnIO/bin/IntelMSR.bin,IntelMSR.bin"
 OUT=bin/Netbeast.exe; if [ "$1" = linux ]; then W=; D=; OUT=bin/linux/Netbeast.exe; mkdir -p bin/linux; fi
-mcs -nostdlib -noconfig -sdk:4.8 -target:winexe -optimize+ -win32icon:src/Netbeast.ico -out:$OUT \
+# "bash build.sh store" makes the Microsoft Store edition: without the CPU temperature driver, the updater and anything that needs administrator rights (store/README.md)
+X=; if [ "$1" = store ]; then W="${W%% -resource:third_party/PawnIO*}"; X=-define:STORE; OUT=bin/store/Netbeast.exe; mkdir -p bin/store; fi
+mcs $X -nostdlib -noconfig -sdk:4.8 -target:winexe -optimize+ -win32icon:src/Netbeast.ico -out:$OUT \
   -r:$R/mscorlib.dll -r:$R/System.dll -r:$R/System.Core.dll -r:$R/System.Drawing.dll -r:$R/System.Windows.Forms.dll -r:$R/System.Management.dll -r:$R/System.Xml.dll -r:$R/System.Xml.Linq.dll -r:$R/System.Security.dll -r:$R/System.IO.Compression.dll -r:$R/System.IO.Compression.FileSystem.dll \
   -r:third_party/WebView2/Microsoft.Web.WebView2.Core.dll -r:third_party/WebView2/Microsoft.Web.WebView2.WinForms.dll \
   -resource:third_party/WebView2/Microsoft.Web.WebView2.Core.dll,Microsoft.Web.WebView2.Core.dll -resource:third_party/WebView2/Microsoft.Web.WebView2.WinForms.dll,Microsoft.Web.WebView2.WinForms.dll \

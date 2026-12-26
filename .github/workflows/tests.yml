@@ -1,0 +1,30 @@
+# Runs Netbeast's tests on GitHub's own Windows and Linux machines, after every change and on request.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test on Windows
+        run: tests\run.bat
+        shell: cmd
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Mono and a screen
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq mono-complete python3-cryptography xvfb
+      - name: Build and test on Linux
+        run: bash tests/run.sh

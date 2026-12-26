@@ -26,7 +26,7 @@ Some features talk directly from your PC to other services. Netbeast sends them 
 - **EA and Ubisoft**, if you sign in, to list the games you own. You sign in on their own page. Netbeast keeps only the list of games; the page's sign-in stays in Netbeast's folder on your PC until you press Sign out.
 - **Battle.net**'s public version list, to see whether your installed games have an update. No account information is sent.
 - **Steam's Web API**, if you add your own key, for your friends list, achievements, hours played and the games you own.
-- **Capture card** (Windows) shows your capture card's picture and sound on your PC. Nothing is recorded, stored or sent.
+- **Xbox bridge** (Windows) opens Xbox's own Remote Play page with your Xbox sign-in, and lets that page use the microphone you pick so your Xbox hears you. Netbeast doesn't record, store or send your voice anywhere else.
 - **Spotify, Steam chat and Discord** open as those companies' own web pages inside Netbeast. You sign in on their pages, their privacy policies apply, and Netbeast doesn't see your password. Netbeast also loads Discord's icon from discord.com.
 - **Discord "now playing"**, only if you turn it on: the name of the game you start is shown on your Discord profile, or posted to the channel you set up. If you choose to, your profile also shows Netbeast when no game is running. If you link Discord, you approve it on Discord's own page: Netbeast never sees your password, and keeps the link encrypted on your PC. Netbeast then uses Discord's Social SDK, which connects to Discord while you play. **Unlink** in Settings removes it.
 

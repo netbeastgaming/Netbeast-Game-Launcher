@@ -165,7 +165,17 @@ partial class MainForm
         // Inline, click-to-expand sections: Library and Tools open in place and stay open until collapsed (no pop-up menus).
         var libChildren = new List<Control>();
         var toolChildren = new List<Control>();
-        Button capture = null;
+        // Xbox bridge, under Store (Windows)
+        Button xboxMic = null;
+        if (!Program.Linux)
+        {
+            xboxMic = Theme.MenuButton("\uD83C\uDF09  Xbox bridge", 186, 30);
+            xboxMic.Margin = new Padding(0, 0, 0, 2);
+            xboxMic.Click += delegate
+            {
+                XboxMic.Open();
+            };
+        }
         var collRows = new List<Control>(); // collection rows shown nested under "Collections"
         bool libOpen = false,
             toolOpen = false,
@@ -273,9 +283,8 @@ partial class MainForm
         toolChildren.AddRange(new Control[] { tDrives, tSaves, tHidden });
         if (!Program.Linux)
         {
-            capture = child("\uD83C\uDFA5  Capture card", 30, CaptureCard.Open);
-            toolChildren.Add(capture);
-            if (Program.IsAdmin())
+            if (Program.Store) { }
+            else if (Program.IsAdmin())
             {
                 var adm = child("\u2714  Running as administrator", 30, null);
                 adm.Enabled = false;
@@ -311,13 +320,13 @@ partial class MainForm
             toolOpen = !toolOpen;
             setArrow(toolHeader, "\uD83D\uDEE0\uFE0F  Tools", toolOpen);
             foreach (var c in toolChildren)
-                c.Visible = toolOpen && (c != capture || Parts.Shown("capture"));
+                c.Visible = toolOpen;
         };
         menuParts = () =>
         {
             upcoming.Visible = deals.Visible = Parts.Shown("store");
-            if (capture != null)
-                capture.Visible = toolOpen && Parts.Shown("capture");
+            if (xboxMic != null)
+                xboxMic.Visible = Parts.Shown("xboxmic");
         };
         menuParts();
 
@@ -338,6 +347,8 @@ partial class MainForm
         flow.Controls.Add(ownedMenu);
         flow.Controls.Add(upcoming);
         flow.Controls.Add(deals);
+        if (xboxMic != null)
+            flow.Controls.Add(xboxMic);
         flow.Controls.Add(libHeader);
         foreach (var c in libChildren)
             flow.Controls.Add(c);

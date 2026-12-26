@@ -26,7 +26,7 @@ partial class MainForm
 
     void StartHelperIfOn()
     {
-        if (Program.Linux || sampleMode || helperAsked)
+        if (!Sensor.Offered || sampleMode || helperAsked)
             return;
         if (!Settings.CpuTemp && Sensor.OldSetupExists)
         {
@@ -131,7 +131,8 @@ partial class MainForm
             going.Tick += delegate
             {
                 going.Dispose();
-                GoBack.Started();
+                if (!Program.Store)
+                    GoBack.Started();
             };
             going.Start();
         } // this version starts fine
@@ -139,7 +140,7 @@ partial class MainForm
         if (Settings.Minimal)
             ApplyMinimal();
         ApplyVoice(false);
-        if (!sampleMode)
+        if (!sampleMode && !Program.Store)
             Defender.OfferOnce(this); // first run: offer a Windows Defender exclusion
         StartHelperIfOn();
         if (Settings.FirstRun && !sampleMode && !startHidden)
@@ -224,6 +225,8 @@ partial class MainForm
                 },
             },
         };
+        if (Program.Store)
+            steps.RemoveAt(1);
         if (LinuxApp.File != null)
             steps.Add(
                 new SetupStep
@@ -416,6 +419,8 @@ partial class MainForm
             RegisterClipKey();
             Clips.KeyChanged -= RegisterClipKey;
             Clips.KeyChanged += RegisterClipKey;
+            XboxMic.KeyChanged -= RegisterClipKey;
+            XboxMic.KeyChanged += RegisterClipKey;
         } // tray re-add message + global quick-launch hotkey
         if (statsTimer.Enabled)
             return; // only once
@@ -471,7 +476,7 @@ partial class MainForm
                 Thread.Sleep(JustUpdated ? 60000 : 5000);
                 while (true)
                 {
-                    if (Settings.CheckUpdates)
+                    if (Settings.CheckUpdates && !Program.Store)
                     {
                         Updater.Release r = null;
                         try
@@ -574,7 +579,16 @@ partial class MainForm
             Program.Try(() => UnregisterHotKey(Handle, HOTKEY_CLIP));
         if (voiceKeyOn)
             Program.Try(() => UnregisterHotKey(Handle, HOTKEY_VOICE));
-        clipKeyOn = voiceKeyOn = Clips.KeyTaken = Voice.KeyTaken = false;
+        if (xboxKeyOn)
+            Program.Try(() => UnregisterHotKey(Handle, HOTKEY_XBOXMIC));
+        clipKeyOn = voiceKeyOn = xboxKeyOn = Clips.KeyTaken = Voice.KeyTaken = XboxMic.KeyTaken = false;
+        if (XboxMic.Running && HotKeys.Parse(Settings.XboxMuteKey, out mod, out vk)) // only while Xbox bridge is open
+        {
+            uint a = mod,
+                b = vk;
+            Program.Try(() => xboxKeyOn = RegisterHotKey(Handle, HOTKEY_XBOXMIC, a | 0x4000, b));
+            XboxMic.KeyTaken = !xboxKeyOn;
+        }
         if (Settings.ClipOn && HotKeys.Parse(Settings.ClipKey, out mod, out vk))
         {
             uint a = mod,
@@ -615,6 +629,13 @@ partial class MainForm
         base.WndProc(ref m);
         if (m.Msg == WM_HOTKEY && m.WParam.ToInt32() == HOTKEY_VOICE)
             Program.Try(SwitchVoice);
+        if (m.Msg == WM_HOTKEY && m.WParam.ToInt32() == HOTKEY_XBOXMIC)
+            Program.Try(() =>
+            {
+                var muted = XboxMic.Switch();
+                if (muted != null)
+                    ClipNote.Pop("Xbox bridge", muted.Value ? "Muted" : "Your microphone is on");
+            });
         if (m.Msg == WM_HOTKEY && m.WParam.ToInt32() == HOTKEY_CLIP)
             Clips.Take(
                 (title, text) =>
@@ -672,9 +693,12 @@ partial class MainForm
         if (voiceKeyOn)
             Program.Try(() => UnregisterHotKey(Handle, HOTKEY_VOICE));
         Overlay.Close();
-        Sensor.WantFps(false);
-        Sensor.StopLocalFps();
-        Sensor.RequestStop();
+        if (Sensor.Offered)
+        {
+            Sensor.WantFps(false);
+            Sensor.StopLocalFps();
+            Sensor.RequestStop();
+        }
         Voice.Quit();
         DiscordLink.Quit();
         tray.Visible = false;

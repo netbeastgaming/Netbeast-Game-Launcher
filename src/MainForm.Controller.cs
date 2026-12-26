@@ -14,8 +14,8 @@ partial class MainForm
     {
         // only while a Netbeast window is in front: nothing to do (and no reason to keep the CPU busy) while you play
         // checks 60 times a second only while a controller is connected and Netbeast is in front; otherwise a few times a second
-        // and not while the capture card is on the screen: the controller is for the console then
-        bool console = CaptureCard.Showing && Form.ActiveForm != CouchWindow.Now;
+        // and not while Xbox bridge is connected: the controller is for the console then
+        bool console = XboxMic.Linked;
         if (Form.ActiveForm == null || WindowState == FormWindowState.Minimized || !Settings.Controller || console)
         {
             padBefore = Pad.None;

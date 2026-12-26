@@ -285,7 +285,7 @@ partial class SettingsWindow : Form
         // Polling rate overclock (Windows): measure it here, change it with HIDUSBF
         if (!Program.Linux)
         {
-            var oc = Section("\uD83D\uDE80  Polling rate overclock", 266);
+            var oc = Section(Program.Store ? "\uD83C\uDFAE  Polling rate" : "\uD83D\uDE80  Polling rate overclock", 266);
             var ocState = new Label
             {
                 AutoSize = true,
@@ -330,17 +330,31 @@ partial class SettingsWindow : Form
                 HidUsbf.OpenSetup(this);
                 showOc();
             };
-            oc.Controls.Add(ocState);
-            oc.Controls.Add(ocNote);
+            if (!Program.Store)
+            {
+                oc.Controls.Add(ocState);
+                oc.Controls.Add(ocNote);
+            }
+            else
+            {
+                var what = Note("See how many times a second your controller reports to the PC.", 16, 42, 450);
+                what.Height = 22;
+                oc.Controls.Add(what);
+                test.Top = 68;
+                oc.Height = 118;
+            }
             oc.Controls.Add(test);
-            oc.Controls.Add(get);
-            oc.Controls.Add(setup);
-            oc.Controls.Add(Note("Test first, change the rate in HIDUSBF, then test again to see the difference.", 16, 236, 450));
+            if (!Program.Store)
+            {
+                oc.Controls.Add(get);
+                oc.Controls.Add(setup);
+                oc.Controls.Add(Note("Test first, change the rate in HIDUSBF, then test again to see the difference.", 16, 236, 450));
+            }
             Page("Controller", oc);
         }
 
         // CPU temperature (Windows)
-        if (!Program.Linux)
+        if (Sensor.Offered)
             Page("Performance", HelperSection());
 
         // Performance
@@ -485,6 +499,7 @@ partial class SettingsWindow : Form
         var startup = Section("\u23FB  Startup", 112);
         var autoStart = Check(Program.Linux ? "Start when I log in" : "Start with Windows", Startup.IsOn(), 44);
         var startNote = Note("", 38, 70, 440);
+        bool settingStart = false;
         var useThis = new LinkLabel
         {
             Text = "Use this copy",
@@ -500,11 +515,18 @@ partial class SettingsWindow : Form
             startNote.Text =
                 other != null ? "Windows opens the copy at " + other + ". Click \u201CUse this copy\u201D to open this one instead."
                 : Program.Linux ? "Opens Netbeast quietly in the tray when you log in."
+                : Startup.Blocked ? "It was turned off in Windows. Turn it on again in Windows Settings \u2192 Apps \u2192 Startup."
                 : "Opens Netbeast quietly in the tray (by the clock) when you sign in to Windows.";
         };
         autoStart.CheckedChanged += delegate
         {
+            if (settingStart)
+                return;
             Startup.Set(autoStart.Checked);
+            settingStart = true;
+            if (Program.Store)
+                autoStart.Checked = Startup.IsOn(); // Windows has the last word
+            settingStart = false;
             showStart();
         };
         useThis.LinkClicked += delegate
@@ -865,9 +887,14 @@ partial class SettingsWindow : Form
                 Font = Theme.Font(10.5f, FontStyle.Bold),
             }
         );
-        var updateNote = Note("Check GitHub for a newer version of Netbeast.", 16, 66, 260);
+        var updateNote = Note(
+            Program.Store ? "The Microsoft Store keeps Netbeast up to date by itself." : "Check GitHub for a newer version of Netbeast.",
+            16,
+            66,
+            260
+        );
         updateNote.Height = 40;
-        var updateButton = Theme.FlatButton("Check for updates", 168, 36);
+        var updateButton = Theme.FlatButton(Program.Store ? "Open the Store" : "Check for updates", 168, 36);
         updateButton.TextAlign = ContentAlignment.MiddleCenter;
         updateButton.Padding = Padding.Empty;
         updateButton.BackColor = Theme.Accent;
@@ -875,6 +902,11 @@ partial class SettingsWindow : Form
         Updater.Release found = null;
         updateButton.Click += delegate
         {
+            if (Program.Store)
+            {
+                Program.Try(() => Program.Open("ms-windows-store://downloadsandupdates"));
+                return;
+            }
             updateButton.Enabled = false;
             if (found == null)
             {
@@ -1024,10 +1056,15 @@ partial class SettingsWindow : Form
                 }
             );
         };
-        updates.Controls.Add(back);
+        if (!Program.Store)
+        {
+            updates.Controls.Add(back);
+            updates.Controls.Add(autoCheck);
+        }
+        else
+            updates.Height = 112;
         updates.Controls.Add(updateNote);
         updates.Controls.Add(updateButton);
-        updates.Controls.Add(autoCheck);
         Page("General", updates);
 
         Page("General", CloudSection());
@@ -1153,7 +1190,7 @@ partial class SettingsWindow : Form
         new[] { "General", "\u2699", "Startup, display and updates" },
         new[] { "Appearance", "\uD83C\uDFA8", "Theme, weather and transparency" },
         new[] { "Games", "\uD83C\uDFAE", "Launchers, Epic, emulators" },
-        new[] { "Performance", "\u26A1", "Game priority and CPU temperature" },
+        new[] { "Performance", "\u26A1", Program.Store ? "Game priority" : "Game priority and CPU temperature" },
         new[] { "Plugins", "\uD83E\uDDE9", "Turn Netbeast's features on and off" },
         new[] { "Controller", "\uD83D\uDD79", "Use a gamepad in Netbeast" },
         new[] { "Streaming", "\uD83D\uDCFA", "Streamer mode: your stream category follows your games" },

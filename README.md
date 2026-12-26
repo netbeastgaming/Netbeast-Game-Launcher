@@ -6,6 +6,7 @@ Free and open source, for Windows 10 and 11 (also runs on Linux, with fewer feat
 
 ### [⬇ Download Netbeast](../../releases/latest)
 
+[![Tests](https://github.com/netbeastgaming/Netbeast-Game-Launcher/actions/workflows/tests.yml/badge.svg)](../../actions/workflows/tests.yml)
 [![Latest version](https://img.shields.io/github/v/release/netbeastgaming/Netbeast-Game-Launcher?label=latest%20version)](../../releases/latest)
 
 Get `Netbeast-Setup.exe`. Windows may warn that it doesn't recognize the app: [here's why, and what to click](#windows).
@@ -54,6 +55,8 @@ Netbeast has no ads, no tracking and no account to make. [Privacy policy](PRIVAC
 </details>
 
 ## Help test Netbeast
+
+What is checked after every change, what has been tried on real PCs and what hasn't yet: [TESTED.md](TESTED.md).
 
 Netbeast is new, and the best help is telling me what breaks. Click **Report a problem** in Netbeast's left menu, [open an issue](../../issues/new) or join the [Discord](https://discord.gg/TypHTbM). If you like it, a star helps other people find it.
 
@@ -111,7 +114,7 @@ Netbeast is new, and the best help is telling me what breaks. Click **Report a p
 - **Performance reports**: after a game started from Netbeast closes, see its average and slowest FPS, how hot your graphics card and processor got, and how that compares with your usual. Every report is kept in Playtime stats. Needs game FPS turned on in Settings → Performance.
 - **Can my PC run it?**: compares any Steam game's requirements with your graphics card, processor, memory and free space. Right-click any game, upcoming game or wishlist entry. A rough guide, not a promise.
 - **Free up space** (in the Storage window): your biggest games you haven't played in a while, how much room they take, and a button that runs their own uninstaller.
-- **Capture card** (Windows): watch and hear a console or another PC over your games, docked in the main window, on its own, or full screen. Tools → Capture card.
+- **Xbox bridge** (Windows): talk on your Xbox with the microphone on your PC, through Xbox's own Remote Play. Your controller connects to the PC while it's on. Xbox bridge, in the menu on the left.
 - **Store**: every launcher's store in one window. Look a game up and compare what Steam, Epic, GOG, Ubisoft and IndieGala ask for it, with the lowest price it has ever had, and open any of 24 stores with one click. Also Epic's free games, good games on sale, and what's on sale from your wishlist. It all opens over your games in the main window, the stores' own sites too (on Linux those open in your browser), and you buy on the store's own page. Prices are from [CheapShark](https://www.cheapshark.com/), in US dollars.
 - **Languages**: English, Spanish, Brazilian Portuguese and German (Settings → General). Menus, buttons and most settings are translated; the rest stays in English for now. Corrections and new languages are welcome: each one is a plain text file in [`src/lang`](src/lang).
 - **Your library, your way**: collections, star ratings, completion status, notes, a wishlist, playtime stats, screenshots and per-game launch options.

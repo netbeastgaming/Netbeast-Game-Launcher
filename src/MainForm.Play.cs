@@ -297,7 +297,7 @@ partial class MainForm
             try
             {
                 var wd = !string.IsNullOrEmpty(lo.Dir) && Directory.Exists(lo.Dir) ? lo.Dir : Path.GetDirectoryName(lo.Exe);
-                Process.Start(new ProcessStartInfo(lo.Exe, lo.Args ?? "") { UseShellExecute = true, WorkingDirectory = wd ?? "" });
+                Outside.Start(new ProcessStartInfo(lo.Exe, lo.Args ?? "") { UseShellExecute = true, WorkingDirectory = wd ?? "" });
                 status.Text = "Started " + g.Name + " (custom)";
                 PlayTracker.Begin(g);
                 return;
@@ -482,7 +482,7 @@ partial class MainForm
                 var p = new ProcessStartInfo(g.Target, ArgsFor(g)) { UseShellExecute = true };
                 if (dir != null)
                     p.WorkingDirectory = dir;
-                Process.Start(p);
+                Outside.Start(p);
             }
             status.Text = "Started " + g.Name;
             PlayTracker.Begin(g);
@@ -576,7 +576,7 @@ partial class MainForm
                 AmazonGames.Around(p, g);
             if (g.Store == "Steam")
                 p.EnvironmentVariables["SteamAppId"] = g.AppId; // lets a game that does look for Steam find its own entry
-            Process.Start(p);
+            Outside.Start(p);
         }
         catch
         {
@@ -627,7 +627,7 @@ partial class MainForm
                         {
                             try
                             {
-                                Process.Start(start);
+                                Outside.Start(start);
                                 status.Text = "Started " + g.Name + " without the Epic launcher";
                                 PlayTracker.Begin(g);
                                 StoreSaves.Started(g);
@@ -648,7 +648,7 @@ partial class MainForm
                             )
                             {
                                 LauncherCloser.LetItShow(15);
-                                Process.Start(new ProcessStartInfo(g.Target) { UseShellExecute = true });
+                                Outside.Start(new ProcessStartInfo(g.Target) { UseShellExecute = true });
                                 status.Text =
                                     "Epic doesn\u2019t know "
                                     + g.Name
@@ -658,7 +658,7 @@ partial class MainForm
                                     + (reason != null ? " (" + reason + ")" : "");
                                 return;
                             }
-                            Process.Start(new ProcessStartInfo(g.Target) { UseShellExecute = true });
+                            Outside.Start(new ProcessStartInfo(g.Target) { UseShellExecute = true });
                             status.Text =
                                 "Started "
                                 + g.Name

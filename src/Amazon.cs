@@ -1181,12 +1181,13 @@ static class AmazonGames
                         {
                             Installs.Log("extras for " + g.Name + ": " + Path.GetFileName(x.Exe));
                             using (
-                                var p = Process.Start(
+                                var p = Outside.Start(
                                     new ProcessStartInfo(x.Exe, x.Args)
                                     {
                                         UseShellExecute = true,
                                         WorkingDirectory = Path.GetDirectoryName(x.Exe),
-                                    }
+                                    },
+                                    true
                                 )
                             )
                                 if (p != null)

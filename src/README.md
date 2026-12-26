@@ -95,6 +95,7 @@ Netbeast is a C# 5 Windows Forms program for .NET Framework 4.8, and runs on Mon
 | `OnAir.cs` | on air: while streaming software (OBS and others) is open and streamer mode is on, private things on screen are covered: |
 | `OtherStores.cs` | games from the smaller stores and launchers: Riot Games, HoYoPlay, Minecraft launchers, Roblox, Meta Quest (PC), Humble, Game Jolt, IndieGala, Google Play Games, STOVE, |
 | `Overclock.cs` | controller polling rate: measure how many updates a second a controller really sends, |
+| `Outside.cs` | the Microsoft Store edition: starts games outside its package, and its start-up task |
 | `Overlay.cs` | a small always-on-top overlay that shows CPU/GPU temp & load and FPS over a running game |
 | `PerfReport.cs` | a performance report for each game you play: frame rate, temperatures and load, noted once a second while the game is in front |
 | `Plugins.cs` | plugin manager: a module hub (turn Netbeast's own features on and off in one place) and |
@@ -102,7 +103,6 @@ Netbeast is a C# 5 Windows Forms program for .NET Framework 4.8, and runs on Mon
 | `Remembered.cs` | the library as it was last time: the games and their covers, so they're on screen straight away when Netbeast starts |
 | `Report.cs` | "Report a problem": tells the developer what went wrong, in your own words |
 | `Rumble.cs` | Rumble for streamer mode |
-| `Capture.cs` | the capture card window: the page it shows, and what that page may use (Windows) |
 | `RumbleWeb.cs` | signing in to Rumble on Rumble's own page (Windows) |
 | `Saves.cs` | game save backups |
 | `Screenshots.cs` | Screenshots gallery: browse screenshots from your Steam library and a Netbeast captures folder |
@@ -160,5 +160,6 @@ Netbeast is a C# 5 Windows Forms program for .NET Framework 4.8, and runs on Mon
 | `WebDock.cs` | a chat page (Discord, Steam chat) that opens docked in the main window, over the games |
 | `Wishlist.cs` | Wishlist: games you'd like to get |
 | `Wrapped.cs` | "Gaming Wrapped": a celebratory recap built from the playtime Netbeast tracks - total hours, |
+| `XboxMic.cs` | Xbox bridge: this PC's microphone on your Xbox, through Xbox's Remote Play page (Windows) |
 | `YouTubeStream.cs` | streamer mode on YouTube |
 | `lang/*.txt` | The translations, one text per line |

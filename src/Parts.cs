@@ -73,10 +73,10 @@ static class Parts
         },
         new Part
         {
-            Id = "capture",
-            Icon = "\uD83C\uDFA5",
-            Name = "Capture card",
-            What = "Watch a console inside Netbeast",
+            Id = "xboxmic",
+            Icon = "\uD83C\uDF09",
+            Name = "Xbox bridge",
+            What = "Use this PC\u2019s microphone on your Xbox",
             Windows = true,
         },
     };

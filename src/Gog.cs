@@ -523,7 +523,7 @@ static class GogDownload
         {
             UseShellExecute = true,
         };
-        var p = Process.Start(psi);
+        var p = Outside.Start(psi, true);
         if (p == null)
             return -1;
         p.WaitForExit();

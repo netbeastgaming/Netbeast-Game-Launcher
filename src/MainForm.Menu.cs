@@ -149,7 +149,7 @@ partial class MainForm
                 var un = Directory.GetFiles(g.Folder, "unins*.exe").Concat(Directory.GetFiles(g.Folder, "uninstall*.exe")).FirstOrDefault();
                 if (un != null)
                 {
-                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(un) { UseShellExecute = true });
+                    Outside.Start(new System.Diagnostics.ProcessStartInfo(un) { UseShellExecute = true });
                     status.Text = "Running the uninstaller for " + g.Name;
                     return;
                 }
@@ -779,7 +779,7 @@ partial class MainForm
         if (g.Target.Contains("://"))
             Program.Open(g.Target);
         else
-            Process.Start(
+            Outside.Start(
                 new ProcessStartInfo(g.Target, ArgsFor(g)) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(g.Target) }
             );
     }
