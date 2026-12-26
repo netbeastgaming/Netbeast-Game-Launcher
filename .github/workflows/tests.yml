@@ -12,7 +12,12 @@ permissions:
 
 jobs:
   windows:
-    runs-on: windows-latest
+    # each supported Windows that GitHub has a machine for (they stand in for Windows 10 and 11)
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
@@ -20,7 +25,11 @@ jobs:
         run: tests\run.bat
         shell: cmd
   linux:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5

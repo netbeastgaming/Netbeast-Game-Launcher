@@ -1,0 +1,102 @@
+# Tries Netbeast the way a person gets it, on clean machines: builds it from this repository, then on each Windows installs it with
+# the setup program, starts it, checks it keeps running without a crash report, and uninstalls it; on each Linux starts it with Mono.
+# It never publishes anything.
+name: Install test
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install the C# compiler (Mono)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq mono-complete
+      - name: Build the setup program and the Linux build
+        run: bash build-installer.sh && bash build.sh linux
+      - uses: actions/upload-artifact@v6
+        with:
+          name: netbeast-to-try
+          path: |
+            bin/Netbeast-Setup.exe
+            bin/linux/Netbeast.exe
+          if-no-files-found: error
+
+  windows:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: netbeast-to-try
+          path: pkg
+      - name: Install, start, uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Write-Host (Get-CimInstance Win32_OperatingSystem).Caption
+          $setup = Join-Path $pwd 'pkg\Netbeast-Setup.exe'
+          $p = Start-Process $setup -ArgumentList '/quiet' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "the setup program said $($p.ExitCode)" }
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\Netbeast Gaming Launcher'
+          $exe = Join-Path $dir 'Netbeast.exe'
+          if (!(Test-Path $exe)) { throw 'Netbeast.exe is not where the setup program puts it' }
+          $un = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object { $_.DisplayName -like 'Netbeast*' }
+          if (!$un) { throw 'no entry in Apps and features' }
+          Write-Host "installed: $($un.DisplayName) $($un.DisplayVersion)"
+          $app = Start-Process $exe -PassThru
+          Start-Sleep 40
+          $data = Join-Path $env:APPDATA 'Netbeast Gaming Launcher'
+          $crash = Join-Path $data 'crash.log'
+          if (Test-Path $crash) { Get-Content $crash -TotalCount 80; throw 'Netbeast wrote a crash report' }
+          if ($app.HasExited) { throw "Netbeast closed by itself (code $($app.ExitCode))" }
+          $now = Get-Process -Id $app.Id
+          if (!$now.Responding) { throw 'Netbeast is not answering' }
+          Write-Host "Netbeast is running after 40 seconds: its window is '$($now.MainWindowTitle)', it uses $([math]::Round($now.WorkingSet64 / 1MB)) MB"
+          Stop-Process -Id $app.Id -Force
+          Start-Sleep 3
+          cmd /c $un.QuietUninstallString
+          for ($i = 0; $i -lt 30 -and (Test-Path $exe); $i++) { Start-Sleep 2 }
+          if (Test-Path $exe) { throw 'Netbeast is still there after uninstalling' }
+          if (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object { $_.DisplayName -like 'Netbeast*' }) { throw 'still listed in Apps and features' }
+          Write-Host 'uninstalled cleanly'
+
+  linux:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: netbeast-to-try
+          path: pkg
+      - name: Install Mono and a screen
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq mono-complete xvfb
+      - name: Start it
+        run: |
+          . /etc/os-release; echo "$PRETTY_NAME, $(mono --version | head -1)"
+          set +e
+          xvfb-run -a timeout 45 mono pkg/linux/Netbeast.exe
+          code=$?
+          set -e
+          crash="$HOME/.config/Netbeast Gaming Launcher/crash.log"
+          if [ -f "$crash" ]; then head -80 "$crash"; echo "Netbeast wrote a crash report"; exit 1; fi
+          if [ "$code" != 124 ]; then echo "Netbeast closed by itself (code $code)"; exit 1; fi
+          echo "Netbeast was still running after 45 seconds"
+          ls -la "$HOME/.config/Netbeast Gaming Launcher" | head -20
