@@ -26,7 +26,7 @@ GitHub builds Netbeast and runs its tests on Windows and Linux each time the cod
 - Closing launchers after playing, Steam included
 - The Epic and Xbox store pages with sign-in
 - Steam friends and chat, Discord, the music player
-- Xbox bridge: this PC's microphone in Xbox party chat, with the controller on the PC (Xbox Series X)
+- Xbox bridge: this PC's microphone in Xbox party chat and in a game's own voice chat, with the controller on the PC (Xbox Series X)
 - CPU temperature and game FPS on an AMD processor
 - The installer, updating from one version to the next, and going back
 - Microsoft Store edition: games start outside the package and saves land in their normal place (Windows 11)
@@ -38,7 +38,7 @@ These pass the tests above where there are any, but nobody has confirmed them wi
 - Installing GOG and Amazon games from inside Netbeast
 - Signing in on the Ubisoft, EA and Amazon store pages
 - Saving clips through OBS
-- Xbox bridge in a game's own voice chat, and on other consoles than an Xbox Series X
+- Xbox bridge on other consoles than an Xbox Series X
 - Windows games on Linux through Proton or Wine
 - Intel processors for CPU temperature
 
