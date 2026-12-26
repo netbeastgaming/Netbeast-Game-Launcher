@@ -92,7 +92,7 @@ jobs:
         run: |
           . /etc/os-release; echo "$PRETTY_NAME, $(mono --version | head -1)"
           set +e
-          xvfb-run -a timeout 45 mono pkg/linux/Netbeast.exe
+          xvfb-run -a -s "-screen 0 1280x1024x24" timeout 45 mono pkg/linux/Netbeast.exe
           code=$?
           set -e
           crash="$HOME/.config/Netbeast Gaming Launcher/crash.log"
