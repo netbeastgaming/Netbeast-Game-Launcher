@@ -14,3 +14,4 @@ installer/Version.g.cs
 third_party/Discord/cdiscord.h
 third_party/Discord/discord_partner_sdk.dll
 /Netbeast-source.zip
+/winget/out/

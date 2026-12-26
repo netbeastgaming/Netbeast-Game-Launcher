@@ -5,115 +5,210 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 
-static class PlayHistory {
-  class Entry { public DateTime Last; public double Minutes; }
-  static readonly string file = Path.Combine(Program.DataDir, "played.txt");
-  static readonly string dayFile = Path.Combine(Program.DataDir, "playdays.txt");   // minutes played per calendar day, for the heatmap & streaks
-  static readonly Dictionary<string, Entry> entries = new Dictionary<string, Entry>();
-  static readonly Dictionary<string, double> days = new Dictionary<string, double>();   // "yyyy-MM-dd" -> minutes
-  static bool loaded;
-  static readonly object gate = new object();
-
-  static void Load() {
-    if (loaded) return;
-    loaded = true;
-    Program.Try(() => {
-      if (!File.Exists(file)) return;
-      foreach (var line in File.ReadAllLines(file)) {
-        var p = line.Split('|');
-        long ticks; double minutes;
-        if (p.Length < 3 || !long.TryParse(p[1], out ticks) || !double.TryParse(p[2], NumberStyles.Float, CultureInfo.InvariantCulture, out minutes)) continue;
-        entries[p[0]] = new Entry { Last = new DateTime(ticks, DateTimeKind.Local), Minutes = minutes };
-      }
-    });
-    Program.Try(() => {
-      if (!File.Exists(dayFile)) return;
-      foreach (var line in File.ReadAllLines(dayFile)) {
-        var p = line.Split('|');
-        double minutes;
-        if (p.Length < 2 || !double.TryParse(p[1], NumberStyles.Float, CultureInfo.InvariantCulture, out minutes)) continue;
-        days[p[0]] = minutes;
-      }
-    });
-  }
-
-  static void Save() {
-    Program.Try(() => File.WriteAllLines(file, entries.Select(e => e.Key + "|" + e.Value.Last.Ticks + "|" + e.Value.Minutes.ToString("0.#", CultureInfo.InvariantCulture)).ToArray()));
-  }
-
-  static void SaveDays() {
-    Program.Try(() => File.WriteAllLines(dayFile, days.OrderBy(d => d.Key).Select(d => d.Key + "|" + d.Value.ToString("0.#", CultureInfo.InvariantCulture)).ToArray()));
-  }
-
-  // Minutes played per day, keyed by date, for the days on or after 'from'. Snapshot; safe to read on the UI thread.
-  public static Dictionary<DateTime, double> DaysFrom(DateTime from) {
-    var outp = new Dictionary<DateTime, double>();
-    lock (gate) {
-      Load();
-      foreach (var kv in days) {
-        DateTime d;
-        if (DateTime.TryParseExact(kv.Key, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out d) && d.Date >= from.Date) outp[d.Date] = kv.Value;
-      }
+static class PlayHistory
+{
+    class Entry
+    {
+        public DateTime Last;
+        public double Minutes;
     }
-    return outp;
-  }
 
-  // Fills in LastPlayed and minutes for a freshly scanned list
-  public static void Apply(IEnumerable<Game> games) {
-    lock (gate) {
-      Load();
-      foreach (var g in games) {
-        Entry e;
-        if (!entries.TryGetValue(g.Key, out e)) continue;
-        if (!g.LastPlayed.HasValue || e.Last > g.LastPlayed.Value) g.LastPlayed = e.Last;
-        g.OwnMinutes = e.Minutes;
-      }
+    static readonly string file = Path.Combine(Program.DataDir, "played.txt");
+    static readonly string dayFile = Path.Combine(Program.DataDir, "playdays.txt"); // minutes played per calendar day, for the heatmap & streaks
+    static readonly Dictionary<string, Entry> entries = new Dictionary<string, Entry>();
+    static readonly Dictionary<string, double> days = new Dictionary<string, double>(); // "yyyy-MM-dd" -> minutes
+    static bool loaded;
+    static readonly object gate = new object();
+
+    static void Load()
+    {
+        if (loaded)
+            return;
+        loaded = true;
+        Program.Try(() =>
+        {
+            if (!File.Exists(file))
+                return;
+            foreach (var line in File.ReadAllLines(file))
+            {
+                var p = line.Split('|');
+                long ticks;
+                double minutes;
+                if (
+                    p.Length < 3
+                    || !long.TryParse(p[1], out ticks)
+                    || !double.TryParse(p[2], NumberStyles.Float, CultureInfo.InvariantCulture, out minutes)
+                )
+                    continue;
+                entries[p[0]] = new Entry { Last = new DateTime(ticks, DateTimeKind.Local), Minutes = minutes };
+            }
+        });
+        Program.Try(() =>
+        {
+            if (!File.Exists(dayFile))
+                return;
+            foreach (var line in File.ReadAllLines(dayFile))
+            {
+                var p = line.Split('|');
+                double minutes;
+                if (p.Length < 2 || !double.TryParse(p[1], NumberStyles.Float, CultureInfo.InvariantCulture, out minutes))
+                    continue;
+                days[p[0]] = minutes;
+            }
+        });
     }
-  }
 
-  static string beforeKey; static DateTime? before;       // when the game that was started last had been played before that
-  // Started by accident and stopped: it wasn't played after all
-  public static void NotPlayed(Game g) {
-    lock (gate) {
-      if (beforeKey != g.Key) return; beforeKey = null; g.LastPlayed = before; Entry e; if (!entries.TryGetValue(g.Key, out e)) return;
-      if (before == null) entries.Remove(g.Key); else e.Last = before.Value; Save();
+    static void Save()
+    {
+        Program.Try(
+            () =>
+                File.WriteAllLines(
+                    file,
+                    entries
+                        .Select(e => e.Key + "|" + e.Value.Last.Ticks + "|" + e.Value.Minutes.ToString("0.#", CultureInfo.InvariantCulture))
+                        .ToArray()
+                )
+        );
     }
-  }
-  public static void Started(Game g) {
-    lock (gate) {
-      Load(); beforeKey = g.Key; before = g.LastPlayed;
-      Entry e;
-      if (!entries.TryGetValue(g.Key, out e)) entries[g.Key] = e = new Entry();
-      e.Last = DateTime.Now; g.LastPlayed = e.Last;
-      Save();
+
+    static void SaveDays()
+    {
+        Program.Try(
+            () =>
+                File.WriteAllLines(
+                    dayFile,
+                    days.OrderBy(d => d.Key).Select(d => d.Key + "|" + d.Value.ToString("0.#", CultureInfo.InvariantCulture)).ToArray()
+                )
+        );
     }
-  }
 
-  public static void Finished(Game g, TimeSpan played) {
-    lock (gate) {
-      Load();
-      Entry e;
-      if (!entries.TryGetValue(g.Key, out e)) entries[g.Key] = e = new Entry();
-      double mins = Math.Max(0, played.TotalMinutes);
-      e.Last = DateTime.Now; e.Minutes += mins;
-      g.LastPlayed = e.Last; g.OwnMinutes = e.Minutes; if (g.SteamMinutes > 0) g.SteamMinutes += mins; if (g.Store == "Steam") SteamOwned.AskAgain();
-      Save();
-      if (mins > 0) { var key = DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture); double had; days.TryGetValue(key, out had); days[key] = had + mins; SaveDays(); }
+    // Minutes played per day, keyed by date, for the days on or after 'from'. Snapshot; safe to read on the UI thread.
+    public static Dictionary<DateTime, double> DaysFrom(DateTime from)
+    {
+        var outp = new Dictionary<DateTime, double>();
+        lock (gate)
+        {
+            Load();
+            foreach (var kv in days)
+            {
+                DateTime d;
+                if (
+                    DateTime.TryParseExact(kv.Key, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out d)
+                    && d.Date >= from.Date
+                )
+                    outp[d.Date] = kv.Value;
+            }
+        }
+        return outp;
     }
-  }
 
-  // "Played today", "Played 3 days ago", "Played Nov 3"
-  public static string Relative(DateTime when) {
-    var days = (DateTime.Today - when.Date).Days;
-    if (days <= 0) return "Played today";
-    if (days == 1) return "Played yesterday";
-    if (days < 7) return "Played " + days + " days ago";
-    if (days < 35) { int w = days / 7; return "Played " + w + (w == 1 ? " week ago" : " weeks ago"); }
-    return "Played " + when.ToString(when.Year == DateTime.Today.Year ? "MMM d" : "MMM d, yyyy");
-  }
+    // Fills in LastPlayed and minutes for a freshly scanned list
+    public static void Apply(IEnumerable<Game> games)
+    {
+        lock (gate)
+        {
+            Load();
+            foreach (var g in games)
+            {
+                Entry e;
+                if (!entries.TryGetValue(g.Key, out e))
+                    continue;
+                if (!g.LastPlayed.HasValue || e.Last > g.LastPlayed.Value)
+                    g.LastPlayed = e.Last;
+                g.OwnMinutes = e.Minutes;
+            }
+        }
+    }
 
-  public static string Duration(double minutes) {
-    var t = TimeSpan.FromMinutes(minutes);
-    return t.TotalHours >= 1 ? (int)t.TotalHours + "h " + t.Minutes + "m" : Math.Max(1, (int)Math.Round(t.TotalMinutes)) + "m";
-  }
+    static string beforeKey;
+    static DateTime? before; // when the game that was started last had been played before that
+
+    // Started by accident and stopped: it wasn't played after all
+    public static void NotPlayed(Game g)
+    {
+        lock (gate)
+        {
+            if (beforeKey != g.Key)
+                return;
+            beforeKey = null;
+            g.LastPlayed = before;
+            Entry e;
+            if (!entries.TryGetValue(g.Key, out e))
+                return;
+            if (before == null)
+                entries.Remove(g.Key);
+            else
+                e.Last = before.Value;
+            Save();
+        }
+    }
+
+    public static void Started(Game g)
+    {
+        lock (gate)
+        {
+            Load();
+            beforeKey = g.Key;
+            before = g.LastPlayed;
+            Entry e;
+            if (!entries.TryGetValue(g.Key, out e))
+                entries[g.Key] = e = new Entry();
+            e.Last = DateTime.Now;
+            g.LastPlayed = e.Last;
+            Save();
+        }
+    }
+
+    public static void Finished(Game g, TimeSpan played)
+    {
+        lock (gate)
+        {
+            Load();
+            Entry e;
+            if (!entries.TryGetValue(g.Key, out e))
+                entries[g.Key] = e = new Entry();
+            double mins = Math.Max(0, played.TotalMinutes);
+            e.Last = DateTime.Now;
+            e.Minutes += mins;
+            g.LastPlayed = e.Last;
+            g.OwnMinutes = e.Minutes;
+            if (g.SteamMinutes > 0)
+                g.SteamMinutes += mins;
+            if (g.Store == "Steam")
+                SteamOwned.AskAgain();
+            Save();
+            if (mins > 0)
+            {
+                var key = DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                double had;
+                days.TryGetValue(key, out had);
+                days[key] = had + mins;
+                SaveDays();
+            }
+        }
+    }
+
+    // "Played today", "Played 3 days ago", "Played Nov 3"
+    public static string Relative(DateTime when)
+    {
+        var days = (DateTime.Today - when.Date).Days;
+        if (days <= 0)
+            return "Played today";
+        if (days == 1)
+            return "Played yesterday";
+        if (days < 7)
+            return "Played " + days + " days ago";
+        if (days < 35)
+        {
+            int w = days / 7;
+            return "Played " + w + (w == 1 ? " week ago" : " weeks ago");
+        }
+        return "Played " + when.ToString(when.Year == DateTime.Today.Year ? "MMM d" : "MMM d, yyyy");
+    }
+
+    public static string Duration(double minutes)
+    {
+        var t = TimeSpan.FromMinutes(minutes);
+        return t.TotalHours >= 1 ? (int)t.TotalHours + "h " + t.Minutes + "m" : Math.Max(1, (int)Math.Round(t.TotalMinutes)) + "m";
+    }
 }

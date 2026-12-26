@@ -1,6 +1,7 @@
 // Netbeast Setup - a small, self-contained installer. It carries Netbeast.exe inside it and, when run, copies it to a
 // per-user folder (no administrator rights needed), makes Start Menu and optional Desktop shortcuts, registers an
-// uninstaller in "Apps & features", and can turn on Start with Windows. Running it with /uninstall removes all of that.
+// uninstaller in "Apps & features", and can turn on Start with Windows. Running it with /uninstall removes all of that,
+// and /quiet installs without a window (winget uses that).
 // Written as its own tiny .NET app so people need nothing else installed to use it.
 using System;
 using System.Diagnostics;
@@ -31,8 +32,26 @@ static class Setup {
     Application.EnableVisualStyles();
     Application.SetCompatibleTextRenderingDefault(false);
     if (args.Any(a => a.Equals("/uninstall", StringComparison.OrdinalIgnoreCase))) { Uninstaller.Run(args); return; }
+    if (args.Any(a => a.Equals("/quiet", StringComparison.OrdinalIgnoreCase))) { Environment.Exit(Quiet(args)); return; }
     Application.Run(new InstallForm());
   }
+
+  // Without a window, for winget and scripts: /quiet, and /dir "folder" for another place. 0: done. 1: it failed (the reason goes to the output)
+  // An update keeps what was picked before: the folder, the Desktop shortcut and Start with Windows
+  static int Quiet(string[] args) {
+    try {
+      string had = null; bool starts = false;
+      Try(() => { using (var k = Registry.CurrentUser.OpenSubKey(UninstallKey)) if (k != null) had = k.GetValue("InstallLocation") as string; });
+      Try(() => { using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) starts = k != null && k.GetValue(RunName) != null; });
+      var dir = Uninstaller.Arg(args, "/dir");
+      if (string.IsNullOrWhiteSpace(dir)) dir = string.IsNullOrWhiteSpace(had) ? DefaultDir : had;
+      bool desktop = string.IsNullOrWhiteSpace(had) || File.Exists(DesktopLink);
+      Install(Path.GetFullPath(dir), desktop, starts);
+      if (!WebView2Installed()) Try(InstallWebView2);
+      return 0;
+    } catch (Exception x) { Console.Error.WriteLine("Couldn't install: " + x.Message); return 1; }
+  }
+  static string DesktopLink { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), AppName + ".lnk"); } }
 
   // ---------- installing ----------
   public static void Install(string dir, bool desktop, bool startWithWindows) {
@@ -50,7 +69,7 @@ static class Setup {
     // Start Menu shortcut (and optional Desktop shortcut)
     var start = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
     Shortcut(Path.Combine(start, AppName + ".lnk"), exe, dir, "Your game hub");
-    var deskLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), AppName + ".lnk");
+    var deskLnk = DesktopLink;
     if (desktop) Shortcut(deskLnk, exe, dir, "Your game hub"); else Try(() => File.Delete(deskLnk));
 
     // Start with Windows (the same entry Netbeast itself writes)
@@ -71,7 +90,7 @@ static class Setup {
       k.SetValue("NoModify", 1, RegistryValueKind.DWord);
       k.SetValue("NoRepair", 1, RegistryValueKind.DWord);
       try { k.SetValue("EstimatedSize", (int)(new FileInfo(exe).Length / 1024), RegistryValueKind.DWord); } catch { }
-      k.SetValue("URLInfoAbout", "https://github.com/netbeastgaming/netbeast");
+      k.SetValue("URLInfoAbout", "https://github.com/netbeastgaming/Netbeast-Game-Launcher");
     }
   }
 
@@ -248,7 +267,7 @@ static class Setup {
         catch { System.Threading.Thread.Sleep(500); }
       }
     }
-    static string Arg(string[] args, string name) {
+    public static string Arg(string[] args, string name) {
       for (int i = 0; i < args.Length - 1; i++) if (args[i].Equals(name, StringComparison.OrdinalIgnoreCase)) return args[i + 1];
       return null;
     }
