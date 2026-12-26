@@ -210,7 +210,7 @@ The official build also carries Discord's Social SDK, unmodified, under Discord'
 
 ## License
 
-Netbeast's own code is open source under the [MIT License](LICENSE). The third-party components above keep their own licenses. Game names, covers and logos belong to their owners.
+Netbeast's own code is open source under the [GNU General Public License, version 3 or later](LICENSE), with an additional permission for the Microsoft WebView2 and Discord SDK files it's built with: see [LICENSE-EXCEPTION.md](LICENSE-EXCEPTION.md). If you pass on a changed Netbeast, you publish your changes under the same licence. Versions up to 1.5 were published under the MIT License. The third-party components above keep their own licenses. Game names, covers and logos belong to their owners.
 
 ## Code signing policy
 
