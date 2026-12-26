@@ -59,7 +59,7 @@ PublisherSupportUrl: $REPO/issues
 PrivacyUrl: $REPO/blob/main/PRIVACY.md
 PackageName: Netbeast Gaming Launcher
 PackageUrl: $REPO
-License: MIT
+License: GPL-3.0-or-later
 LicenseUrl: $REPO/blob/main/LICENSE
 ShortDescription: All your PC games in one place, from every launcher.
 Description: Finds the games you have from Steam, Epic Games, GOG, Xbox, Ubisoft, EA, Battle.net and more, and starts them from one library. With cover art, controller support, playtime stats, save backups and optional streaming tools.
