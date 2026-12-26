@@ -16,8 +16,26 @@ static class CrashReport
         get { return LogFile; }
     }
 
+    // On Linux an older drawing library (Mono's, as Ubuntu 22.04 has it) can't draw some shapes. That one piece isn't drawn: it's
+    // noted once in drawing.log, and it's not a crash
+    public static bool DrawingOnly(Exception x)
+    {
+        return Program.OnMono && x != null && (x.Message ?? "").Contains("GDI+ status") && (x.StackTrace ?? "").Contains("OnPaint");
+    }
+
+    static bool drawingNoted;
+
     public static void Handle(Exception x, string source)
     {
+        if (DrawingOnly(x))
+        {
+            if (!drawingNoted)
+            {
+                drawingNoted = true;
+                Program.Try(() => Program.Log("drawing.log", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + Scrub(x.ToString())));
+            }
+            return;
+        }
         if (System.Threading.Interlocked.Exchange(ref handling, 1) == 1)
             return;
         string report = "";
