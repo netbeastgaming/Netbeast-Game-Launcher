@@ -9,20 +9,29 @@ static class Soft
     // Rounds a control's corners by painting what's behind it over them (smooth edges, and no cut-out window region to keep up to date)
     public static void Corners(Graphics g, Control c, float radius)
     {
-        if (c.Parent == null || c.Width < 4 || c.Height < 4)
+        if (square || c.Parent == null || c.Width < 4 || c.Height < 4)
             return;
         var was = g.SmoothingMode;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        using (var shape = Theme.Round(new RectangleF(-0.5f, -0.5f, c.Width, c.Height), radius))
-        using (var outside = new GraphicsPath(FillMode.Alternate))
-        using (var back = new SolidBrush(c.Parent.BackColor))
+        try
         {
-            outside.AddRectangle(new RectangleF(-2, -2, c.Width + 4, c.Height + 4));
-            outside.AddPath(shape, false);
-            g.FillPath(back, outside);
+            using (var shape = Theme.Round(new RectangleF(-0.5f, -0.5f, c.Width, c.Height), radius))
+            using (var outside = new GraphicsPath(FillMode.Alternate))
+            using (var back = new SolidBrush(c.Parent.BackColor))
+            {
+                outside.AddRectangle(new RectangleF(-2, -2, c.Width + 4, c.Height + 4));
+                outside.AddPath(shape, false);
+                g.FillPath(back, outside);
+            }
+        }
+        catch (Exception)
+        {
+            square = true; // an older drawing library on Linux (Ubuntu 22.04's) can't fill this shape: square corners there, not a crash
         }
         g.SmoothingMode = was;
     }
+
+    static bool square;
 }
 
 class SoftButton : Button
