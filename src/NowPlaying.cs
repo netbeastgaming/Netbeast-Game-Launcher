@@ -217,6 +217,7 @@ static class PlayTracker
                 Pending = starting.G;
             else
                 SetWait(null);
+            PlayHistory.Opened(p.G);
             var was = open.LastOrDefault();
             open.Add(p);
             if (was != null)
@@ -600,6 +601,8 @@ static class PlayTracker
                 {
                     if (p.Over)
                         return;
+                    if (!quit && names.Count > 0)
+                        PlayHistory.NotPlayed(g); // it never opened, so it wasn't played
                     Drop(null);
                     if (open.Count == 0)
                         Nothing(null);

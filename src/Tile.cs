@@ -135,6 +135,8 @@ class GameTile : Control
     {
         if (!onlySparks)
             selfOk = false;
+        if (!onlySparks && !stepping)
+            overOk = false; // (a new frame of a moving cover, or a spark, leaves what lies over the picture as it is)
         base.OnInvalidated(e);
     }
 
@@ -144,6 +146,11 @@ class GameTile : Control
         {
             self.Dispose();
             self = null;
+        }
+        if (disposing && over != null)
+        {
+            over.Dispose();
+            over = null;
         }
         if (disposing && moving != null)
         {
@@ -162,19 +169,18 @@ class GameTile : Control
         }
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        var frame = moving != null ? moving.Frame(Width, Height) : null;
+        if (frame != null)
+        {
+            DrawMoving(g, frame);
+            return;
+        }
         g.Clear(Theme.Bg);
         var box = new RectangleF(1, 1, Width - 3, Height - 3);
         using (var shape = Theme.Round(box, 12))
         {
             g.SetClip(shape);
-            var frame = moving != null ? moving.Frame() : null;
-            if (frame != null)
-            {
-                g.InterpolationMode = InterpolationMode.Bilinear; // drawn many times a second: the quick way
-                g.DrawImage(frame, 0, 0, Width, Height);
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            }
-            else if (Game.Cover != null)
+            if (Game.Cover != null)
                 g.DrawImage(Game.Cover, 0, 0, Width, Height);
             else
             {
@@ -198,6 +204,80 @@ class GameTile : Control
                         );
                 }
             }
+            Over(g, shape);
+        }
+    }
+
+    // A cover that moves is drawn many times a second. Everything that lies over the picture (the shade, name, pills, border and the
+    // rounded corners) is kept as one ready-made layer, made again only when the tile was asked to redraw for another reason than a
+    // new frame (and once a second, to be sure). A frame is then two plain copies: the picture, already at the tile's size, and the layer.
+    Bitmap over;
+    bool overOk,
+        stepping;
+    long overAt;
+
+    // (the window's thread) The next frame of its moving cover is ready
+    public void FrameReady()
+    {
+        stepping = true;
+        try
+        {
+            Invalidate();
+        }
+        finally
+        {
+            stepping = false;
+        }
+    }
+
+    void DrawMoving(Graphics g, Bitmap frame)
+    {
+        long t = MovingCovers.Clock;
+        if (over == null || over.Width != Width || over.Height != Height)
+        {
+            if (over != null)
+                over.Dispose();
+            over = new Bitmap(Math.Max(1, Width), Math.Max(1, Height), System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+            overOk = false;
+        }
+        if (!overOk || t - overAt > 1000)
+        {
+            using (var og = Graphics.FromImage(over))
+            {
+                og.Clear(Color.Transparent);
+                og.SmoothingMode = SmoothingMode.AntiAlias;
+                og.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                og.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit; // (the kind that works with nothing behind it yet)
+                var box = new RectangleF(1, 1, Width - 3, Height - 3);
+                using (var shape = Theme.Round(box, 12))
+                {
+                    using (var outside = new GraphicsPath(FillMode.Alternate))
+                    using (var b = new SolidBrush(Theme.Bg))
+                    {
+                        outside.AddRectangle(new Rectangle(-1, -1, Width + 2, Height + 2));
+                        outside.AddPath(shape, false);
+                        og.FillPath(b, outside);
+                    }
+                    og.SetClip(shape);
+                    Over(og, shape);
+                }
+            }
+            overOk = true;
+            overAt = t;
+        }
+        bool same = frame.Width == Width && frame.Height == Height;
+        g.InterpolationMode = same ? InterpolationMode.NearestNeighbor : InterpolationMode.Bilinear;
+        g.CompositingMode = CompositingMode.SourceCopy;
+        g.DrawImage(frame, 0, 0, Width, Height);
+        g.CompositingMode = CompositingMode.SourceOver;
+        g.InterpolationMode = InterpolationMode.NearestNeighbor;
+        g.DrawImage(over, 0, 0, Width, Height);
+    }
+
+    // What lies over the cover's picture. The clip is the tile's rounded shape when this starts
+    void Over(Graphics g, GraphicsPath shape)
+    {
+        {
             using (
                 var shade = new LinearGradientBrush(
                     new RectangleF(0, Height - 118, Width, 121),

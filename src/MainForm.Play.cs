@@ -170,6 +170,7 @@ partial class MainForm
             return false;
         Sfx.Select();
         status.Text = "Stopped " + g.Name + ".";
+        LauncherCloser.NeverMind(g); // its launcher goes too, when nothing else needs it
         LaunchStop.Watch(
             g,
             closed =>

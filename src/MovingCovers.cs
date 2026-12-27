@@ -89,9 +89,18 @@ class MovingCover
             using (var s = new MemoryStream(f[i]))
             using (var raw = Image.FromStream(s))
             {
-                b = new Bitmap(raw.Width, raw.Height, PixelFormat.Format32bppPArgb);
+                // made at the tile's size here, off the window's thread, so drawing it is a plain copy
+                int w = wantW > 0 ? wantW : raw.Width,
+                    h = wantH > 0 ? wantH : raw.Height;
+                b = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
                 using (var g = Graphics.FromImage(b))
-                    g.DrawImage(raw, 0, 0, raw.Width, raw.Height);
+                using (var edge = new ImageAttributes())
+                {
+                    edge.SetWrapMode(System.Drawing.Drawing2D.WrapMode.TileFlipXY); // (no pale line along the edges)
+                    g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
+                    g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
+                    g.DrawImage(raw, new Rectangle(0, 0, w, h), 0, 0, raw.Width, raw.Height, GraphicsUnit.Pixel, edge);
+                }
             }
         }
         catch
@@ -108,9 +117,18 @@ class MovingCover
     }
 
     // (the window's thread) The frame to draw. Null: none yet, the still cover is drawn
-    public Bitmap Frame()
+    volatile int wantW,
+        wantH; // its tile's size
+
+    public Bitmap Frame(int w, int h)
     {
         Seen = MovingCovers.Clock;
+        if (w != wantW || h != wantH)
+        {
+            wantW = w;
+            wantH = h;
+            at = -1; // the next one is made at the new size
+        }
         var n = Interlocked.Exchange(ref next, null);
         if (n != null)
         {
@@ -414,7 +432,12 @@ static class MovingCovers
                         foreach (var c in drawn)
                         {
                             var o = c.Owner;
-                            if (o != null && !o.IsDisposed)
+                            var tile = o as GameTile;
+                            if (o == null || o.IsDisposed)
+                                continue;
+                            if (tile != null)
+                                tile.FrameReady(); // (only the picture changed)
+                            else
                                 o.Invalidate();
                         }
                     },

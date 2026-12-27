@@ -25,6 +25,50 @@ static class RuleTests
         GogFriendsList();
         ReviewScores();
         CoversThatMove();
+        OneWatchPerGame();
+        SpotifyTriedAgain();
+        StoppedStartIsNotPlayed();
+    }
+
+    static void SpotifyTriedAgain()
+    {
+        Check.That("the Spotify player is asked for again when Spotify's server doesn't give it", SpotifyRetry.Failed(504, "https://open.spotify.com/embed/playlist/abc?theme=0") && SpotifyRetry.Failed(429, "https://open.spotify.com/embed/track/abc"));
+        Check.That("not for a song or picture inside it, another site, or an answer that's fine", !SpotifyRetry.Failed(504, "https://open.spotify.com/embed/playlist/abc/more") && !SpotifyRetry.Failed(504, "https://example.com/embed/playlist/abc") && !SpotifyRetry.Failed(200, "https://open.spotify.com/embed/playlist/abc") && !SpotifyRetry.Failed(404, "https://open.spotify.com/embed/playlist/abc") && !SpotifyRetry.Failed(504, null));
+        Check.That("after 5, 15 and 30 seconds, then once a minute", SpotifyRetry.Wait(0) == 5 && SpotifyRetry.Wait(1) == 15 && SpotifyRetry.Wait(2) == 30 && SpotifyRetry.Wait(3) == 60 && SpotifyRetry.Wait(40) == 60);
+    }
+
+    static void StoppedStartIsNotPlayed()
+    {
+        var old = new DateTime(2026, 3, 1, 12, 0, 0);
+        var g = new Game { Store = "Steam", AppId = "t-notplayed", Name = "Not played", LastPlayed = old };
+        PlayHistory.Started(g);
+        PlayHistory.Started(g); // Play pressed twice
+        Check.That("a game that's on its way counts as played now", g.LastPlayed.Value > old);
+        PlayHistory.NotPlayed(g);
+        Check.That("stopped before it opened: when it was last played is as before, also after pressing Play twice", g.LastPlayed == old);
+        var fresh = new Game { Store = "Steam", AppId = "t-notplayed2", Name = "Never played" };
+        PlayHistory.Started(fresh);
+        PlayHistory.NotPlayed(fresh);
+        Check.That("and one never played stays never played", fresh.LastPlayed == null);
+        PlayHistory.Apply(new[] { fresh });
+        Check.That("also after the library is read again", fresh.LastPlayed == null);
+        PlayHistory.Started(g);
+        PlayHistory.Opened(g);
+        PlayHistory.NotPlayed(g);
+        Check.That("once it has opened, it was played", g.LastPlayed.Value > old);
+        Check.That("launchers that start with Windows are closed too, unless you turn that off", Settings.CloseStartupLaunchers);
+    }
+
+    static void OneWatchPerGame()
+    {
+        Check.That("a launcher is watched once for a game, however often the game is started", LauncherCloser.Claim("Steam", "steam:1") && !LauncherCloser.Claim("Steam", "steam:1"));
+        Check.That("another game, or another launcher, is a watch of its own", LauncherCloser.Claim("Steam", "steam:2") && LauncherCloser.Claim("Ubisoft", "steam:1"));
+        LauncherCloser.Release("Steam", "steam:1");
+        Check.That("and again once the first watch is over", LauncherCloser.Claim("Steam", "steam:1"));
+        foreach (var k in new[] { "steam:1", "steam:2" })
+            LauncherCloser.Release("Steam", k);
+        LauncherCloser.Release("Ubisoft", "steam:1");
+        Check.That("a game nobody stopped isn't taken for stopped", !LauncherCloser.Stopped("steam:9", false));
     }
 
     static void CoversThatMove()

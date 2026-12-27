@@ -10,6 +10,40 @@ using Microsoft.Win32;
 static class LauncherCloser
 {
     static readonly List<string> watching = new List<string>();
+    static readonly HashSet<string> watched = new HashSet<string>(); // one watch per launcher and game, however often it's started
+
+    // False: this game is watched for this launcher already. (Two watches of one game each took the other for another game using
+    // the launcher, and both left it open)
+    internal static bool Claim(string store, string game)
+    {
+        lock (watching)
+            return watched.Add(store + "|" + game);
+    }
+
+    internal static void Release(string store, string game)
+    {
+        lock (watching)
+            watched.Remove(store + "|" + game);
+    }
+
+    static readonly HashSet<string> stopped = new HashSet<string>(); // games whose start you stopped: their launcher isn't waited on
+
+    // You stopped a game before it opened: its launcher isn't kept for it any longer (it was, for a quarter of an hour)
+    public static void NeverMind(Game g)
+    {
+        if (g == null || Program.Linux)
+            return;
+        lock (watching)
+            stopped.Add(g.Key);
+        LauncherCheck.Done(g.Store);
+    }
+
+    internal static bool Stopped(string game, bool forget)
+    {
+        lock (watching)
+            return forget ? stopped.Remove(game) : stopped.Contains(game);
+    }
+
     static readonly string[] skip = { "setup", "crash", "redist", "unins", "prereq", "helper", "report", "anticheat" };
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -476,83 +510,98 @@ static class LauncherCloser
         if (g.Target != null && g.Target.StartsWith("heroic://"))
             return; // Heroic isn't one of the launchers Netbeast closes
         LauncherCheck.Use(store, 1);
+        Stopped(g.Key, true); // started (again): what was stopped before doesn't count
+        if (!Claim(store, g.Key))
+            return;
         var dir = g.Folder;
         var t = new Thread(
             () =>
                 Program.Try(() =>
                 {
-                    if (dir == null || !Directory.Exists(dir))
-                        return;
-                    var names = new DirectoryInfo(dir)
-                        .EnumerateFiles("*.exe", SearchOption.AllDirectories)
-                        .Select(f => Path.GetFileNameWithoutExtension(f.Name))
-                        .Where(n => !skip.Any(x => n.ToLowerInvariant().Contains(x)))
-                        .Distinct()
-                        .ToArray();
-                    if (names.Length == 0)
-                        return;
-                    Func<bool> running = () => names.Any(n => Process.GetProcessesByName(n).Length > 0);
-                    lock (watching)
-                        watching.Add(store);
                     try
                     {
-                        // wait up to 15 minutes for the game to start (updates, sign-ins)
-                        for (int i = 0; !running(); i++)
-                        {
-                            if (PlayTracker.Wait != null && PlayTracker.Wait.Game == g && PlayTracker.Wait.Busy)
-                                i = 0;
-                            if (i > 180)
-                                return;
-                            Thread.Sleep(5000);
-                        }
-                        // then wait until it has been closed for half a minute (some games close and start again; saves are uploaded)
-                        for (int gone = 0; gone < 10; gone++)
-                        {
-                            Thread.Sleep(3000);
-                            if (running())
-                                gone = -1;
-                        }
-                        // Steam goes on updating other games after you stop playing: it's closed when that's done, not halfway
-                        if (store == "Steam" && Settings.AutoClose)
-                            for (
-                                int i = 0;
-                                i < 1080 && (running() || GameUpdate.SteamWorking() || SteamDock.InUse || SteamStorePage.InUse);
-                                i++
-                            )
-                                Thread.Sleep(10000); // (nor in the middle of a chat)
-                        bool others;
+                        if (dir == null || !Directory.Exists(dir))
+                            return;
+                        var names = new DirectoryInfo(dir)
+                            .EnumerateFiles("*.exe", SearchOption.AllDirectories)
+                            .Select(f => Path.GetFileNameWithoutExtension(f.Name))
+                            .Where(n => !skip.Any(x => n.ToLowerInvariant().Contains(x)))
+                            .Distinct()
+                            .ToArray();
+                        if (names.Length == 0)
+                            return;
+                        Func<bool> running = () => names.Any(n => Process.GetProcessesByName(n).Length > 0);
                         lock (watching)
-                            others = watching.Count(x => x == store) > 1;
-                        if (Settings.AutoClose && !others)
+                            watching.Add(store);
+                        try
                         {
-                            int n = Close(store);
-                            Thread.Sleep(8000);
-                            Log(
-                                store
-                                    + " after "
-                                    + g.Name
-                                    + ": "
-                                    + (
-                                        n == 0 ? "nothing to close"
-                                        : IsOpen(store) ? "asked to close, still open"
-                                        : "closed"
-                                    )
-                            );
+                            // wait up to 15 minutes for the game to start (updates, sign-ins)
+                            for (int i = 0; !running(); i++)
+                            {
+                                if (PlayTracker.Wait != null && PlayTracker.Wait.Game == g && PlayTracker.Wait.Busy)
+                                    i = 0;
+                                if (i > 180)
+                                    return;
+                                if (Stopped(g.Key, false))
+                                {
+                                    Log(store + " after " + g.Name + ": you stopped it before it opened");
+                                    return;
+                                }
+                                Thread.Sleep(5000);
+                            }
+                            // then wait until it has been closed for half a minute (some games close and start again; saves are uploaded)
+                            for (int gone = 0; gone < 10; gone++)
+                            {
+                                Thread.Sleep(3000);
+                                if (running())
+                                    gone = -1;
+                            }
+                            // Steam goes on updating other games after you stop playing: it's closed when that's done, not halfway
+                            if (store == "Steam" && Settings.AutoClose)
+                                for (
+                                    int i = 0;
+                                    i < 1080 && (running() || GameUpdate.SteamWorking() || SteamDock.InUse || SteamStorePage.InUse);
+                                    i++
+                                )
+                                    Thread.Sleep(10000); // (nor in the middle of a chat)
+                            bool others;
+                            lock (watching)
+                                others = watching.Count(x => x == store) > 1;
+                            if (Settings.AutoClose && !others)
+                            {
+                                int n = Close(store);
+                                Thread.Sleep(8000);
+                                Log(
+                                    store
+                                        + " after "
+                                        + g.Name
+                                        + ": "
+                                        + (
+                                            n == 0 ? "nothing to close"
+                                            : IsOpen(store) ? "asked to close, still open"
+                                            : "closed"
+                                        )
+                                );
+                            }
+                            else
+                                Log(
+                                    store
+                                        + " after "
+                                        + g.Name
+                                        + ": left open ("
+                                        + (others ? "another game is using it" : "turned off in Settings")
+                                        + ")"
+                                );
                         }
-                        else
-                            Log(
-                                store
-                                    + " after "
-                                    + g.Name
-                                    + ": left open ("
-                                    + (others ? "another game is using it" : "turned off in Settings")
-                                    + ")"
-                            );
+                        finally
+                        {
+                            lock (watching)
+                                watching.Remove(store);
+                        }
                     }
                     finally
                     {
-                        lock (watching)
-                            watching.Remove(store);
+                        Release(store, g.Key);
                     }
                 })
         )
