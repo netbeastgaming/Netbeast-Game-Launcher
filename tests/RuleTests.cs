@@ -30,6 +30,49 @@ static class RuleTests
         StoppedStartIsNotPlayed();
         KeysInOnePlace();
         FramesKeptReady();
+        UndoLastPlay();
+        StopRightAway();
+    }
+
+    static void StopRightAway()
+    {
+        Check.That("the second half of a double-click on Play doesn't stop the game", MainForm.StrayClick(300, 280) && MainForm.StrayClick(2500, 20));
+        Check.That("a click after that does, also when starting kept the window busy for a while", !MainForm.StrayClick(700, 650) && !MainForm.StrayClick(2600, 400));
+    }
+
+    static void UndoLastPlay()
+    {
+        var old = new DateTime(2022, 11, 15, 20, 0, 0);
+        var g = new Game { Store = "Steam", AppId = "t-undo", Name = "Undo me", LastPlayed = old };
+        Check.That("nothing to undo for a game that wasn't played from here", !PlayHistory.CanUndo(g) && !PlayHistory.UndoLast(g));
+        PlayHistory.Started(g);
+        PlayHistory.Opened(g);
+        PlayHistory.Finished(g, TimeSpan.FromMinutes(12));
+        var day = PlayHistory.DaysFrom(DateTime.Today);
+        Check.That("played: counted, and it can be undone", g.LastPlayed.Value > old && g.OwnMinutes >= 12 && PlayHistory.CanUndo(g) && day[DateTime.Today] >= 12);
+        var last = PlayHistory.LastPlay(g);
+        Check.That("what would be undone is known: the minutes and the date before", Math.Abs(last.Item2 - 12) < 0.01 && last.Item3 == old);
+        double dayBefore = day[DateTime.Today];
+        Check.That("undone: the date is as before and the minutes are off the count", PlayHistory.UndoLast(g) && g.LastPlayed == old && g.OwnMinutes < 0.01 && Math.Abs(PlayHistory.DaysFrom(DateTime.Today)[DateTime.Today] - (dayBefore - 12)) < 0.01);
+        Check.That("only once", !PlayHistory.CanUndo(g) && !PlayHistory.UndoLast(g));
+        Check.That("the launcher's date for that play isn't shown either, an older or a later one is", PlayHistory.Undone(g.Key, DateTime.Now.AddMinutes(2)) && !PlayHistory.Undone(g.Key, DateTime.Now.AddHours(1)) && !PlayHistory.Undone("Steam:other", DateTime.Now));
+        g.LastPlayed = DateTime.Now; // what Steam says after a rescan
+        PlayHistory.Apply(new[] { g });
+        Check.That("also after the library is read again", g.LastPlayed == old);
+        var never = new Game { Store = "Steam", AppId = "t-undo2", Name = "Undo me too" };
+        PlayHistory.Started(never);
+        PlayHistory.Opened(never);
+        PlayHistory.Finished(never, TimeSpan.FromSeconds(15));
+        Check.That("one never played before goes back to never played", PlayHistory.UndoLast(never) && never.LastPlayed == null);
+        never.LastPlayed = DateTime.Now;
+        PlayHistory.Apply(new[] { never });
+        Check.That("and stays that way", never.LastPlayed == null);
+        PlayHistory.Started(never);
+        PlayHistory.Opened(never);
+        PlayHistory.Finished(never, TimeSpan.FromMinutes(3));
+        Check.That("played again after that: it counts again", never.LastPlayed != null && PlayHistory.CanUndo(never));
+        uint mod, vk;
+        Check.That("the search key can be one of your own", HotKeys.Parse("Ctrl+Shift+Space", out mod, out vk) && mod == 6 && vk == 0x20 && !HotKeys.Parse("", out mod, out vk));
     }
 
     static void KeysInOnePlace()

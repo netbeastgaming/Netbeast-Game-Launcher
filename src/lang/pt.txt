@@ -743,3 +743,7 @@ Also the search key. = Também é a tecla de busca.
 Also the clip key. = Também é a tecla do clipe.
 Also the voice commands key. = Também é a tecla dos comandos de voz.
 Also the Xbox bridge key. = Também é a tecla da ponte Xbox.
+Opens a small search box over whatever you’re doing. No key set: Netbeast picks one that’s free. = Abre uma pequena busca por cima do que você estiver fazendo. Sem tecla: o Netbeast escolhe uma livre.
+Other apps use this key, and the ones Netbeast tries. = Outros aplicativos usam esta tecla e as que o Netbeast tenta.
+↩  Undo last play… = \u21A9  Desfazer a última jogada\u2026
+Undo last play = Desfazer a última jogada

@@ -1538,31 +1538,13 @@ partial class SettingsWindow : Form
                 ForeColor = Color.FromArgb(255, 190, 120),
                 Font = Theme.Font(9),
             };
-            if (pick != null)
+            var key = new KeyBox(now(), empty) { Location = new Point(18, y + 22), Width = 180 };
+            key.Picked += n =>
             {
-                var key = new KeyBox(now(), empty) { Location = new Point(18, y + 22), Width = 180 };
-                key.Picked += n =>
-                {
-                    pick(n);
-                    all();
-                };
-                box.Controls.Add(key);
-            }
-            else
-            {
-                var shown = new Label
-                {
-                    Location = new Point(18, y + 22),
-                    Size = new Size(180, 23),
-                    TextAlign = ContentAlignment.MiddleCenter,
-                    BackColor = Theme.Panel,
-                    ForeColor = Theme.Dim,
-                    BorderStyle = BorderStyle.FixedSingle,
-                    Font = Theme.Font(9),
-                };
-                says.Add(() => shown.Text = now());
-                box.Controls.Add(shown);
-            }
+                pick(n);
+                all();
+            };
+            box.Controls.Add(key);
             box.Controls.Add(warn);
             says.Add(() => warn.Text = wrong());
             box.Controls.Add(Note(about, 16, y + 50, 448));
@@ -1590,11 +1572,24 @@ partial class SettingsWindow : Form
         const string taken = "Another app uses that key. Pick another.";
         row(
             "Search for a game",
-            () => MainForm.QuickKey == "" ? "None free" : MainForm.QuickKey,
-            false,
-            null,
-            () => MainForm.QuickKey == "" ? "Other apps use the keys Netbeast tries." : "",
-            "Opens a small search box over whatever you\u2019re doing. Netbeast picks this one itself."
+            () => Settings.QuickKey,
+            true,
+            n =>
+            {
+                Settings.QuickKey = n;
+                Settings.Save();
+                Clips.Tell();
+            },
+            () =>
+                MainForm.QuickKey == "" ? "Other apps use this key, and the ones Netbeast tries."
+                : Settings.QuickKey == "" ? "Netbeast picked " + MainForm.QuickKey + "."
+                : twice(Settings.QuickKey, "search")
+                    ?? (
+                        string.Equals(MainForm.QuickKey, Settings.QuickKey, StringComparison.OrdinalIgnoreCase)
+                            ? ""
+                            : "Another app uses that key. Using " + MainForm.QuickKey + "."
+                    ),
+            "Opens a small search box over whatever you\u2019re doing. No key set: Netbeast picks one that\u2019s free."
         );
         row(
             "Keep the moment (clip)",
