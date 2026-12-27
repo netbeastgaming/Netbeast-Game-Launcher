@@ -458,11 +458,42 @@ class FriendsPanel : Panel
             t.Value.BackColor = t.Key == which ? Theme.Accent : Theme.PanelHi;
         foreach (var c in steam)
             c.Visible = which == "Steam";
+        if (chat != null && !chat.IsDisposed)
+        {
+            chat.Visible = which == "Steam" && chat.Controls.Count > 0; // an open chat belongs to the Steam tab
+            if (chat.Visible)
+                chat.BringToFront();
+        }
         foreach (var p in pages)
             if (p.Key == which)
                 p.Value.Open(this);
             else
                 p.Value.Aside(); // kept, so coming back to it is at once; it's closed when the panel is
+    }
+
+    // Where a Steam chat goes: in place of the list, on the Steam tab, until it's closed. Null: the panel isn't showing
+    Panel chat;
+
+    public static Control ChatPlace()
+    {
+        var p = Now;
+        if (p == null || p.IsDisposed || !p.Visible || p.FindForm() == null)
+            return null;
+        if (p.chat == null || p.chat.IsDisposed)
+        {
+            var c = p.chat = new Panel { BackColor = Color.FromArgb(27, 28, 32), Visible = false };
+            p.Host(c);
+            c.ControlRemoved += delegate
+            {
+                if (c.Controls.Count == 0)
+                    c.Visible = false; // closed: the list is back
+            };
+        }
+        if (p.Tab != "Steam")
+            p.Pick("Steam");
+        p.chat.Visible = true;
+        p.chat.BringToFront();
+        return p.chat;
     }
 
     // A page in place of the list

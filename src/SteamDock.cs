@@ -75,6 +75,7 @@ static class SteamDock
                 () => Settings.SteamChatDocked,
                 on => Settings.SteamChatDocked = on
             );
+            d.Inside = FriendsPanel.ChatPlace; // in the friends panel, where the chat was asked for; over the games only when that isn't showing
             hidden = false;
             d.Pane.VisibleChanged += delegate
             {
@@ -123,6 +124,7 @@ static class SteamDock
                 else
                 {
                     var before = new HashSet<IntPtr>(Chats().Select(w => w.Key));
+                    var beforeAny = new HashSet<IntPtr>(Chats(true).Select(w => w.Key));
                     var had = pl.Window;
                     Program.Open("steam://friends/message/" + id);
                     for (int i = 0; i < 160 && found == IntPtr.Zero && mine == asked; i++)
@@ -145,6 +147,8 @@ static class SteamDock
                                 .FirstOrDefault();
                         if (found == IntPtr.Zero && i >= 24 && had != IntPtr.Zero && now.Any(w => w.Key == had))
                             found = had; // the same window, on another tab
+                        if (found == IntPtr.Zero && i >= 24)
+                            found = Chats(true).Where(w => !beforeAny.Contains(w.Key)).Select(w => w.Key).FirstOrDefault(); // a new one that Steam opened tall and narrow
                     }
                     if (found == IntPtr.Zero)
                         why = "Steam didn\u2019t open its chat window. Try again in a moment.";
@@ -179,8 +183,10 @@ static class SteamDock
     }
 
     // Steam's windows that can be a chat: not Steam itself, and not the friends list (tall and narrow)
-    static List<KeyValuePair<IntPtr, string>> Chats()
+    // narrowToo: also a tall and narrow one (a chat that was in the friends panel is that shape, and Steam may open the next one so)
+    static List<KeyValuePair<IntPtr, string>> Chats(bool narrowToo = false)
     {
+        var mine = place != null ? place.Window : IntPtr.Zero;
         return LauncherCloser
             .SteamWindows()
             .Where(w =>
@@ -195,7 +201,7 @@ static class SteamDock
                 )
                     return false;
                 SteamPlace.RECT r;
-                if (SteamPlace.IsIconic(w.Key) || !SteamPlace.GetWindowRect(w.Key, out r))
+                if (narrowToo || w.Key == mine || SteamPlace.IsIconic(w.Key) || !SteamPlace.GetWindowRect(w.Key, out r))
                     return true;
                 int x = r.R - r.L,
                     y = r.B - r.T;
@@ -263,7 +269,11 @@ class SteamPlace : Control
         lastFront;
     bool away;
     int settle,
-        missing;
+        missing,
+        least, // the narrowest Steam lets its window be, once that's been seen
+        wide,
+        wideTimes;
+    Size room;
     Rectangle want,
         got,
         first;
@@ -299,6 +309,7 @@ class SteamPlace : Control
         away = false;
         want = got = Rectangle.Empty;
         settle = missing = 0;
+        room = Size.Empty;
         lastFront = IntPtr.Zero;
         if (IsZoomed(h) || IsIconic(h))
             ShowWindowAsync(h, 9);
@@ -423,6 +434,13 @@ class SteamPlace : Control
             return;
         }
         var target = RectangleToScreen(ClientRectangle);
+        if (target.Size != room)
+        { // its place has another size: what Steam allows is found out again
+            room = target.Size;
+            least = wide = wideTimes = 0;
+        }
+        if (least > target.Width)
+            target = new Rectangle(target.Right - least, target.Y, least, target.Height); // Steam won't make it narrower: its right edge stays in place
         var now = Now();
         bool dragging = (GetAsyncKeyState(1) & 0x8000) != 0;
         if (target != want)
@@ -436,7 +454,21 @@ class SteamPlace : Control
             if (--settle == 3 && now != target)
                 Put(target);
             if (settle == 0)
+            {
                 got = now;
+                if (now.Width > target.Width && now.Width < 2000)
+                { // wider than its place. Slow, or as narrow as Steam lets it be? Asked twice more before that's taken as its narrowest
+                    wideTimes = now.Width == wide ? wideTimes + 1 : 1;
+                    wide = now.Width;
+                    if (wideTimes >= 3)
+                        least = wide;
+                    else
+                    {
+                        settle = 6;
+                        Put(target);
+                    }
+                }
+            }
         } // (it may have a smallest size of its own: that's accepted)
         else if (now != got && !dragging)
         {

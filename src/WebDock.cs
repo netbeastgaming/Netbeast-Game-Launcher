@@ -1,4 +1,4 @@
-// Netbeast - a chat page (Discord, Steam chat) that opens docked in the main window, over the games. "Undock" moves it to a window of its
+// Netbeast - a chat page (Discord, Steam chat) that opens docked in the main window, over the games (a Steam chat: in the friends panel, where it was asked for). "Undock" moves it to a window of its
 // own and "Dock in Netbeast" moves it back, without reloading it: same chat, same call. (No WebView2 types in here, so it's safe to load anywhere.)
 using System;
 using System.Collections.Generic;
@@ -129,6 +129,26 @@ class WebPane : Panel
             );
         }
     }
+
+    // In a place of its own inside another panel (a chat in the friends panel): it can't be undocked there, only closed
+    bool within;
+    public bool Within
+    {
+        get { return within; }
+        set
+        {
+            within = value;
+            if (!value)
+            {
+                move.Visible = true;
+                return;
+            }
+            inMain = false;
+            move.Visible = false;
+            hide.Visible = true;
+            right.Width = 96;
+        }
+    }
     public string Title
     {
         set { title.Text = value; }
@@ -160,6 +180,7 @@ class WebDock
     bool screenFromDock; // a video is on full screen, and goes back to the main window afterwards
     string caption;
     public Action FocusPage; // gives the page the keyboard
+    public Func<Control> Inside; // a place of its own to be in, in place of the main window's dock or a window (null, or it gives null: none)
     public event Action Gone;
 
     // stay: closing its own window only hides it, so a call carries on
@@ -241,7 +262,7 @@ class WebDock
 
     public void Move(bool undock)
     {
-        if (!Alive)
+        if (!Alive || Pane.Within)
             return;
         setWanted(!undock);
         Settings.Save();
@@ -267,7 +288,9 @@ class WebDock
 
     public void PageClosed()
     {
-        if (Pane.InMain)
+        if (Pane.Within)
+            Quit();
+        else if (Pane.InMain)
             Hide();
         else if (window != null && !window.IsDisposed)
             window.Close();
@@ -275,6 +298,35 @@ class WebDock
 
     internal void Place(bool dock)
     {
+        var host = Inside != null ? Inside() : null;
+        bool was = Pane.Within;
+        if (host != null && !host.IsDisposed)
+        {
+            Pane.Within = true;
+            Pane.BarShown = true;
+            if (Pane.Parent != host)
+            {
+                Pane.Visible = false;
+                host.Controls.Add(Pane);
+                Pane.Dock = DockStyle.Fill;
+            }
+            var own = window;
+            window = null;
+            if (own != null && !own.IsDisposed)
+                own.CloseNow(); // empty now
+            Pane.Visible = true;
+            Pane.BringToFront();
+            if (FocusPage != null)
+                Program.Try(FocusPage);
+            return;
+        }
+        if (was)
+        { // its place isn't showing any more: the usual places, then
+            Pane.Visible = false;
+            Pane.Within = false;
+            if (Pane.Parent != null)
+                Pane.Parent.Controls.Remove(Pane);
+        }
         if (dock && Docking.In != null)
         {
             foreach (var d in Docking.All.ToArray())
@@ -320,6 +372,8 @@ class WebDock
     // a stream or video put on full screen: the whole screen, not just the page's part of the main window
     public void FullScreen(bool on)
     {
+        if (Pane.Within)
+            return;
         if (on)
         {
             if (Pane.InMain)

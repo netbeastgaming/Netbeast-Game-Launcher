@@ -32,6 +32,13 @@ static class RuleTests
         FramesKeptReady();
         UndoLastPlay();
         StopRightAway();
+        ChatInThePanel();
+    }
+
+    static void ChatInThePanel()
+    {
+        Check.That("Steam's web chat is shown smaller in the narrow friends panel, so all of it fits", Math.Abs(SteamBrowser.Zoom(364, true) - 364 / 460.0) < 0.001 && SteamBrowser.Zoom(200, true) == 0.6);
+        Check.That("and at its own size in a wide place, or in a window", SteamBrowser.Zoom(600, true) == 1 && SteamBrowser.Zoom(364, false) == 1 && SteamBrowser.Zoom(0, true) == 1);
     }
 
     static void StopRightAway()

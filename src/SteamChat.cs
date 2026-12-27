@@ -156,6 +156,11 @@ static class SteamBrowser
             () => Settings.SteamChatDocked,
             on => Settings.SteamChatDocked = on
         );
+        d.Inside = FriendsPanel.ChatPlace; // in the friends panel, where the chat was asked for; over the games only when that isn't showing
+        v.SizeChanged += delegate
+        {
+            Fit(d, v);
+        };
         d.FocusPage = () =>
         {
             if (v.CoreWebView2 != null)
@@ -224,6 +229,7 @@ static class SteamBrowser
                 if (e.IsSuccess)
                 {
                     d.Pane.Note = null;
+                    Fit(d, v);
                     Landed(d, web);
                 }
                 else if (
@@ -270,6 +276,24 @@ static class SteamBrowser
             ) == DialogResult.Yes
         )
             SteamChat.InSteam(friend);
+    }
+
+    // Steam's chat page is made for a window, not a narrow panel: in the friends panel it's shown smaller, so all of it fits
+    internal static double Zoom(int width, bool within)
+    {
+        return !within || width <= 0 || width >= 460 ? 1 : Math.Max(0.6, width / 460.0);
+    }
+
+    static void Fit(WebDock d, WebView2 v)
+    {
+        Program.Try(() =>
+        {
+            if (!d.Alive || v.CoreWebView2 == null)
+                return;
+            double z = Zoom(v.Width, d.Pane.Within);
+            if (Math.Abs(v.ZoomFactor - z) > 0.01)
+                v.ZoomFactor = z;
+        });
     }
 
     // The page's real address, so it's plain to see that the sign-in page is Steam's
