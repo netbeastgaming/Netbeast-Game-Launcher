@@ -329,6 +329,32 @@ static class SpotifyHost
     }
 }
 
+// When the Spotify player is asked for again after Spotify's server didn't give it
+static class SpotifyRetry
+{
+    // the player's own page (not a song, picture or script inside it) came back with a server error, or "too many requests"
+    internal static bool Failed(int code, string url)
+    {
+        Uri u;
+        if (code < 500 && code != 429 && code != 408)
+            return false;
+        return url != null
+            && Uri.TryCreate(url, UriKind.Absolute, out u)
+            && u.Host == "open.spotify.com"
+            && u.AbsolutePath.StartsWith("/embed/")
+            && u.AbsolutePath.Split('/').Length == 4;
+    }
+
+    // seconds before try number n (0 = the first)
+    internal static int Wait(int n)
+    {
+        return n <= 0 ? 5
+            : n == 1 ? 15
+            : n == 2 ? 30
+            : 60;
+    }
+}
+
 // Asks the pages to hand memory back while nobody is using them: when a page is hidden, and when you've been in a game or another program
 // for a minute. Pages keep running (messages, calls and music carry on). One that's in view and making sound, such as a call or a stream
 // you're watching, is left alone. All on the window thread.
@@ -742,6 +768,8 @@ class SpotifyView : Panel
                     {
                         int code = e.Response.StatusCode;
                         Uri u;
+                        if (SpotifyRetry.Failed(code, e.Request.Uri))
+                            noAnswer = true; // Spotify's server didn't give the player itself: tried again below
                         if (code < 400 || wrong++ > 300 || !Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out u))
                             return;
                         SpotifyHost.Log(
@@ -774,11 +802,15 @@ class SpotifyView : Panel
                 {
                     await KeepIcon(view.CoreWebView2);
                 };
-                view.CoreWebView2.NavigationCompleted += delegate
+                view.CoreWebView2.NavigationCompleted += (o, e) =>
                 {
                     FitZoom();
                     CheckFit();
                     CheckSignIn();
+                    if (noAnswer || (!e.IsSuccess && e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled))
+                        Again();
+                    else
+                        Answered();
                 };
                 view.CoreWebView2.IsDocumentPlayingAudioChanged += delegate
                 {
@@ -929,10 +961,60 @@ class SpotifyView : Panel
         });
     }
 
+    // Spotify's server sometimes doesn't answer (its page then shows only "upstream request timeout"): the player is asked for again by
+    // itself, after 5, 15 and 30 seconds and then once a minute, with a plain note in its place meanwhile
+    bool noAnswer,
+        waiting;
+    int tries;
+    Timer retry;
+
+    void Again()
+    {
+        if (IsDisposed || view.CoreWebView2 == null)
+            return;
+        int wait = SpotifyRetry.Wait(tries++);
+        SpotifyHost.Log("Spotify didn't answer: trying again in " + wait + " s");
+        waiting = true;
+        note.Text = Lang.T("Spotify didn't answer. Trying again by itself\u2026");
+        note.Visible = true;
+        Program.Try(host.Hide);
+        if (retry == null)
+        {
+            retry = new Timer();
+            retry.Tick += delegate
+            {
+                retry.Stop();
+                if (waiting && !IsDisposed)
+                    Load();
+            };
+            Disposed += delegate
+            {
+                retry.Dispose();
+            };
+        }
+        retry.Stop();
+        retry.Interval = wait * 1000;
+        retry.Start();
+    }
+
+    void Answered()
+    {
+        tries = 0;
+        if (!waiting)
+            return;
+        waiting = false;
+        if (retry != null)
+            retry.Stop();
+        SpotifyHost.Log("Spotify answered");
+        note.Visible = false;
+        Follow();
+    }
+
     public void Load()
     {
         if (view.CoreWebView2 == null)
             return;
+        noAnswer = false;
         var uri = Current();
         var p = uri.Split(':');
         view.CoreWebView2.Navigate("https://open.spotify.com/embed/" + p[1] + "/" + p[2] + "?theme=0");

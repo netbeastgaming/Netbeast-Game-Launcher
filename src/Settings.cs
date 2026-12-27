@@ -123,7 +123,7 @@ static class Settings
     public static bool PerfGroupJoined; // asked Windows to add this account to Performance Log Users (counts after signing back in)        // ask for the CPU temperature helper each time Netbeast opens (off: start it from the bar)
     public static bool Overlay; // show a small CPU-temp/FPS overlay over running games
     public static int OverlayCorner; // 0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right
-    public static bool CloseStartupLaunchers; // launchers that start with Windows are closed too when nothing needs them
+    public static bool CloseStartupLaunchers = true; // launchers that start with Windows are closed too when nothing needs them
     public static bool MinimizeLaunchers; // minimize a store launcher to the taskbar when its game starts
     public static bool StreamerMode,
         StreamTwitch = true,
