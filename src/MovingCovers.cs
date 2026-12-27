@@ -27,7 +27,7 @@ class MovingCover
     public long Seen; // when it was last drawn: one that isn't drawn isn't on the screen, and rests
     byte[][] frames;
     int[] ends; // when each frame ends, from the start of a round, in milliseconds
-    Bitmap now,
+    Shot now,
         next;
     int at = -1;
 
@@ -57,10 +57,12 @@ class MovingCover
         return true;
     }
 
+    // (background)
     public void Unload()
     {
         frames = null;
         at = -1;
+        Forget(false);
     }
 
     public static int IndexAt(int[] ends, long time)
@@ -73,6 +75,20 @@ class MovingCover
         return ends.Length - 1;
     }
 
+    // A frame, and whether it's one of the cover's ready frames (kept for the next round) or made just for this moment
+    class Shot
+    {
+        public Bitmap B;
+        public bool Kept;
+    }
+
+    // Frames already unpacked at the tile's size, so a round after the first costs nothing but the copy to the screen. Only while
+    // MovingCovers has room for them (see Budget): a cover that doesn't get room unpacks each frame as it comes, as before
+    Bitmap[] ready;
+    int readyW,
+        readyH;
+    readonly object readyLock = new object();
+
     // (background) Gets the frame for this moment ready, when it's a new one and the last was taken. True: there's one to draw
     public bool Step(long time)
     {
@@ -80,40 +96,120 @@ class MovingCover
         var e = ends;
         if (f == null || e == null || Gone || next != null)
             return false;
+        int w = wantW,
+            h = wantH;
+        var r = ready;
+        if (r != null && (readyW != w || readyH != h || r.Length != f.Length))
+        {
+            Forget(false); // the tile has another size now
+            r = null;
+        }
         int i = IndexAt(e, time);
         if (i == at)
             return false;
-        Bitmap b;
-        try
+        Bitmap b = r != null ? r[i] : null;
+        bool kept = b != null;
+        if (b == null)
         {
-            using (var s = new MemoryStream(f[i]))
-            using (var raw = Image.FromStream(s))
+            try
             {
-                // made at the tile's size here, off the window's thread, so drawing it is a plain copy
-                int w = wantW > 0 ? wantW : raw.Width,
-                    h = wantH > 0 ? wantH : raw.Height;
-                b = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
-                using (var g = Graphics.FromImage(b))
-                using (var edge = new ImageAttributes())
+                using (var s = new MemoryStream(f[i]))
+                using (var raw = Image.FromStream(s))
                 {
-                    edge.SetWrapMode(System.Drawing.Drawing2D.WrapMode.TileFlipXY); // (no pale line along the edges)
-                    g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
-                    g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
-                    g.DrawImage(raw, new Rectangle(0, 0, w, h), 0, 0, raw.Width, raw.Height, GraphicsUnit.Pixel, edge);
+                    // made at the tile's size here, off the window's thread, so drawing it is a plain copy
+                    int bw = w > 0 ? w : raw.Width,
+                        bh = h > 0 ? h : raw.Height;
+                    b = new Bitmap(bw, bh, PixelFormat.Format32bppPArgb);
+                    using (var g = Graphics.FromImage(b))
+                    using (var edge = new ImageAttributes())
+                    {
+                        edge.SetWrapMode(System.Drawing.Drawing2D.WrapMode.TileFlipXY); // (no pale line along the edges)
+                        g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
+                        g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
+                        g.DrawImage(raw, new Rectangle(0, 0, bw, bh), 0, 0, raw.Width, raw.Height, GraphicsUnit.Pixel, edge);
+                    }
                 }
             }
-        }
-        catch
-        {
-            return false;
+            catch
+            {
+                return false;
+            }
+            if (w > 0 && h > 0 && MovingCovers.Take(4L * w * h))
+                lock (readyLock)
+                {
+                    if (Gone)
+                        MovingCovers.Give(4L * w * h); // closed meanwhile
+                    else
+                    {
+                        if (ready == null)
+                        {
+                            ready = new Bitmap[f.Length];
+                            readyW = w;
+                            readyH = h;
+                        }
+                        ready[i] = b;
+                        kept = true;
+                    }
+                }
         }
         at = i;
-        var old = Interlocked.Exchange(ref next, b);
-        if (old != null)
-            old.Dispose();
+        var old = Interlocked.Exchange(ref next, new Shot { B = b, Kept = kept });
+        if (old != null && !old.Kept)
+            old.B.Dispose();
         if (Gone)
             Drop();
         return true;
+    }
+
+    // Lets the ready frames go. They're drawn on the window's thread, so that's where they're thrown away (the one on the screen
+    // right now stays until the next takes its place). here: this is the window's thread
+    void Forget(bool here)
+    {
+        Bitmap[] r;
+        lock (readyLock)
+        {
+            r = ready;
+            ready = null;
+            if (r == null)
+                return;
+            MovingCovers.Give(4L * readyW * readyH * r.Count(x => x != null));
+        }
+        var n = Interlocked.Exchange(ref next, null);
+        if (n != null && !n.Kept)
+            n.B.Dispose();
+        at = -1;
+        Action free = () =>
+        {
+            foreach (var b in r)
+                if (b != null)
+                {
+                    if (now != null && now.B == b)
+                        now.Kept = false;
+                    else
+                        b.Dispose();
+                }
+        };
+        var ui = Program.Ui;
+        if (here || ui == null)
+            free();
+        else
+            ui.Post(
+                delegate
+                {
+                    free();
+                },
+                null
+            );
+    }
+
+    // How many frames are ready (for the checks)
+    public int ReadyCount
+    {
+        get
+        {
+            var r = ready;
+            return r == null ? 0 : r.Count(x => x != null);
+        }
     }
 
     // (the window's thread) The frame to draw. Null: none yet, the still cover is drawn
@@ -132,19 +228,19 @@ class MovingCover
         var n = Interlocked.Exchange(ref next, null);
         if (n != null)
         {
-            if (now != null)
-                now.Dispose();
+            if (now != null && !now.Kept)
+                now.B.Dispose();
             now = n;
         }
-        return now;
+        return now != null ? now.B : null;
     }
 
     public void Drop()
     {
         Gone = true;
         var n = Interlocked.Exchange(ref next, null);
-        if (n != null)
-            n.Dispose();
+        if (n != null && !n.Kept)
+            n.B.Dispose();
     }
 
     // (the window's thread)
@@ -152,8 +248,9 @@ class MovingCover
     {
         Drop();
         Owner = null;
-        if (now != null)
-            now.Dispose();
+        Forget(true);
+        if (now != null && !now.Kept)
+            now.B.Dispose();
         now = null;
     }
 }
@@ -165,6 +262,29 @@ static class MovingCovers
     public const int Wide = 240,
         Tall = 360,
         Most = 48; // frames kept of one cover
+
+    // Room for frames kept ready, over all covers together: about 20 covers of the usual size. Past that, covers unpack as they go
+    public const long Budget = 160L * 1024 * 1024;
+    static long held;
+
+    public static bool Take(long bytes)
+    {
+        if (Interlocked.Add(ref held, bytes) <= Budget)
+            return true;
+        Interlocked.Add(ref held, -bytes);
+        return false;
+    }
+
+    public static void Give(long bytes)
+    {
+        Interlocked.Add(ref held, -bytes);
+    }
+
+    public static long Held
+    {
+        get { return Interlocked.Read(ref held); }
+    }
+
     public static Control Host; // the main window: the part that reads the files lives in it, out of sight
     public static volatile bool Rest = true; // a game is running, or Netbeast isn't being looked at
     public static event Action<string> Ready; // a game's moving cover is there now (its key), on a background thread
@@ -370,6 +490,8 @@ static class MovingCovers
         c.Close();
     }
 
+    static long restSince;
+
     static void Play()
     {
         bool rested = true;
@@ -388,7 +510,17 @@ static class MovingCovers
             if (Rest || !On)
             {
                 if (!rested)
+                {
                     Measure(-1, 0, true); // (starts over)
+                    restSince = Clock;
+                }
+                else if (restSince > 0 && Clock - restSince > 20000)
+                { // a game is running, or Netbeast isn't being looked at: the memory goes back (not for a glance at another window)
+                    restSince = 0;
+                    foreach (var c in list)
+                        if (c.Loaded)
+                            c.Unload();
+                }
                 rested = true;
                 Measure(0, 0, false);
                 Thread.Sleep(300);
@@ -481,6 +613,7 @@ static class MovingCovers
                     + "% of the processor ("
                     + cores.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)
                     + " of one core)"
+                    + (shown > 0 ? ", " + Held / (1024 * 1024) + " MB of frames kept ready" : "")
             );
         });
         wallAt = 0;

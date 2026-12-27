@@ -624,7 +624,7 @@ partial class SettingsWindow : Form
         // Voice commands (Windows)
         if (!Program.Linux)
         {
-            var voice = Section("\uD83C\uDFA4  Voice commands", 562);
+            var voice = Section("\uD83C\uDFA4  Voice commands", 512);
             voice.Controls.Add(Note("Turn voice commands on or off in Settings \u2192 Plugins.", 16, 42));
             var wake = Check("Only when I say \u201CNetbeast\u201D first", Settings.VoiceWake, 70);
             var voiceNote = Note(
@@ -742,36 +742,7 @@ partial class SettingsWindow : Form
                 Settings.Save();
             };
             voice.Controls.Add(strict);
-            voice.Controls.Add(
-                new Label
-                {
-                    Text = "Key to turn voice commands off and on",
-                    Location = new Point(16, 474),
-                    AutoSize = true,
-                    ForeColor = Color.White,
-                    Font = Theme.Font(9, FontStyle.Bold),
-                }
-            );
-            var vkey = new KeyBox(Settings.VoiceKey, true) { Location = new Point(18, 496), Width = 180 };
-            voice.Controls.Add(vkey);
-            var vtaken = new Label
-            {
-                Location = new Point(208, 500),
-                Size = new Size(256, 20),
-                ForeColor = Color.FromArgb(255, 190, 120),
-                Font = Theme.Font(9),
-            };
-            voice.Controls.Add(vtaken);
-            Action vsay = () => vtaken.Text = Settings.VoiceKey != "" && Voice.KeyTaken ? "Another app uses that key. Pick another." : "";
-            vsay();
-            vkey.Picked += n =>
-            {
-                Settings.VoiceKey = n;
-                Settings.Save();
-                Clips.Tell();
-                vsay();
-            };
-            voice.Controls.Add(Note("Click the box and press the keys you want. It works in games too. Backspace: no key.", 16, 528, 448));
+            voice.Controls.Add(Note("The key that turns voice commands off and on is in Settings \u2192 Hotkeys.", 16, 474, 448));
             Page("General", voice);
         }
 
@@ -1129,6 +1100,8 @@ partial class SettingsWindow : Form
         Page("Streaming", StreamerSection());
         if (!Program.Linux)
             Page("Streaming", ClipSection());
+        if (!Program.Linux)
+            Page("Hotkeys", HotkeysSection());
         Page("About", channels);
 
         // About
@@ -1193,6 +1166,7 @@ partial class SettingsWindow : Form
         new[] { "Performance", "\u26A1", Program.Store ? "Game priority" : "Game priority and CPU temperature" },
         new[] { "Plugins", "\uD83E\uDDE9", "Turn Netbeast's features on and off" },
         new[] { "Controller", "\uD83D\uDD79", "Use a gamepad in Netbeast" },
+        new[] { "Hotkeys", "\u2328", "Keys that work anywhere, also in a game" },
         new[] { "Streaming", "\uD83D\uDCFA", "Streamer mode: your stream category follows your games" },
         new[] { "About", "\u2139", "Version and my channels" },
     };
@@ -1394,6 +1368,8 @@ partial class SettingsWindow : Form
     {
         lastPage = name;
         noMatch.Visible = false;
+        if (name == "Hotkeys" && hotkeysSay != null)
+            hotkeysSay();
         foreach (var p in pages)
             p.Value.Visible = p.Key == name;
         foreach (var b in navButtons)
@@ -1526,6 +1502,140 @@ partial class SettingsWindow : Form
             f.CancelButton = cancel;
             return f.ShowDialog(owner) == DialogResult.OK ? box.Text : null;
         }
+    }
+
+    Action hotkeysSay; // what the Hotkeys page says about each key, again (something may have changed on another page)
+
+    // Every key that works anywhere, in one place
+    Control HotkeysSection()
+    {
+        var box = Section("\u2328  Hotkeys", 470);
+        box.Controls.Add(Note("Click a box and press the keys you want. They work in games too. Backspace: no key.", 16, 42, 448));
+        var says = new System.Collections.Generic.List<Action>();
+        Action all = () =>
+        {
+            foreach (var a in says)
+                a();
+        };
+        int y = 80;
+        // name, the key now, may be empty, what to do with a new key, what's wrong with it (or ""), a line about it
+        Action<string, Func<string>, bool, Action<string>, Func<string>, string> row = (name, now, empty, pick, wrong, about) =>
+        {
+            box.Controls.Add(
+                new Label
+                {
+                    Text = name,
+                    Location = new Point(16, y),
+                    AutoSize = true,
+                    ForeColor = Color.White,
+                    Font = Theme.Font(9, FontStyle.Bold),
+                }
+            );
+            var warn = new Label
+            {
+                Location = new Point(208, y + 26),
+                Size = new Size(260, 20),
+                ForeColor = Color.FromArgb(255, 190, 120),
+                Font = Theme.Font(9),
+            };
+            if (pick != null)
+            {
+                var key = new KeyBox(now(), empty) { Location = new Point(18, y + 22), Width = 180 };
+                key.Picked += n =>
+                {
+                    pick(n);
+                    all();
+                };
+                box.Controls.Add(key);
+            }
+            else
+            {
+                var shown = new Label
+                {
+                    Location = new Point(18, y + 22),
+                    Size = new Size(180, 23),
+                    TextAlign = ContentAlignment.MiddleCenter,
+                    BackColor = Theme.Panel,
+                    ForeColor = Theme.Dim,
+                    BorderStyle = BorderStyle.FixedSingle,
+                    Font = Theme.Font(9),
+                };
+                says.Add(() => shown.Text = now());
+                box.Controls.Add(shown);
+            }
+            box.Controls.Add(warn);
+            says.Add(() => warn.Text = wrong());
+            box.Controls.Add(Note(about, 16, y + 50, 448));
+            y += 96;
+        };
+        Func<string, string, string> twice = (mine, what) =>
+        {
+            var other = HotKeys.SameAs(
+                mine,
+                what,
+                new[]
+                {
+                    new[] { "search", MainForm.QuickKey },
+                    new[] { "clip", Settings.ClipOn ? Settings.ClipKey : "" },
+                    new[] { "voice commands", Settings.VoiceKey },
+                    new[] { "Xbox bridge", Settings.XboxMuteKey },
+                }
+            );
+            return other == null ? null
+                : other == "search" ? "Also the search key."
+                : other == "clip" ? "Also the clip key."
+                : other == "voice commands" ? "Also the voice commands key."
+                : "Also the Xbox bridge key.";
+        };
+        const string taken = "Another app uses that key. Pick another.";
+        row(
+            "Search for a game",
+            () => MainForm.QuickKey == "" ? "None free" : MainForm.QuickKey,
+            false,
+            null,
+            () => MainForm.QuickKey == "" ? "Other apps use the keys Netbeast tries." : "",
+            "Opens a small search box over whatever you\u2019re doing. Netbeast picks this one itself."
+        );
+        row(
+            "Keep the moment (clip)",
+            () => Settings.ClipKey,
+            false,
+            n =>
+            {
+                Settings.ClipKey = n;
+                Settings.Save();
+                Clips.Tell();
+            },
+            () =>
+                !Settings.ClipOn
+                    ? "Off: turn it on in Settings \u2192 Streaming."
+                    : twice(Settings.ClipKey, "clip") ?? (Clips.KeyTaken ? taken : ""),
+            "Keeps what just happened in your game, as a clip or a marked spot."
+        );
+        row(
+            "Voice commands off and on",
+            () => Settings.VoiceKey,
+            true,
+            n =>
+            {
+                Settings.VoiceKey = n;
+                Settings.Save();
+                Clips.Tell();
+            },
+            () => twice(Settings.VoiceKey, "voice commands") ?? (Settings.VoiceKey != "" && Voice.KeyTaken ? taken : ""),
+            "Stops Netbeast listening, and starts it again."
+        );
+        row(
+            "Xbox bridge microphone",
+            () => Settings.XboxMuteKey,
+            true,
+            n => XboxMic.SetKey(n),
+            () => twice(Settings.XboxMuteKey, "Xbox bridge") ?? (Settings.XboxMuteKey != "" && XboxMic.KeyTaken ? taken : ""),
+            "Mutes and unmutes your microphone on the Xbox, or is the key you hold to talk. Which of the two: \u201CHold to talk\u201D in the Xbox bridge."
+        );
+        all();
+        hotkeysSay = all;
+        return box;
     }
 
     static Panel Section(string title, int height)

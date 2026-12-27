@@ -19,6 +19,7 @@ static class XboxMic
     public static bool Linked { get; internal set; } // Remote Play is connected
     public static bool KeyTaken;
     public static event Action KeyChanged;
+    public static Action<string> WantSettings; // the main window: open Settings on this page
     public static event Action StateChanged; // connected or not, muted or not: for the main window's menu, where it shows while this is hidden
 
     internal static void Told()
@@ -653,17 +654,43 @@ static class XboxMicPage
         row.Controls.Add(mics);
         word(Settings.XboxHoldToTalk ? "Talk key:" : "Mute key:");
         var keyWord = (Label)row.Controls[row.Controls.Count - 1];
-        var key = new KeyBox(Settings.XboxMuteKey, true)
+        // the key itself is set with the other keys, in Settings, Hotkeys: here it's shown, and a click goes there
+        var key = new Label
         {
-            Width = 120,
-            TabStop = false,
-            Margin = new Padding(4, 6, 4, 3),
+            AutoSize = true,
+            ForeColor = Theme.Cyan,
+            Font = Theme.Font(9, FontStyle.Underline),
+            Cursor = Cursors.Hand,
+            Margin = new Padding(4, 9, 4, 0),
         };
-        tips.SetToolTip(key, "Click the box and press the keys you want. It works in games too. Backspace: no key.");
-        key.Picked += n =>
+        Action keyNow = () => key.Text = Settings.XboxMuteKey == "" ? "Set a key" : Settings.XboxMuteKey;
+        keyNow();
+        tips.SetToolTip(key, "Change it in Settings, Hotkeys");
+        key.Click += delegate
         {
-            XboxMic.SetKey(n);
-            ShowState();
+            var w = XboxMic.WantSettings;
+            if (w != null)
+                w("Hotkeys");
+        };
+        Action changed = () =>
+            Program.Try(() =>
+            {
+                if (key.IsDisposed || !key.IsHandleCreated)
+                    return;
+                key.BeginInvoke(
+                    (Action)(
+                        () =>
+                        { // (after the main window has asked Windows for the new key)
+                            keyNow();
+                            ShowState();
+                        }
+                    )
+                );
+            });
+        XboxMic.KeyChanged += changed;
+        key.Disposed += delegate
+        {
+            XboxMic.KeyChanged -= changed;
         };
         row.Controls.Add(key);
         Func<string, bool, string, Action<bool>, CheckBox> tick = (text, on, tip, act) =>

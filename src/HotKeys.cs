@@ -67,6 +67,17 @@ static class HotKeys
         return plain && (mod & 3) != 0;
     }
 
+    // The name of another thing that has this same key, or null. all: name and key of each
+    public static string SameAs(string key, string mine, string[][] all)
+    {
+        if (string.IsNullOrEmpty(key))
+            return null;
+        foreach (var o in all)
+            if (o[0] != mine && !string.IsNullOrEmpty(o[1]) && string.Equals(o[1], key, StringComparison.OrdinalIgnoreCase))
+                return o[0];
+        return null;
+    }
+
     // What was pressed, or null when it can't be a hotkey
     public static string Name(Keys pressed)
     {

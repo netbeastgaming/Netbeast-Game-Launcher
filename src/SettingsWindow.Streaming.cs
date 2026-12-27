@@ -622,35 +622,12 @@ partial class SettingsWindow
         box.Controls.Add(link);
         var on = Check("Clip button: press a key to keep what just happened", Settings.ClipOn, 122);
         box.Controls.Add(on);
-        var key = new KeyBox(Settings.ClipKey, false) { Location = new Point(38, 154), Width = 150 };
-        box.Controls.Add(key);
-        var taken = new Label
-        {
-            Location = new Point(198, 158),
-            Size = new Size(264, 20),
-            ForeColor = Color.FromArgb(255, 190, 120),
-            Font = Theme.Font(9),
-        };
-        box.Controls.Add(taken);
-        Action keys = () =>
-        {
-            key.Enabled = Settings.ClipOn;
-            taken.Text = Settings.ClipOn && Clips.KeyTaken ? "Another app uses that key. Pick another." : "";
-        };
-        keys();
+        box.Controls.Add(Note("Its key is in Settings \u2192 Hotkeys.", 38, 156));
         on.CheckedChanged += delegate
         {
             Settings.ClipOn = on.Checked;
             Settings.Save();
             Clips.Tell();
-            keys();
-        };
-        key.Picked += n =>
-        {
-            Settings.ClipKey = n;
-            Settings.Save();
-            Clips.Tell();
-            keys();
         };
         var what = Note(
             "Works in any game. Live on Twitch: makes a clip there. OBS connected: saves its replay buffer, and marks the spot in a Hybrid MP4 recording. Every press is also written down with the time and game, so you can find it later.",
