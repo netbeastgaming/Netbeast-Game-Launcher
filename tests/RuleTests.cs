@@ -28,6 +28,50 @@ static class RuleTests
         OneWatchPerGame();
         SpotifyTriedAgain();
         StoppedStartIsNotPlayed();
+        KeysInOnePlace();
+        FramesKeptReady();
+    }
+
+    static void KeysInOnePlace()
+    {
+        var all = new[] { new[] { "search", "Ctrl+Alt+Space" }, new[] { "clip", "Ctrl+Alt+K" }, new[] { "voice commands", "ctrl+alt+k" }, new[] { "Xbox bridge", "" } };
+        Check.That("two things on the same key are noticed", HotKeys.SameAs("Ctrl+Alt+K", "clip", all) == "voice commands" && HotKeys.SameAs("ctrl+alt+k", "voice commands", all) == "clip");
+        Check.That("a key of its own, or no key, is fine", HotKeys.SameAs("Ctrl+Alt+Space", "search", all) == null && HotKeys.SameAs("", "Xbox bridge", all) == null && HotKeys.SameAs("F9", "Xbox bridge", all) == null);
+    }
+
+    static void FramesKeptReady()
+    {
+        var file = System.IO.Path.Combine(Program.DataDir, "ready.nbm");
+        var jpgs = new System.Collections.Generic.List<byte[]>();
+        for (int i = 0; i < 3; i++)
+            using (var b = new System.Drawing.Bitmap(24, 36))
+            using (var m = new System.IO.MemoryStream())
+            {
+                b.Save(m, System.Drawing.Imaging.ImageFormat.Jpeg);
+                jpgs.Add(m.ToArray());
+            }
+        MovingCovers.WriteFrames(file, jpgs, new System.Collections.Generic.List<int> { 100, 100, 100 });
+        long before = MovingCovers.Held;
+        var c = new MovingCover(file);
+        c.Load();
+        c.Frame(20, 30);
+        bool stepped = c.Step(0);
+        var one = c.Frame(20, 30);
+        Check.That("a moving cover's frame is made at its tile's size", stepped && one != null && one.Width == 20 && one.Height == 30);
+        c.Step(100);
+        c.Frame(20, 30);
+        c.Step(200);
+        c.Frame(20, 30);
+        Check.That("each frame is kept ready once it has been shown", c.ReadyCount == 3 && MovingCovers.Held - before == 3 * 4L * 20 * 30);
+        c.Step(300);
+        Check.That("the next round takes them as they are", c.Frame(20, 30) == one);
+        c.Frame(40, 60);
+        c.Step(400);
+        var big = c.Frame(40, 60);
+        Check.That("a tile of another size starts over at that size", big.Width == 40 && c.ReadyCount == 1 && MovingCovers.Held - before == 4L * 40 * 60);
+        c.Close();
+        Check.That("closed: the room is given back", c.ReadyCount == 0 && MovingCovers.Held == before);
+        Check.That("no room left: frames are made as they come, as before", !MovingCovers.Take(MovingCovers.Budget + 1) && MovingCovers.Held == before);
     }
 
     static void SpotifyTriedAgain()

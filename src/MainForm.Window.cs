@@ -225,6 +225,22 @@ partial class MainForm
                 },
             },
         };
+        steps.Add(
+            new SetupStep
+            {
+                Icon = "\uD83E\uDDE9",
+                Title = "Extras (optional)",
+                Desc = Program.Linux
+                    ? "Review scores on covers, game news and more, each with its own switch."
+                    : "Review scores on covers, covers that move, closing launchers after you play.",
+                Button = "Open",
+                Do = () =>
+                {
+                    SettingsWindow.NextPage = "Plugins";
+                    OpenSettings();
+                },
+            }
+        );
         if (Program.Store)
             steps.RemoveAt(1);
         if (LinuxApp.File != null)
@@ -421,6 +437,11 @@ partial class MainForm
             Clips.KeyChanged += RegisterClipKey;
             XboxMic.KeyChanged -= RegisterClipKey;
             XboxMic.KeyChanged += RegisterClipKey;
+            XboxMic.WantSettings = page =>
+            {
+                SettingsWindow.NextPage = page;
+                OpenSettings();
+            };
         } // tray re-add message + global quick-launch hotkey
         if (statsTimer.Enabled)
             return; // only once
@@ -538,6 +559,8 @@ partial class MainForm
         Program.Log("quicklaunch.log", DateTime.Now.ToString("HH:mm:ss.fff") + "  " + s);
     }
 
+    public static string QuickKey = ""; // the search key that Windows gave Netbeast ("": none of them was free)
+
     // Register the global quick-launch hotkey. Ctrl+Alt+Space is first choice, but other apps may own it, so fall back.
     void RegisterQuickHotkey()
     {
@@ -562,6 +585,7 @@ partial class MainForm
             if (ok)
             {
                 hotkeyOn = true;
+                QuickKey = (string)c[2];
                 break;
             }
         }
