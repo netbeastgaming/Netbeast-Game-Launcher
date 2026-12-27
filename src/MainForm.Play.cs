@@ -129,7 +129,15 @@ partial class MainForm
     }
 
     // A click on a cover: plays the game, or stops it when it's on its way or open. (A double-click must not start it and stop it again.)
-    DateTime playedAt = DateTime.MinValue;
+    DateTime playedAt = DateTime.MinValue,
+        clickedAt = DateTime.MinValue;
+
+    // The second half of a double-click on Play, which must not stop the game again: it comes within about half a second of the
+    // first click, or (when starting kept the window busy) straight after the window answers again. A click after that is meant.
+    internal static bool StrayClick(double sinceClick, double sinceStarted)
+    {
+        return sinceClick < 600 || sinceStarted < 300;
+    }
 
     void PlayOrStop(Game g)
     {
@@ -140,11 +148,13 @@ partial class MainForm
     {
         if (!PlayTracker.On(g))
         {
+            clickedAt = DateTime.UtcNow;
             Play(g);
             playedAt = DateTime.UtcNow;
             return;
         }
-        if (!sure && (DateTime.UtcNow - playedAt).TotalMilliseconds < 1200)
+        var t = DateTime.UtcNow;
+        if (!sure && StrayClick((t - clickedAt).TotalMilliseconds, (t - playedAt).TotalMilliseconds))
             return;
         hoverWait.Stop();
         HoverCard.HideNow();

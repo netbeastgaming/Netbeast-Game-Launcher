@@ -56,6 +56,13 @@ class WrappedWindow : Form
             && Settings.WrappedShown != today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
     }
 
+    // Any time, from the Library menu
+    public static void Open(IWin32Window owner, List<Game> games)
+    {
+        using (var w = new WrappedWindow(games, false))
+            w.ShowDialog(owner);
+    }
+
     public static void OpenWeekly(IWin32Window owner, List<Game> games)
     {
         Settings.WrappedShown = DateTime.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
@@ -193,13 +200,21 @@ class WrappedCanvas : Panel
             y = 22,
             w = Width - 48;
 
-        g.DrawString(
-            Lang.T(weekly ? "\uD83C\uDF81  Your weekly Wrapped" : "\uD83C\uDF81  Gaming Wrapped"),
-            Theme.Font(19, FontStyle.Bold),
-            Brushes.White,
-            x,
-            y
-        );
+        // (the present is drawn in Windows' own picture font: the text font has no such sign, and an empty box showed instead)
+        float tx = x;
+        if (Program.Linux)
+            tx = x + g.MeasureString("\uD83C\uDF81 ", Theme.Font(19, FontStyle.Bold)).Width;
+        else
+            tx = x + 42;
+        Program.Try(() =>
+        {
+            if (Program.Linux)
+                g.DrawString("\uD83C\uDF81", Theme.Font(19, FontStyle.Bold), Brushes.White, x, y);
+            else
+                using (var sign = new Font("Segoe UI Emoji", 17))
+                    g.DrawString("\uD83C\uDF81", sign, Brushes.White, x - 4, y + 1);
+        });
+        g.DrawString(Lang.T(weekly ? "Your weekly Wrapped" : "Gaming Wrapped"), Theme.Font(19, FontStyle.Bold), Brushes.White, tx, y);
         using (var d = new SolidBrush(Theme.Dim))
             g.DrawString(Lang.T("Your gaming, all wrapped up"), Theme.Font(9.5f), d, x + 1, y + 32);
         y += 66;

@@ -11,6 +11,12 @@ static class PlayHistory
     {
         public DateTime Last;
         public double Minutes;
+
+        // for "Undo last play": what the last time it was played changed
+        public bool Undo; // there's a play to undo
+        public DateTime? Prev; // when it had been played before that one (null: never)
+        public double Added; // the minutes that one added
+        public long Hide; // plays up to this moment were undone: a launcher's own date up to then isn't shown either
     }
 
     static readonly string file = Path.Combine(Program.DataDir, "played.txt");
@@ -40,9 +46,26 @@ static class PlayHistory
                     || !double.TryParse(p[2], NumberStyles.Float, CultureInfo.InvariantCulture, out minutes)
                 )
                     continue;
-                entries[p[0]] = new Entry { Last = new DateTime(ticks, DateTimeKind.Local), Minutes = minutes };
+                var e = new Entry { Last = new DateTime(ticks, DateTimeKind.Local), Minutes = minutes };
+                long prev,
+                    hide;
+                double added;
+                if (
+                    p.Length >= 7
+                    && long.TryParse(p[4], out prev)
+                    && double.TryParse(p[5], NumberStyles.Float, CultureInfo.InvariantCulture, out added)
+                    && long.TryParse(p[6], out hide)
+                )
+                {
+                    e.Undo = p[3] == "1";
+                    e.Prev = prev > 0 ? new DateTime(prev, DateTimeKind.Local) : (DateTime?)null;
+                    e.Added = added;
+                    e.Hide = hide;
+                }
+                entries[p[0]] = e;
             }
         });
+        Hides();
         Program.Try(() =>
         {
             if (!File.Exists(dayFile))
@@ -65,7 +88,25 @@ static class PlayHistory
                 File.WriteAllLines(
                     file,
                     entries
-                        .Select(e => e.Key + "|" + e.Value.Last.Ticks + "|" + e.Value.Minutes.ToString("0.#", CultureInfo.InvariantCulture))
+                        .Select(e =>
+                            e.Key
+                            + "|"
+                            + e.Value.Last.Ticks
+                            + "|"
+                            + e.Value.Minutes.ToString("0.#", CultureInfo.InvariantCulture)
+                            + ( // (an older Netbeast reads the first three and leaves the rest)
+                                e.Value.Undo || e.Value.Hide > 0
+                                    ? "|"
+                                        + (e.Value.Undo ? "1" : "0")
+                                        + "|"
+                                        + (e.Value.Prev.HasValue ? e.Value.Prev.Value.Ticks : 0)
+                                        + "|"
+                                        + e.Value.Added.ToString("0.#", CultureInfo.InvariantCulture)
+                                        + "|"
+                                        + e.Value.Hide
+                                    : ""
+                            )
+                        )
                         .ToArray()
                 )
         );
@@ -113,6 +154,8 @@ static class PlayHistory
                 Entry e;
                 if (!entries.TryGetValue(g.Key, out e))
                     continue;
+                if (e.Hide > 0 && Undone(g.Key, g.LastPlayed))
+                    g.LastPlayed = null;
                 if (e.Last.Ticks > 0 && (!g.LastPlayed.HasValue || e.Last > g.LastPlayed.Value))
                     g.LastPlayed = e.Last;
                 g.OwnMinutes = e.Minutes;
@@ -120,9 +163,11 @@ static class PlayHistory
         }
     }
 
-    // When each game that's on its way had been played before this start. Kept until it has opened (or was closed), so a start that
-    // never became a game (stopped, or it never opened) puts the old date back, also when Play was pressed more than once
+    // When each game that's on its way had been played before this start. Kept until it has closed, so a start that never became
+    // a game (stopped, or it never opened) puts the old date back, also when Play was pressed more than once; and a play that did
+    // happen can be undone afterwards
     static readonly Dictionary<string, DateTime?> before = new Dictionary<string, DateTime?>();
+    static readonly HashSet<string> opened = new HashSet<string>(); // these did open: the start counts
 
     // Started and stopped, or it never opened: it wasn't played after all
     public static void NotPlayed(Game g)
@@ -130,14 +175,14 @@ static class PlayHistory
         lock (gate)
         {
             DateTime? was;
-            if (!before.TryGetValue(g.Key, out was))
+            if (opened.Contains(g.Key) || !before.TryGetValue(g.Key, out was))
                 return;
             before.Remove(g.Key);
             g.LastPlayed = was;
             Entry e;
             if (!entries.TryGetValue(g.Key, out e))
                 return;
-            if (was == null && e.Minutes <= 0)
+            if (was == null && e.Minutes <= 0 && e.Hide == 0)
                 entries.Remove(g.Key);
             else
                 e.Last = was ?? DateTime.MinValue;
@@ -149,7 +194,8 @@ static class PlayHistory
     public static void Opened(Game g)
     {
         lock (gate)
-            before.Remove(g.Key);
+            if (before.ContainsKey(g.Key))
+                opened.Add(g.Key);
     }
 
     public static void Started(Game g)
@@ -176,8 +222,13 @@ static class PlayHistory
             Entry e;
             if (!entries.TryGetValue(g.Key, out e))
                 entries[g.Key] = e = new Entry();
-            before.Remove(g.Key);
             double mins = Math.Max(0, played.TotalMinutes);
+            DateTime? was;
+            e.Undo = before.TryGetValue(g.Key, out was); // (without it, there's nothing to go back to)
+            e.Prev = was;
+            e.Added = e.Undo ? mins : 0;
+            before.Remove(g.Key);
+            opened.Remove(g.Key);
             e.Last = DateTime.Now;
             e.Minutes += mins;
             g.LastPlayed = e.Last;
@@ -196,6 +247,83 @@ static class PlayHistory
                 SaveDays();
             }
         }
+    }
+
+    // ---------- undo last play ----------
+    // The last time a game was played from Netbeast can be taken back: a test, a wrong click, someone else at the PC. Its date
+    // goes back to what it was, and the minutes come off Netbeast's own count. The launcher's own hours aren't Netbeast's to change;
+    // its date for that play is left out from then on.
+    public static bool CanUndo(Game g)
+    {
+        lock (gate)
+        {
+            Load();
+            Entry e;
+            return g != null && entries.TryGetValue(g.Key, out e) && e.Undo;
+        }
+    }
+
+    // What would be undone: when it was, and how many minutes. Null: nothing
+    public static Tuple<DateTime, double, DateTime?> LastPlay(Game g)
+    {
+        lock (gate)
+        {
+            Load();
+            Entry e;
+            if (g == null || !entries.TryGetValue(g.Key, out e) || !e.Undo)
+                return null;
+            return Tuple.Create(e.Last, e.Added, e.Prev);
+        }
+    }
+
+    public static bool UndoLast(Game g)
+    {
+        lock (gate)
+        {
+            Load();
+            Entry e;
+            if (g == null || !entries.TryGetValue(g.Key, out e) || !e.Undo)
+                return false;
+            if (e.Added > 0)
+            {
+                var key = e.Last.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                double had;
+                if (days.TryGetValue(key, out had))
+                {
+                    days[key] = Math.Max(0, had - e.Added);
+                    SaveDays();
+                }
+            }
+            e.Hide = Math.Max(e.Hide, e.Last.Ticks);
+            e.Minutes = Math.Max(0, e.Minutes - e.Added);
+            e.Last = e.Prev ?? DateTime.MinValue;
+            e.Undo = false;
+            e.Added = 0;
+            e.Prev = null;
+            g.LastPlayed = e.Last.Ticks > 0 ? e.Last : (DateTime?)null;
+            g.OwnMinutes = e.Minutes;
+            Hides();
+            Save();
+            return true;
+        }
+    }
+
+    // Read without the lock (the Steam list asks while it holds its own): made again whenever a play is undone
+    static volatile Dictionary<string, long> hides = new Dictionary<string, long>();
+
+    static void Hides()
+    {
+        hides = entries.Where(e => e.Value.Hide > 0).ToDictionary(e => e.Key, e => e.Value.Hide);
+    }
+
+    // A launcher's date for a play that was undone here (it notes the same play a little later than Netbeast does)
+    public static bool Undone(string key, DateTime? when)
+    {
+        long hide;
+        return when.HasValue
+            && key != null
+            && hides.TryGetValue(key, out hide)
+            && when.Value.Ticks <= hide + TimeSpan.FromMinutes(10).Ticks;
     }
 
     // "Played today", "Played 3 days ago", "Played Nov 3"

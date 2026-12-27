@@ -175,6 +175,41 @@ partial class MainForm
         return m;
     }
 
+    // Takes the last time a game was played back, after asking
+    void UndoLastPlay(Game g)
+    {
+        var last = PlayHistory.LastPlay(g);
+        if (last == null)
+            return;
+        int mins = (int)Math.Round(last.Item2);
+        string what =
+            "Forget that "
+            + g.Name
+            + " was "
+            + PlayHistory.Relative(last.Item1).ToLowerInvariant()
+            + (mins > 0 ? " (" + mins + " min)" : "")
+            + "?\n\n"
+            + (
+                last.Item3.HasValue
+                    ? "It goes back to \u201C" + PlayHistory.Relative(last.Item3.Value) + "\u201D."
+                    : "It goes back to never played."
+            )
+            + (g.Store == "Steam" || g.Store == "Epic" ? "\n" + g.Store + " keeps its own hours: those don\u2019t change." : "");
+        if (
+            MessageBox.Show(this, what, "Undo last play", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2)
+            != DialogResult.Yes
+        )
+            return;
+        if (!PlayHistory.UndoLast(g))
+            return;
+        Sfx.Select();
+        status.Text = "Undone: " + g.Name + " isn\u2019t counted as played then.";
+        ShowGames();
+        PlayChanged();
+        if (recentFlow != null)
+            FillRecent();
+    }
+
     // Everyday things on top; the rest in three groups: Organize, About this game and Manage
     void FillTileMenu(ContextMenuStrip m, Game g)
     {
@@ -486,6 +521,15 @@ partial class MainForm
                 delegate
                 {
                     BeginInvoke((Action)(() => LaunchOptsWindow.Open(this, g)));
+                }
+            );
+        if (PlayHistory.CanUndo(g) && !PlayTracker.On(g))
+            manage.DropDownItems.Add(
+                "\u21A9  Undo last play\u2026",
+                null,
+                delegate
+                {
+                    BeginInvoke((Action)(() => UndoLastPlay(g)));
                 }
             );
         if (Settings.StreamerMode)

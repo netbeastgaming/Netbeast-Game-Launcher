@@ -743,3 +743,7 @@ Also the search key. = Auch die Suchtaste.
 Also the clip key. = Auch die Clip-Taste.
 Also the voice commands key. = Auch die Taste für Sprachbefehle.
 Also the Xbox bridge key. = Auch die Taste der Xbox-Brücke.
+Opens a small search box over whatever you’re doing. No key set: Netbeast picks one that’s free. = Öffnet ein kleines Suchfeld über allem, was du gerade tust. Keine Taste: Netbeast wählt eine freie.
+Other apps use this key, and the ones Netbeast tries. = Andere Programme belegen diese Taste und die, die Netbeast versucht.
+↩  Undo last play… = \u21A9  Letztes Spielen rückgängig\u2026
+Undo last play = Letztes Spielen rückgängig

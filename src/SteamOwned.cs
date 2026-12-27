@@ -174,7 +174,7 @@ static class SteamOwned
                 if (g.Store == "Steam" && g.AppId != null && own.TryGetValue(g.AppId, out o))
                 {
                     g.SteamMinutes = Math.Max(g.SteamMinutes, o.Minutes);
-                    if (o.Last.HasValue && (!g.LastPlayed.HasValue || o.Last > g.LastPlayed))
+                    if (o.Last.HasValue && !PlayHistory.Undone(g.Key, o.Last) && (!g.LastPlayed.HasValue || o.Last > g.LastPlayed))
                         g.LastPlayed = o.Last;
                 }
             }
@@ -204,7 +204,7 @@ static class SteamOwned
                     };
                 g.Name = w.Name;
                 g.SteamMinutes = w.Minutes;
-                g.LastPlayed = w.Last;
+                g.LastPlayed = PlayHistory.Undone(g.Key, w.Last) ? null : w.Last;
                 o.Add(g);
             }
         }

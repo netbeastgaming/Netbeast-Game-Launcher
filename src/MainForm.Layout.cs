@@ -206,8 +206,9 @@ partial class MainForm
         var cSurprise = child("\uD83C\uDFB2  Surprise me", 30, SurpriseMe);
         var cBuiltin = child("\uD83C\uDFAE  Built-in games", 30, () => GamesWindow.Open(this));
         var cStats = child("\uD83D\uDCCA  Playtime stats", 30, () => StatsWindow.Open(this, AllOwned()));
+        var cWrapped = child("\uD83C\uDF89  Gaming Wrapped", 30, () => WrappedWindow.Open(this, AllOwned()));
         var cShots = child("\uD83D\uDDBC  Screenshots", 30, () => ScreenshotsWindow.Open(this));
-        libChildren.AddRange(new Control[] { cWish, cColl, cSurprise, cBuiltin, cStats, cShots });
+        libChildren.AddRange(new Control[] { cWish, cColl, cSurprise, cBuiltin, cStats, cWrapped, cShots });
 
         Action rebuildColls = null;
         rebuildColls = () =>

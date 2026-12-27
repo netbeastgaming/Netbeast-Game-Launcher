@@ -562,16 +562,27 @@ partial class MainForm
     public static string QuickKey = ""; // the search key that Windows gave Netbeast ("": none of them was free)
 
     // Register the global quick-launch hotkey. Ctrl+Alt+Space is first choice, but other apps may own it, so fall back.
+    string quickFor; // the key from Settings that the search key was last asked for with
+
     void RegisterQuickHotkey()
     {
-        if (Program.Linux || sampleMode || hotkeyOn)
+        if (Program.Linux || sampleMode || !IsHandleCreated || (hotkeyOn && quickFor == Settings.QuickKey))
             return;
-        var combos = new[]
+        if (hotkeyOn)
+            Program.Try(() => UnregisterHotKey(Handle, HOTKEY_QUICK));
+        hotkeyOn = false;
+        QuickKey = "";
+        quickFor = Settings.QuickKey;
+        var combos = new List<object[]>
         {
             new object[] { MOD_CONTROL | MOD_ALT, VK_SPACE, "Ctrl+Alt+Space" },
             new object[] { MOD_CONTROL | MOD_SHIFT, VK_SPACE, "Ctrl+Shift+Space" },
             new object[] { MOD_CONTROL | MOD_ALT, (uint)0x47, "Ctrl+Alt+G" },
         };
+        uint mod,
+            vk;
+        if (HotKeys.Parse(Settings.QuickKey, out mod, out vk))
+            combos.Insert(0, new object[] { mod, vk, Settings.QuickKey }); // the one you picked first; Netbeast's own after it, in case another app has it
         foreach (var c in combos)
         {
             bool ok = false;
@@ -597,6 +608,7 @@ partial class MainForm
     {
         if (Program.Linux || sampleMode || !IsHandleCreated)
             return;
+        RegisterQuickHotkey(); // (only when the search key was changed)
         uint mod,
             vk;
         if (clipKeyOn)
