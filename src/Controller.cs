@@ -140,11 +140,19 @@ static class Gamepad
 
     static bool noAll;
 
-    // The controller in use, as the line the page is sent. Null: no controller. Any thread
-    public static string Wire()
+    // Is a controller in this place (0 to 3) right now
+    public static bool Plugged(int i)
     {
-        int i = slot;
-        if (Program.Linux || i < 0)
+        XState s;
+        return !Program.Linux && i >= 0 && i < 4 && Get(i, out s);
+    }
+
+    // A controller as the line the page is sent: the one in this place (0 to 3), or below zero for the one in use.
+    // Null: there's none there. Any thread
+    public static string Wire(int want)
+    {
+        int i = want >= 0 ? want : slot;
+        if (Program.Linux || i < 0 || i > 3)
             return null;
         if (!noAll)
         {

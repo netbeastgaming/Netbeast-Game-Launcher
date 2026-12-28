@@ -22,11 +22,58 @@ static class XboxMic
     public static Action<string> WantSettings; // the main window: open Settings on this page
     public static event Action StateChanged; // connected or not, muted or not: for the main window's menu, where it shows while this is hidden
 
+    // %AppData%\Netbeast Gaming Launcher\xbox-bridge.log: what the bridge did and when. Never what's said or who you play with
+    internal static void Log(string s)
+    {
+        Program.Log("xbox-bridge.log", DateTime.Now.ToString("MM-dd HH:mm:ss") + "  " + s);
+    }
+
     internal static void Told()
     {
         var c = StateChanged;
         if (c != null)
             Program.Try(c);
+    }
+
+    // What to say after the page tells how the link is: nothing while it's fine or on its way, why when it didn't come or went
+    public static string TroubleAfter(string said, bool wasLinked, string before)
+    {
+        return said == "link connected" ? null
+            : wasLinked ? "dropped"
+            : said == "link failed" ? "no link"
+            : before == "dropped" && (said == "link connecting" || said == "link new") ? null
+            : before;
+    }
+
+    // A link that was up and went by itself is tried again when that's wanted. One the page closed (Disconnect in its menu,
+    // or the Xbox switched off cleanly) is left alone
+    public static bool RetryAfter(string said, bool wasLinked, bool wanted)
+    {
+        return wanted && wasLinked && (said == "link disconnected" || said == "link failed");
+    }
+
+    // How long to wait before try 1, 2 and 3, in thousandths of a second: a short drop mends itself first. Below zero: no more tries
+    public static int RetryWait(int tried)
+    {
+        return tried == 0 ? 8000
+            : tried == 1 ? 30000
+            : tried == 2 ? 60000
+            : -1;
+    }
+
+    // Processor seconds over wall seconds on this many cores, as Task Manager would show it: "3.4%"
+    public static string Share(double used, double wall, int cores)
+    {
+        double part = wall <= 0 || cores <= 0 ? 0 : 100 * used / (wall * cores);
+        return Math.Min(100, part).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "%";
+    }
+
+    // "2 h 5 min", "14 min", "40 s"
+    public static string Lasted(TimeSpan t)
+    {
+        return t.TotalHours >= 1 ? (int)t.TotalHours + " h " + t.Minutes + " min"
+            : t.TotalMinutes >= 1 ? (int)t.TotalMinutes + " min"
+            : Math.Max(0, (int)t.TotalSeconds) + " s";
     }
 
     internal static string Trouble; // why it isn't connecting, as the page keeps it; "stuck": it didn't get anywhere by itself
@@ -88,7 +135,7 @@ static class XboxMic
         }
         catch (Exception x)
         {
-            SpotifyHost.Log("Xbox bridge couldn't open: " + x.Message);
+            XboxMic.Log("couldn't open: " + x.Message);
             Quit();
             Program.Try(() => Program.Open(Page));
         }
@@ -127,6 +174,8 @@ static class XboxMic
             return "Remote Play is off on your Xbox. On the Xbox: Settings, Devices & connections, Remote features, Enable remote features.";
         if (why == "WNSError")
             return "Xbox\u2019s service couldn\u2019t reach your console. Restart the Xbox (hold its power button 10 seconds), then try again.";
+        if (why == "dropped")
+            return "Remote Play disconnected. Open Xbox bridge and pick your console to connect again.";
         if (why == "no link")
             return "Your Xbox answered, but the connection to it was blocked. Turn off a VPN if you use one, and check that both are on the same network.";
         return "Your Xbox didn\u2019t connect. On the Xbox: Settings, Devices & connections, Remote features, Test remote play.";
@@ -378,9 +427,16 @@ static class XboxMic
       var p = Reflect.construct(T, a, N);
       nb.pc = p;
       p.addEventListener('connectionstatechange', function () { nb.linked = p.connectionState === 'connected'; say('link ' + p.connectionState); });
+      // why a link went, for the log: the network part goes first
+      p.addEventListener('iceconnectionstatechange', function () { if (nb.pc === p && /disconnected|failed|closed/.test(p.iceConnectionState)) say('ctl network ' + p.iceConnectionState); });
       return p;
     } });
   }
+  // A link the page ends itself (Disconnect in its menu, or the Xbox switching off cleanly) says nothing when it goes: look
+  setInterval(function () {
+    var p = nb.pc;
+    if (p && nb.linked && p.connectionState !== 'connected') { nb.linked = false; say('link ' + p.connectionState); }
+  }, 1000);
   // While it's connected, the mouse doesn't reach the Xbox: resting on the picture, it would pull the Xbox's selection to wherever it is,
   // away from your controller. The page's own buttons and menus still take clicks
   var own = 'button, [role=button], [role=menuitem], [role=menu], [role=dialog], a, input, select, textarea';
@@ -414,7 +470,9 @@ static class XboxMicPage
         @"(function () {
   try {
     if (!navigator.getGamepads || !window.chrome || !window.chrome.webview) return;
-    var own = navigator.getGamepads.bind(navigator), told = null, heard = false;
+    var own = navigator.getGamepads.bind(navigator), told = null, heard = false, only = false, noted = {};
+    // once each, for the log: which step a controller or key press got to
+    var note = function (t) { if (noted[t]) return; noted[t] = 1; try { window.chrome.webview.postMessage('ctl ' + t); } catch (x) { } };
     var make = function () {
       var b = [];
       for (var i = 0; i < 17; i++) b.push({ pressed: false, touched: false, value: 0 });
@@ -426,8 +484,11 @@ static class XboxMicPage
     window.chrome.webview.addEventListener('message', function (e) {
       var d = e.data;
       if (typeof d !== 'string' || d.indexOf('pad:') !== 0) return;
-      if (d === 'pad:off') { told = null; return; }
+      if (d === 'pad:off') { told = null; only = false; return; }
       var p = d.substring(4).split(','), m = +p[0], first = !told;
+      note('controller: the page hears Netbeast');
+      if (m) note('controller: a button came through Netbeast');
+      only = p[7] === '1'; // a controller was picked in Netbeast: the page's own, which may be another one, stays out of it
       if (first) told = make();
       for (var i = 0; i < 17; i++) {
         var v = i === 6 ? p[1] / 255 : i === 7 ? p[2] / 255 : (m >> i) & 1, b = told.buttons[i];
@@ -443,12 +504,13 @@ static class XboxMicPage
     });
     navigator.getGamepads = function () {
       var list = own();
-      if (!told || document.hasFocus()) return list;
-      try {
+      if (!told || (!only && document.hasFocus())) return list;
+      if (!only) try {
         var r = list && list[0];
         if (r && r.id) told.id = r.id;
         if (r && r.vibrationActuator) told.vibrationActuator = r.vibrationActuator;
       } catch (x) { }
+      note('controller: the game reads what Netbeast tells');
       return [told, null, null, null];
     };
   } catch (e) { }
@@ -480,9 +542,13 @@ static class XboxMicPage
                     last = null;
                     continue;
                 }
-                var now = Gamepad.Wire() ?? "pad:off";
+                // one you picked is the only one the Xbox hears, also while the page is selected; unplugged, it holds nothing down
+                int mine = Settings.XboxPad - 1;
+                var now = mine < 0 ? Gamepad.Wire(-1) ?? "pad:off" : (Gamepad.Wire(mine) ?? "pad:0,0,0,0,0,0,0") + ",1";
                 if (now == last)
                     continue;
+                if (last == null)
+                    XboxMic.Log("controller: Netbeast started telling the page");
                 last = padNow = now;
                 if (System.Threading.Interlocked.Exchange(ref padQueued, 1) != 0)
                     continue; // the one on its way takes the newest
@@ -522,6 +588,70 @@ static class XboxMicPage
 
     // Hidden, the page has to stay "showing" as far as the browser inside knows: a page that's out of sight gets no controller.
     // So while the bridge is hidden its page sits in a one-dot corner of the main window, and goes back to its frame when shown
+    static DateTime linkedAt;
+
+    // Reconnect if the link drops (your choice, off unless ticked): the page is loaded again and the console picked, as when it opens
+    static Timer retry;
+    static int tried;
+    static bool retrying;
+
+    static void Again(Microsoft.Web.WebView2.Core.CoreWebView2 web, WebDock d)
+    {
+        int wait = XboxMic.RetryWait(tried);
+        if (retry != null || wait < 0)
+            return;
+        var t = retry = new Timer { Interval = wait };
+        t.Tick += delegate
+        {
+            t.Dispose();
+            if (retry == t)
+                retry = null;
+            if (!d.Alive || XboxMic.Linked || !Settings.XboxReconnect)
+                return; // it came back by itself, or it's not wanted any more
+            tried++;
+            XboxMic.Log("reconnecting: try " + tried + " of 3");
+            retrying = true;
+            connected = false;
+            Program.Try(() => web.Navigate(XboxMic.Page));
+            Again(web, d); // looks again later, in case this one doesn't take
+        };
+        t.Start();
+    }
+
+    static void NoRetry()
+    {
+        var t = retry;
+        retry = null;
+        if (t != null)
+            t.Dispose();
+        tried = 0;
+        retrying = false;
+    }
+
+    // How much of the processor the bridge's pages took since the last look, in the log every five minutes while connected and
+    // when it's hidden or shown: so hidden can be compared with showing. (The browser behind it is shared with the music player)
+    static double usedBefore = -1;
+    static DateTime usedAt;
+
+    static void Used(bool now)
+    {
+        if (!now && (DateTime.UtcNow - usedAt).TotalMinutes < 5)
+            return;
+        double total = MemoryUse.PageSeconds("Xbox bridge");
+        var at = DateTime.UtcNow;
+        double wall = (at - usedAt).TotalSeconds;
+        if (XboxMic.Linked && usedBefore >= 0 && total >= usedBefore && wall >= 20)
+            XboxMic.Log(
+                (parked ? "hidden" : "showing")
+                    + ": its pages took "
+                    + XboxMic.Share(total - usedBefore, wall, Environment.ProcessorCount)
+                    + " of the processor over "
+                    + XboxMic.Lasted(TimeSpan.FromSeconds(wall))
+            );
+        usedBefore = total;
+        usedAt = at;
+    }
+
     static Panel home,
         park;
     static bool parked;
@@ -535,10 +665,11 @@ static class XboxMicPage
         {
             if (!parked)
                 return;
+            Used(true); // up to here it was hidden
             parked = false;
             home.Controls.Add(v);
             Fit();
-            SpotifyHost.Log("Xbox bridge: showing");
+            XboxMic.Log("showing");
             return;
         }
         if (parked)
@@ -553,10 +684,11 @@ static class XboxMicPage
             park.SendToBack();
         }
         var size = v.Size;
+        Used(true); // up to here it was showing
         parked = true;
         park.Controls.Add(v);
         v.SetBounds(0, 0, Math.Max(size.Width, 960), Math.Max(size.Height, 540));
-        SpotifyHost.Log("Xbox bridge: hidden, its page kept going for the controller");
+        XboxMic.Log("hidden, its page kept going for the controller");
     }
 
     static int waited;
@@ -622,6 +754,7 @@ static class XboxMicPage
                     XboxMic.Trouble = null;
             }
             Park(!d.Pane.Visible); // (also when the main window wasn't there yet the first time)
+            Used(false);
             ShowState();
         };
         watch.Start();
@@ -648,6 +781,7 @@ static class XboxMicPage
             watch.Dispose();
             tips.Dispose();
             feeding = false;
+            NoRetry();
             var p = park;
             park = null;
             parked = false;
@@ -686,7 +820,7 @@ static class XboxMicPage
         var bar = new Panel
         {
             Dock = DockStyle.Top,
-            Height = 176,
+            Height = 208,
             BackColor = Theme.Bg,
         };
         state = new Label
@@ -904,7 +1038,7 @@ static class XboxMicPage
             BackColor = Theme.Bg,
         };
         row = below;
-        word("Xbox sound here:");
+        word("Xbox sound plays on:");
         ((Label)below.Controls[0]).Margin = new Padding(4, 9, 0, 0);
         var outs = new ComboBox
         {
@@ -976,6 +1110,66 @@ static class XboxMicPage
             }
         );
         bar.Controls.Add(below);
+        // third row: the controller, and what to do when the link goes
+        var third = new FlowLayoutPanel
+        {
+            Location = new Point(10, 104),
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            WrapContents = false,
+            BackColor = Theme.Bg,
+        };
+        row = third;
+        // which controller, when more than one is plugged in
+        word("Controller:");
+        var pads = new ComboBox
+        {
+            Width = 190,
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            BackColor = Theme.PanelHi,
+            ForeColor = Color.White,
+            FlatStyle = FlatStyle.Flat,
+            Font = Theme.Font(9),
+            Margin = new Padding(4, 5, 4, 3),
+            TabStop = false,
+        };
+        tips.SetToolTip(pads, "The controller that plays the Xbox. With one controller, leave it on the first one found");
+        Action fillPads = () =>
+        {
+            pads.Items.Clear();
+            pads.Items.Add("First one found");
+            for (int i = 0; i < 4; i++)
+                pads.Items.Add("Controller " + (i + 1) + (Gamepad.Plugged(i) ? " (plugged in)" : ""));
+            pads.SelectedIndex = Settings.XboxPad;
+        };
+        fillPads();
+        pads.DropDown += delegate
+        {
+            fillPads(); // what's plugged in now
+        };
+        pads.SelectionChangeCommitted += delegate
+        {
+            if (pads.SelectedIndex < 0 || pads.SelectedIndex == Settings.XboxPad)
+                return;
+            Settings.XboxPad = pads.SelectedIndex;
+            Settings.Save();
+            XboxMic.Log("controller: " + (Settings.XboxPad == 0 ? "the first one found" : "number " + Settings.XboxPad));
+            ShowState();
+            picture();
+        };
+        third.Controls.Add(pads);
+        ((Label)third.Controls[0]).Margin = new Padding(4, 9, 0, 0);
+        tick(
+            "Reconnect if the link drops",
+            Settings.XboxReconnect,
+            "When Remote Play drops, Netbeast picks your console again by itself, up to three times. Mind: this also switches your Xbox back on if you turn it off while Xbox bridge is open",
+            on =>
+            {
+                Settings.XboxReconnect = on;
+                Settings.Save();
+            }
+        );
+        bar.Controls.Add(third);
         // the two things to know, under the buttons. They wrap when the page is narrow
         Action<string, int, int, Color> note = (text, y, tall, color) =>
         {
@@ -993,13 +1187,13 @@ static class XboxMicPage
         };
         note(
             "\uD83C\uDFAE  While your Xbox is connected, this PC\u2019s controller plays the Xbox only: it won\u2019t move around Netbeast. The Xbox ignores its own controller.",
-            114,
+            146,
             18,
             Color.FromArgb(255, 190, 120)
         );
         note(
             "\u23F1  Expect a small input delay: your buttons go through this PC. A USB cable for the controller and network cables for the PC and Xbox keep it lowest.",
-            135,
+            167,
             36,
             Theme.Dim
         );
@@ -1013,6 +1207,8 @@ static class XboxMicPage
             return;
         state.Text =
             XboxMic.KeyTaken ? "Another app uses that key. Pick another."
+            : XboxMic.Linked && Settings.XboxPad > 0 && !Gamepad.Plugged(Settings.XboxPad - 1)
+                ? "The controller you picked isn\u2019t plugged in. Pick another one above"
             : XboxMic.Linked && !Gamepad.Connected ? "No controller on this PC. Plug yours in with a USB cable"
             : XboxMic.Live
                 ? (
@@ -1025,7 +1221,8 @@ static class XboxMicPage
             : XboxMic.Linked ? "\u25CB  Connected to your Xbox. Turning on your microphone\u2026"
             : "\u25CB  Pick your console below to start. Your microphone turns on by itself";
         state.ForeColor =
-            XboxMic.KeyTaken || XboxMic.Linked && !Gamepad.Connected ? Color.FromArgb(255, 190, 120)
+            XboxMic.KeyTaken || XboxMic.Linked && (!Gamepad.Connected || Settings.XboxPad > 0 && !Gamepad.Plugged(Settings.XboxPad - 1))
+                ? Color.FromArgb(255, 190, 120)
             : !XboxMic.Live ? (trouble != null ? Color.FromArgb(255, 190, 120) : Color.White)
             : XboxMic.Muted ? Color.FromArgb(255, 110, 110)
             : Color.FromArgb(80, 230, 150);
@@ -1062,7 +1259,7 @@ static class XboxMicPage
                 }
                 return;
             }
-            SpotifyHost.Log("Xbox bridge: Remote Play didn't start: " + why + (status >= 400 ? " (" + status + ")" : ""));
+            XboxMic.Log("Remote Play didn't start: " + why + (status >= 400 ? " (" + status + ")" : ""));
             if (XboxMic.Linked)
                 return;
             XboxMic.Trouble = trouble = why;
@@ -1070,7 +1267,7 @@ static class XboxMicPage
         }
         catch (Exception x)
         {
-            SpotifyHost.Log("Xbox bridge: couldn't read Xbox's answer: " + x.Message);
+            XboxMic.Log("couldn't read Xbox's answer: " + x.Message);
         }
     }
 
@@ -1120,25 +1317,35 @@ static class XboxMicPage
                     && System.Text.RegularExpressions.Regex.IsMatch(said, @"^[\w .,:()'#|?-]+$")
                 )
                 {
-                    SpotifyHost.Log("Xbox bridge: " + said.Substring(4));
+                    XboxMic.Log(said.Substring(4));
                     return;
                 }
                 if (said != null && said.StartsWith("link ") && said.Length < 30)
                 {
-                    SpotifyHost.Log(
-                        "Xbox bridge: "
-                            + said
-                            + (said == "link connected" ? ", a controller on this PC: " + (Gamepad.Connected ? "yes" : "no") : "")
-                    );
+                    bool was = XboxMic.Linked;
                     XboxMic.Linked = said == "link connected";
+                    XboxMic.Log(
+                        said == "link connected" ? said + ", a controller on this PC: " + (Gamepad.Connected ? "yes" : "no")
+                        : was ? said + ": lost after " + XboxMic.Lasted(DateTime.UtcNow - linkedAt) + (parked ? ", hidden" : ", showing")
+                        : said
+                    );
+                    if (XboxMic.Linked && !was)
+                        linkedAt = DateTime.UtcNow;
+                    if (was != XboxMic.Linked)
+                        Used(true);
                     connected |= XboxMic.Linked;
                     Fit();
                     if (XboxMic.Linked)
                         Program.Try(() => v.Focus());
+                    // the main window's button says a link that went, so nobody waits for one that isn't coming
+                    XboxMic.Trouble = trouble = XboxMic.TroubleAfter(said, was, trouble);
                     if (XboxMic.Linked)
-                        XboxMic.Trouble = trouble = null;
-                    else if (said == "link failed")
-                        XboxMic.Trouble = trouble = "no link";
+                        NoRetry();
+                    else if (XboxMic.RetryAfter(said, was, Settings.XboxReconnect))
+                    {
+                        tried = 0;
+                        Again(web, d);
+                    }
                     ShowState();
                     return;
                 }
@@ -1151,7 +1358,7 @@ static class XboxMicPage
                 }
                 if (said == "console ready")
                 {
-                    if ((Settings.XboxAutoConnect || background) && !connected && !XboxMic.Linked)
+                    if ((Settings.XboxAutoConnect || background || retrying) && !connected && !XboxMic.Linked)
                     {
                         connected = true;
                         Program.Try(() => web.ExecuteScriptAsync("window.__nb && window.__nb.connect && window.__nb.connect()"));
@@ -1161,14 +1368,14 @@ static class XboxMicPage
                 if (said == "focus on" || said == "focus off")
                 {
                     // (the controller goes on either way: see PadScript)
-                    SpotifyHost.Log("Xbox bridge: the page is " + (said == "focus on" ? "selected" : "not selected"));
+                    XboxMic.Log("the page is " + (said == "focus on" ? "selected" : "not selected"));
                     ShowState();
                     return;
                 }
                 if (said != "mic on" && said != "mic off")
                     return;
                 XboxMic.Live = said == "mic on";
-                SpotifyHost.Log("Xbox bridge: " + said);
+                XboxMic.Log(said);
                 if (XboxMic.Live && XboxMic.Muted)
                     XboxMic.Mute(true);
                 ShowState();
@@ -1238,7 +1445,7 @@ static class XboxMicPage
         if (problem == null || !d.Alive)
             return;
         SpotifyHost.ForgetEnv();
-        SpotifyHost.Log("Xbox bridge couldn't open: " + problem);
+        XboxMic.Log("couldn't open: " + problem);
         d.Quit();
         Program.Try(() => Program.Open(XboxMic.Page)); // no WebView2 here: your browser instead
     }
@@ -1387,7 +1594,7 @@ static class XboxFriends
                 var m = System.Text.RegularExpressions.Regex.Match(said ?? "", @"^pane (none|pressed|(-?\d{1,5}) (-?\d{1,5}) (\d{1,5}))$");
                 if (!m.Success)
                     return;
-                SpotifyHost.Log("Xbox friends: " + said);
+                XboxMic.Log("friends: " + said);
                 if (!m.Groups[2].Success || b.IsDisposed)
                     return;
                 int left = int.Parse(m.Groups[2].Value),
@@ -1404,7 +1611,7 @@ static class XboxFriends
         }
         catch (Exception x)
         {
-            SpotifyHost.Log("Xbox friends couldn't open: " + x.GetType().Name + ": " + x.Message);
+            XboxMic.Log("friends couldn't open: " + x.GetType().Name + ": " + x.Message);
             Tab.Close();
         }
     }

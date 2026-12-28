@@ -730,6 +730,7 @@ partial class MainForm
     {
         hoverWait.Stop();
         HoverCard.HideNow();
+        PlayTracker.Quitting();
         if (hotkeyOn)
             Program.Try(() => UnregisterHotKey(Handle, HOTKEY_QUICK));
         if (clipKeyOn)

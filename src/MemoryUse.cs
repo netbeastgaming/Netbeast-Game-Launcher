@@ -16,7 +16,8 @@ static class MemoryUse
         public int Id,
             Parent;
         public string Name;
-        public long Bytes;
+        public long Bytes,
+            Busy; // processor time so far, in Windows' ten-millionths of a second
     }
 
     public class Row
@@ -92,6 +93,7 @@ static class MemoryUse
                         new Proc
                         {
                             Bytes = Marshal.ReadInt64(e, 8),
+                            Busy = Marshal.ReadInt64(e, 40) + Marshal.ReadInt64(e, 48),
                             Id = (int)Marshal.ReadInt64(e, 80),
                             Parent = (int)Marshal.ReadInt64(e, 88),
                             Name = len == 0 || name == IntPtr.Zero ? "" : Marshal.PtrToStringUni(name, len / 2),
@@ -109,6 +111,23 @@ static class MemoryUse
             }
         }
         return list;
+    }
+
+    // Processor seconds so far of the browser behind one of Netbeast's pages, with its helpers. -1: not known
+    public static double PageSeconds(string page)
+    {
+        int b;
+        lock (pages)
+            if (!pages.TryGetValue(page, out b))
+                return -1;
+        if (Program.Linux || IntPtr.Size != 8)
+            return -1;
+        return PageSeconds(Processes(), b);
+    }
+
+    internal static double PageSeconds(List<Proc> all, int browser)
+    {
+        return all.Where(p => p.Id == browser || p.Parent == browser).Sum(p => p.Busy) / 1e7;
     }
 
     // Added up per program, biggest first. Netbeast and its pages are rows of their own.

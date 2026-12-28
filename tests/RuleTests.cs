@@ -34,6 +34,73 @@ static class RuleTests
         StopRightAway();
         ChatInThePanel();
         PadForThePage();
+        BridgeSaysWhatHappened();
+    }
+
+    static void BridgeSaysWhatHappened()
+    {
+        Check.That(
+            "a link that was up and went is said as disconnected, whatever way it went",
+            XboxMic.TroubleAfter("link disconnected", true, null) == "dropped"
+                && XboxMic.TroubleAfter("link closed", true, null) == "dropped"
+                && XboxMic.TroubleAfter("link failed", true, null) == "dropped"
+        );
+        Check.That(
+            "one that never came up is blocked, and connecting says nothing new",
+            XboxMic.TroubleAfter("link failed", false, null) == "no link"
+                && XboxMic.TroubleAfter("link connecting", false, "stuck") == "stuck"
+        );
+        Check.That(
+            "connected, or trying again after a drop, there's nothing to say",
+            XboxMic.TroubleAfter("link connected", false, "dropped") == null
+                && XboxMic.TroubleAfter("link connecting", false, "dropped") == null
+        );
+        Check.That(
+            "a link that dropped by itself is tried again only when that's ticked",
+            XboxMic.RetryAfter("link disconnected", true, true)
+                && XboxMic.RetryAfter("link failed", true, true)
+                && !XboxMic.RetryAfter("link disconnected", true, false)
+        );
+        Check.That(
+            "one you ended, or that never came up, is left alone",
+            !XboxMic.RetryAfter("link closed", true, true) && !XboxMic.RetryAfter("link failed", false, true)
+        );
+        Check.That(
+            "three tries, each waiting longer, then no more",
+            XboxMic.RetryWait(0) == 8000 && XboxMic.RetryWait(1) == 30000 && XboxMic.RetryWait(2) == 60000 && XboxMic.RetryWait(3) < 0
+        );
+        Check.That(
+            "how long a link lasted reads as a person would say it",
+            XboxMic.Lasted(TimeSpan.FromSeconds(40)) == "40 s"
+                && XboxMic.Lasted(TimeSpan.FromMinutes(14.5)) == "14 min"
+                && XboxMic.Lasted(TimeSpan.FromMinutes(125)) == "2 h 5 min"
+        );
+        Check.That(
+            "the processor share is of all cores, as Task Manager shows it",
+            XboxMic.Share(12, 60, 16) == "1.3%" && XboxMic.Share(5, 0, 8) == "0.0%" && XboxMic.Share(999, 10, 2) == "100.0%"
+        );
+        var all = new System.Collections.Generic.List<MemoryUse.Proc>
+        {
+            new MemoryUse.Proc
+            {
+                Id = 10,
+                Parent = 1,
+                Busy = 20000000,
+            },
+            new MemoryUse.Proc
+            {
+                Id = 11,
+                Parent = 10,
+                Busy = 10000000,
+            },
+            new MemoryUse.Proc
+            {
+                Id = 12,
+                Parent = 3,
+                Busy = 990000000,
+            },
+        };
+        Check.That("a page's processor time is its browser's and that one's helpers, nobody else's", MemoryUse.PageSeconds(all, 10) == 3);
     }
 
     static void PadForThePage()

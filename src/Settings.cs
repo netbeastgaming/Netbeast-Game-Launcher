@@ -81,7 +81,9 @@ static class Settings
         XboxMicDocked = true,
         XboxSound = true, // the people you talk to on the Xbox are heard on this PC
         XboxHoldToTalk, // the Xbox bridge's key is held to talk, instead of pressed to mute
-        XboxAutoConnect; // Xbox bridge picks your console by itself when it opens
+        XboxAutoConnect, // Xbox bridge picks your console by itself when it opens
+        XboxReconnect; // and again when the link drops by itself
+    public static int XboxPad; // which controller plays the Xbox through the bridge. 0: the first one found, 1 to 4: that one
     public static string FriendsTab = "Steam"; // the friends panel's tab you looked at last
     public static string XboxMuteKey = "",
         XboxMicDevice = "", // the microphone the Xbox hears, by name. Empty: the one Windows uses
@@ -400,6 +402,13 @@ static class Settings
                     XboxHoldToTalk = v == "1";
                 else if (k == "xboxAutoConnect")
                     XboxAutoConnect = v == "1";
+                else if (k == "xboxReconnect")
+                    XboxReconnect = v == "1";
+                else if (k == "xboxPad")
+                {
+                    int n;
+                    XboxPad = int.TryParse(v, out n) && n >= 1 && n <= 4 ? n : 0;
+                }
                 else if (k == "friendsTab")
                     FriendsTab = v == "Xbox" || v == "GOG" ? v : "Steam";
                 else if (k == "xboxMuteKey")
@@ -594,6 +603,8 @@ static class Settings
                 "xboxSound=" + (XboxSound ? "1" : "0"),
                 "xboxHoldToTalk=" + (XboxHoldToTalk ? "1" : "0"),
                 "xboxAutoConnect=" + (XboxAutoConnect ? "1" : "0"),
+                "xboxReconnect=" + (XboxReconnect ? "1" : "0"),
+                "xboxPad=" + XboxPad,
                 "friendsTab=" + FriendsTab,
                 "xboxMuteKey=" + XboxMuteKey,
                 "xboxMicDevice=" + XboxMicDevice,

@@ -82,7 +82,23 @@ static class PlayTracker
             Again = DateTime.MinValue;
         public HashSet<string> Names = new HashSet<string>();
         public bool Over,
-            Quiet;
+            Quiet,
+            Counted; // its time is in the history already
+    }
+
+    // Netbeast is closing with games still open: the time played so far counts. (Opened again, Netbeast finds the game
+    // running and counts on from there)
+    public static void Quitting()
+    {
+        List<Play> all;
+        lock (gate)
+        {
+            all = open.Where(p => !p.Over && !p.Counted).ToList();
+            foreach (var p in all)
+                p.Counted = true;
+        }
+        foreach (var p in all)
+            Program.Try(() => PlayHistory.Finished(p.G, DateTime.Now - p.Started));
     }
 
     static readonly object gate = new object();
@@ -655,7 +671,14 @@ static class PlayTracker
             lock (gate)
                 if (!p.Over && open.LastOrDefault() == p)
                     PerfReport.End(g, seen - p.Front);
-            PlayHistory.Finished(g, seen - p.Started); // record time played, even if the banner was closed early
+            bool counted;
+            lock (gate)
+            {
+                counted = p.Counted;
+                p.Counted = true;
+            }
+            if (!counted)
+                PlayHistory.Finished(g, seen - p.Started); // record time played, even if the banner was closed early
             bool byHand = p.Over;
             Closed(p);
             if (!byHand && ClosedByYou != g.Key && (seen - p.Started).TotalSeconds < 90)
