@@ -12,6 +12,7 @@ static class SteamDock
 {
     static WebDock dock;
     static SteamPlace place;
+    static string held; // the title of the chat window in its place
     static int asked;
 
     // Chat this way: when the Steam app is on this PC, unless you'd rather have the web page
@@ -48,7 +49,7 @@ static class SteamDock
         }
     } // stays open as Steam's own window
 
-    static void Log(string s)
+    internal static void Log(string s)
     {
         Program.Log("steam-chat.log", DateTime.Now.ToString("MM-dd HH:mm:ss") + "  " + s);
     } // (never who you talk to)
@@ -97,12 +98,43 @@ static class SteamDock
             };
             p.Lost += age =>
             {
-                var other = age < 10000 ? Chats().Select(w => w.Key).FirstOrDefault() : IntPtr.Zero;
-                Log("its window went away after " + age / 1000 + " s" + (other != IntPtr.Zero ? ", Steam has another" : ""));
-                if (other != IntPtr.Zero)
-                    p.Take(other);
-                else
-                    Program.Try(d.Quit);
+                Log("its window went away after " + age / 1000 + " s");
+                // Steam now and then puts a chat in a new window of its own (or hides it for a moment), which then sat loose, outside
+                // its place. So it's looked for a few seconds before the chat is taken as closed: the window with the same title, or,
+                // shortly after it was opened, any chat window
+                int tries = 0,
+                    then = asked;
+                var again = new System.Windows.Forms.Timer { Interval = 300 };
+                again.Tick += delegate
+                {
+                    if (!d.Alive || p.Window != IntPtr.Zero || asked != then)
+                    { // closed meanwhile, or another chat was asked for
+                        again.Stop();
+                        again.Dispose();
+                        return;
+                    }
+                    var all = Chats(true);
+                    var other = all.Where(w => held != null && w.Value == held).Select(w => w.Key).FirstOrDefault();
+                    if (other == IntPtr.Zero && age < 15000)
+                        other = all.Select(w => w.Key).FirstOrDefault();
+                    if (other != IntPtr.Zero)
+                    {
+                        again.Stop();
+                        again.Dispose();
+                        Log("Steam has it in another window: back in its place");
+                        held = all.Where(w => w.Key == other).Select(w => w.Value).FirstOrDefault();
+                        p.Visible = true;
+                        p.Take(other);
+                    }
+                    else if (++tries >= 12)
+                    {
+                        again.Stop();
+                        again.Dispose();
+                        Log("no chat window left: closed");
+                        Program.Try(d.Quit);
+                    }
+                };
+                again.Start();
             };
         }
         var dk = dock;
@@ -132,8 +164,8 @@ static class SteamDock
                         Thread.Sleep(125);
                         var now = Chats();
                         var front = GetForegroundWindow();
-                        if (i >= 2 && now.Any(w => w.Key == front))
-                            found = front; // the chat that just came to the front
+                        if (i >= 2 && (now.Any(w => w.Key == front) || (i >= 6 && Chats(true).Any(w => w.Key == front))))
+                            found = front; // the chat that just came to the front (also a narrow one, the shape it has in the friends panel)
                         else if (now.Any(w => !before.Contains(w.Key)))
                         {
                             Thread.Sleep(250);
@@ -158,6 +190,9 @@ static class SteamDock
             {
                 why = "Steam chat couldn\u2019t open: " + x.Message;
             }
+            string title = null; // (kept to find the same chat again; never written down)
+            if (found != IntPtr.Zero)
+                Program.Try(() => title = Chats(true).Where(w => w.Key == found).Select(w => w.Value).FirstOrDefault());
             Log(
                 found != IntPtr.Zero ? "opened"
                 : mine != asked ? "another chat was asked for"
@@ -174,6 +209,7 @@ static class SteamDock
                     }
                     dk.Pane.Note = null;
                     pl.Visible = true;
+                    held = title;
                     pl.Take(found);
                 });
         })
@@ -461,7 +497,16 @@ class SteamPlace : Control
                     wideTimes = now.Width == wide ? wideTimes + 1 : 1;
                     wide = now.Width;
                     if (wideTimes >= 3)
+                    {
                         least = wide;
+                        SteamDock.Log("Steam keeps its window " + wide + " wide; its place is " + target.Width);
+                        var panel = FriendsPanel.Now;
+                        if (panel != null && !panel.IsDisposed && panel.Contains(this) && wide > FriendsPanel.ChatNeeds)
+                        { // in the friends panel: the panel makes room, so the chat doesn't reach out over the games
+                            FriendsPanel.ChatNeeds = wide;
+                            panel.FitChat();
+                        }
+                    }
                     else
                     {
                         settle = 6;
@@ -480,7 +525,43 @@ class SteamPlace : Control
             SetWindowPos(window, IntPtr.Zero, 0, 0, 0, 0, Quiet | Same); // you clicked Netbeast: the chat stays on top of it
         else if (front == window && lastFront != window)
             SetWindowPos(f.Handle, window, 0, 0, 0, 0, Quiet | Same); // you clicked the chat: Netbeast comes along behind it
+        else if (front != window && front != f.Handle && Loose(f.Handle))
+        { // another app is in front: the chat belongs right on top of Netbeast, not on top of that app
+            var over = GetWindow(f.Handle, 3);
+            SetWindowPos(window, over == window ? IntPtr.Zero : over, 0, 0, 0, 0, Quiet | Same);
+            if (told++ < 5)
+                SteamDock.Log("its window was over another app: back on top of Netbeast only");
+        }
         lastFront = front;
+    }
+
+    int told;
+
+    [DllImport("user32.dll")]
+    static extern int GetWindowThreadProcessId(IntPtr h, out int pid);
+
+    // Is the chat somewhere else than straight on top of Netbeast: under it, or with another app's window in between?
+    bool Loose(IntPtr mine)
+    {
+        int me,
+            pid;
+        GetWindowThreadProcessId(mine, out me);
+        var h = window;
+        for (int i = 0; i < 400 && (h = GetWindow(h, 2)) != IntPtr.Zero; i++)
+        { // downwards from the chat
+            if (h == mine)
+                return false; // nothing of another app's in between
+            if (!IsWindowVisible(h) || IsIconic(h))
+                continue;
+            GetWindowThreadProcessId(h, out pid);
+            if (pid == me)
+                continue; // one of Netbeast's own (a tip, a menu, a window of its own)
+            RECT r;
+            if (!GetWindowRect(h, out r) || r.R - r.L < 2 || r.B - r.T < 2)
+                continue;
+            return true;
+        }
+        return true; // Netbeast isn't below it at all
     }
 
     void Put(Rectangle r)

@@ -1,4 +1,4 @@
-// Netbeast - "View Steam profile": the friend's page on steamcommunity.com, docked over the games like the chat (WebDock.cs), or in a window of its own once undocked.
+// Netbeast - "View Steam profile": the friend's page on steamcommunity.com, in the friends panel like the chat (WebDock.cs); over the games, or in a window of its own once undocked, only when the panel isn't showing.
 using System;
 using System.Drawing;
 using System.Runtime.CompilerServices;
@@ -65,6 +65,7 @@ static class SteamProfilePage
                 () => Settings.SteamChatDocked,
                 on => Settings.SteamChatDocked = on
             );
+            d.Inside = FriendsPanel.ChatPlace; // in the friends panel, like the chat; over the games only when the panel isn't showing
             d.FocusPage = () =>
             {
                 if (v.CoreWebView2 != null)

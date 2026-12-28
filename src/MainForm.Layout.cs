@@ -606,7 +606,14 @@ partial class MainForm
                 tips.SetToolTip(
                     badge,
                     on
-                        ? Lang.T(XboxMic.Status) + "\n" + Lang.T("Click to turn Xbox bridge off.")
+                        ? Lang.T(XboxMic.Status)
+                            + (
+                                XboxMic.Linked
+                                    ? "\n" + Lang.T("Your controller plays the Xbox only while it\u2019s connected, not Netbeast.")
+                                    : ""
+                            )
+                            + "\n"
+                            + Lang.T("Click to turn Xbox bridge off.")
                         : "Xbox bridge is off. Click to connect your microphone to your Xbox, without opening its page."
                 );
             };

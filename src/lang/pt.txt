@@ -679,11 +679,9 @@ No controller on this PC. Plug yours in with a USB cable = Nenhum controle neste
 ●  Muted = ●  Sem som
 Mute key: = Tecla de mudo:
 Your microphone is on = Seu microfone está ligado
-⚠  Click the Remote Play picture: your controller only works while it’s selected = ⚠  Clique na imagem da Reprodução remota: seu controle só funciona enquanto ela está selecionada
-Your controller is paused. Click the Remote Play picture in Netbeast to play again. = Seu controle está em pausa. Clique na imagem da Reprodução remota no Netbeast para voltar a jogar.
 Xbox bridge = Ponte Xbox
 Use this PC’s microphone on your Xbox = Use o microfone deste PC no seu Xbox
-🎮  Use a controller that’s connected to this PC. The Xbox ignores its own controller while this is on. = 🎮  Use um controle conectado a este PC. O Xbox ignora o próprio controle enquanto isto está ligado.
+🎮  While your Xbox is connected, this PC’s controller plays the Xbox only: it won’t move around Netbeast. The Xbox ignores its own controller. = 🎮  Enquanto o seu Xbox está conectado, o controle deste PC só controla o Xbox: não navega pelo Netbeast. O Xbox ignora o próprio controle.
 ⏱  Expect a small input delay: your buttons go through this PC. A USB cable for the controller and network cables for the PC and Xbox keep it lowest. = ⏱  Há um pequeno atraso: seus botões passam por este PC. Um cabo USB para o controle e cabos de rede para o PC e o Xbox o deixam no mínimo.
 ○  Pick your console below to start. Your microphone turns on by itself = ○  Escolha seu console abaixo para começar. Seu microfone liga sozinho
 ○  Connected to your Xbox. Turning on your microphone… = ○  Conectado ao seu Xbox. Ligando seu microfone…
@@ -747,3 +745,4 @@ Opens a small search box over whatever you’re doing. No key set: Netbeast pick
 Other apps use this key, and the ones Netbeast tries. = Outros aplicativos usam esta tecla e as que o Netbeast tenta.
 ↩  Undo last play… = \u21A9  Desfazer a última jogada\u2026
 Undo last play = Desfazer a última jogada
+Your controller plays the Xbox only while it’s connected, not Netbeast. = Seu controle só controla o Xbox enquanto ele está conectado, não o Netbeast.

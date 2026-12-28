@@ -398,7 +398,7 @@ static class XboxMic
     Object.defineProperty(document, 'hidden', { get: function () { return false; } });
     Object.defineProperty(document, 'visibilityState', { get: function () { return 'visible'; } });
     document.addEventListener('visibilitychange', function (e) { e.stopImmediatePropagation(); }, true);
-    // clicking somewhere else doesn't pause it either, so your voice goes on. The controller does stop until the picture is clicked again: Netbeast says so
+    // clicking somewhere else doesn't pause it either, so your voice goes on. (The controller goes on too: Netbeast reads it and tells the page)
     // (only the window's own: a listener here also hears every button inside the page gaining and losing the keyboard)
     window.addEventListener('blur', function (e) { if (e.target !== window) return; say('focus off'); e.stopImmediatePropagation(); }, true);
     window.addEventListener('focus', function (e) { if (e.target === window) say('focus on'); }, true);
@@ -408,15 +408,157 @@ static class XboxMic
 
 static class XboxMicPage
 {
+    // The browser inside only lets a page hear the controller while the page has the keyboard. So Netbeast reads the controller
+    // itself and tells the page, which uses that whenever it isn't the selected thing: hidden, or with another window in front
+    const string PadScript =
+        @"(function () {
+  try {
+    if (!navigator.getGamepads || !window.chrome || !window.chrome.webview) return;
+    var own = navigator.getGamepads.bind(navigator), told = null, heard = false;
+    var make = function () {
+      var b = [];
+      for (var i = 0; i < 17; i++) b.push({ pressed: false, touched: false, value: 0 });
+      var done = function () { return Promise.resolve('complete'); };
+      return { id: 'Xbox 360 Controller (XInput STANDARD GAMEPAD)', index: 0, connected: true, mapping: 'standard', timestamp: performance.now(),
+        buttons: b, axes: [0, 0, 0, 0], hapticActuators: [], vibrationActuator: { type: 'dual-rumble', effects: ['dual-rumble'], playEffect: done, reset: done } };
+    };
+    window.addEventListener('gamepadconnected', function (e) { if (e.isTrusted) heard = true; }, true);
+    window.chrome.webview.addEventListener('message', function (e) {
+      var d = e.data;
+      if (typeof d !== 'string' || d.indexOf('pad:') !== 0) return;
+      if (d === 'pad:off') { told = null; return; }
+      var p = d.substring(4).split(','), m = +p[0], first = !told;
+      if (first) told = make();
+      for (var i = 0; i < 17; i++) {
+        var v = i === 6 ? p[1] / 255 : i === 7 ? p[2] / 255 : (m >> i) & 1, b = told.buttons[i];
+        b.value = v; b.pressed = ((m >> i) & 1) === 1; b.touched = b.pressed;
+      }
+      for (var k = 0; k < 4; k++) told.axes[k] = Math.max(-1, Math.min(1, p[3 + k] / 32767));
+      told.timestamp = performance.now();
+      if (first && !heard) {
+        // the page was never selected, so it hasn't been told there's a controller at all
+        heard = true;
+        try { var ev = new Event('gamepadconnected'); ev.gamepad = told; window.dispatchEvent(ev); } catch (x) { }
+      }
+    });
+    navigator.getGamepads = function () {
+      var list = own();
+      if (!told || document.hasFocus()) return list;
+      try {
+        var r = list && list[0];
+        if (r && r.id) told.id = r.id;
+        if (r && r.vibrationActuator) told.vibrationActuator = r.vibrationActuator;
+      } catch (x) { }
+      return [told, null, null, null];
+    };
+  } catch (e) { }
+})();";
+
+    [System.Runtime.InteropServices.DllImport("winmm.dll")]
+    static extern uint timeBeginPeriod(uint ms);
+
+    [System.Runtime.InteropServices.DllImport("winmm.dll")]
+    static extern uint timeEndPeriod(uint ms);
+
+    static volatile bool feeding;
+    static volatile string padNow;
+    static int padQueued;
+
+    // Its own thread: 125 looks a second, and a word to the page only when something moved
+    static void Feed(WebView2 v)
+    {
+        string last = null;
+        bool fine = false;
+        Program.Try(() => fine = timeBeginPeriod(2) == 0); // or a short sleep is a long one
+        try
+        {
+            while (feeding && !v.IsDisposed)
+            {
+                System.Threading.Thread.Sleep(8);
+                if (!XboxMic.Linked)
+                {
+                    last = null;
+                    continue;
+                }
+                var now = Gamepad.Wire() ?? "pad:off";
+                if (now == last)
+                    continue;
+                last = padNow = now;
+                if (System.Threading.Interlocked.Exchange(ref padQueued, 1) != 0)
+                    continue; // the one on its way takes the newest
+                try
+                {
+                    v.BeginInvoke(
+                        (Action)(
+                            () =>
+                            {
+                                padQueued = 0;
+                                var m = padNow;
+                                if (m != null && !v.IsDisposed && v.CoreWebView2 != null)
+                                    Program.Try(() => v.CoreWebView2.PostWebMessageAsString(m));
+                            }
+                        )
+                    );
+                }
+                catch
+                {
+                    padQueued = 0; // no window to ask yet, or not any more
+                }
+            }
+        }
+        finally
+        {
+            if (fine)
+                Program.Try(() => timeEndPeriod(2));
+        }
+    }
+
     static WebView2 view;
     static Label state;
     static Button mute;
-    static bool seen = true, // the page is on the screen
-        picked = true, // and it's the thing that's selected: the Xbox only gets the controller then
-        told; // that it isn't has been said
     static string trouble; // why Remote Play didn't start
 
     static bool background; // started from the main window's button, with its page out of sight
+
+    // Hidden, the page has to stay "showing" as far as the browser inside knows: a page that's out of sight gets no controller.
+    // So while the bridge is hidden its page sits in a one-dot corner of the main window, and goes back to its frame when shown
+    static Panel home,
+        park;
+    static bool parked;
+
+    static void Park(bool away)
+    {
+        var v = view;
+        if (v == null || v.IsDisposed || home == null || home.IsDisposed)
+            return;
+        if (!away)
+        {
+            if (!parked)
+                return;
+            parked = false;
+            home.Controls.Add(v);
+            Fit();
+            SpotifyHost.Log("Xbox bridge: showing");
+            return;
+        }
+        if (parked)
+            return;
+        var main = Application.OpenForms.OfType<MainForm>().FirstOrDefault();
+        if (main == null || main.IsDisposed || !main.Visible)
+            return; // tried again in a moment
+        if (park == null || park.IsDisposed)
+        {
+            park = new Panel { Size = new Size(1, 1), TabStop = false };
+            main.Controls.Add(park);
+            park.SendToBack();
+        }
+        var size = v.Size;
+        parked = true;
+        park.Controls.Add(v);
+        v.SetBounds(0, 0, Math.Max(size.Width, 960), Math.Max(size.Height, 540));
+        SpotifyHost.Log("Xbox bridge: hidden, its page kept going for the controller");
+    }
+
     static int waited;
 
     public static void Open(bool hidden)
@@ -432,13 +574,11 @@ static class XboxMicPage
         XboxMic.Live = XboxMic.Linked = false;
         XboxMic.Muted = Settings.XboxHoldToTalk; // hold to talk: quiet until the key is held
         connected = false;
-        seen = picked = true;
-        told = false;
         XboxMic.Trouble = trouble = null;
         var back = Theme.Bg;
         // The page sits in a frame, so its own column on the left (Home, Library, Friends) can be kept past the frame's edge
         var v = view = new WebView2 { DefaultBackgroundColor = back };
-        var frame = new Panel { Dock = DockStyle.Fill, BackColor = back };
+        var frame = home = new Panel { Dock = DockStyle.Fill, BackColor = back };
         frame.Controls.Add(v);
         frame.Resize += delegate
         {
@@ -481,33 +621,39 @@ static class XboxMicPage
                 if (XboxMic.Trouble == "stuck")
                     XboxMic.Trouble = null;
             }
-            var form = v.FindForm();
-            bool now = v.Visible && form != null && form.WindowState != FormWindowState.Minimized;
-            seen = now;
-            // said once, and only when it has stayed that way for a moment
-            if (!XboxMic.Linked || picked)
-                told = false;
-            else if (!told)
-            {
-                told = true;
-                // Netbeast's own screen has the line above the picture for this. The note is for each of your other screens,
-                // or, with one screen, for when another app is in front of Netbeast
-                var mine = form == null ? null : Screen.FromControl(form);
-                var others = Screen.AllScreens.Where(s => mine == null || s.DeviceName != mine.DeviceName).ToArray();
-                if (others.Length > 0 || Form.ActiveForm == null)
-                    ClipNote.Pop(
-                        "Xbox bridge",
-                        "Your controller is paused. Click the Remote Play picture in Netbeast to play again.",
-                        others
-                    );
-            }
+            Park(!d.Pane.Visible); // (also when the main window wasn't there yet the first time)
             ShowState();
         };
         watch.Start();
+        d.Pane.VisibleChanged += delegate
+        {
+            // once it has settled: showing it hides it for a moment on the way
+            if (d.Alive && d.Pane.IsHandleCreated)
+                d.Pane.BeginInvoke(
+                    (Action)(
+                        () =>
+                        {
+                            if (!d.Alive)
+                                return;
+                            bool was = parked;
+                            Park(!d.Pane.Visible);
+                            if (was && !parked && d.FocusPage != null)
+                                Program.Try(d.FocusPage);
+                        }
+                    )
+                );
+        };
         d.Gone += delegate
         {
             watch.Dispose();
             tips.Dispose();
+            feeding = false;
+            var p = park;
+            park = null;
+            parked = false;
+            home = null;
+            if (p != null && !p.IsDisposed)
+                p.Dispose(); // with the page, when that's where it was
             if (XboxMic.dock != d)
                 return;
             XboxMic.dock = null;
@@ -527,6 +673,7 @@ static class XboxMicPage
             background = false;
             d.Show();
         }
+        Park(!d.Pane.Visible);
         Start(d, v);
         // your Xbox friends beside it, when the friends panel is showing
         var list = FriendsPanel.Now;
@@ -845,7 +992,7 @@ static class XboxMicPage
             bar.Controls.Add(l);
         };
         note(
-            "\uD83C\uDFAE  Use a controller that\u2019s connected to this PC. The Xbox ignores its own controller while this is on.",
+            "\uD83C\uDFAE  While your Xbox is connected, this PC\u2019s controller plays the Xbox only: it won\u2019t move around Netbeast. The Xbox ignores its own controller.",
             114,
             18,
             Color.FromArgb(255, 190, 120)
@@ -866,8 +1013,6 @@ static class XboxMicPage
             return;
         state.Text =
             XboxMic.KeyTaken ? "Another app uses that key. Pick another."
-            : XboxMic.Linked && !(seen && picked)
-                ? "\u26A0  Click the Remote Play picture: your controller only works while it\u2019s selected"
             : XboxMic.Linked && !Gamepad.Connected ? "No controller on this PC. Plug yours in with a USB cable"
             : XboxMic.Live
                 ? (
@@ -880,7 +1025,7 @@ static class XboxMicPage
             : XboxMic.Linked ? "\u25CB  Connected to your Xbox. Turning on your microphone\u2026"
             : "\u25CB  Pick your console below to start. Your microphone turns on by itself";
         state.ForeColor =
-            XboxMic.KeyTaken || XboxMic.Linked && (!seen || !picked || !Gamepad.Connected) ? Color.FromArgb(255, 190, 120)
+            XboxMic.KeyTaken || XboxMic.Linked && !Gamepad.Connected ? Color.FromArgb(255, 190, 120)
             : !XboxMic.Live ? (trouble != null ? Color.FromArgb(255, 190, 120) : Color.White)
             : XboxMic.Muted ? Color.FromArgb(255, 110, 110)
             : Color.FromArgb(80, 230, 150);
@@ -936,7 +1081,7 @@ static class XboxMicPage
     static void Fit()
     {
         var v = view;
-        if (v == null || v.IsDisposed || v.Parent == null)
+        if (v == null || v.IsDisposed || v.Parent == null || parked)
             return;
         int past = XboxMic.Linked ? 0 : side;
         var room = v.Parent.ClientSize;
@@ -1015,7 +1160,8 @@ static class XboxMicPage
                 }
                 if (said == "focus on" || said == "focus off")
                 {
-                    picked = said == "focus on";
+                    // (the controller goes on either way: see PadScript)
+                    SpotifyHost.Log("Xbox bridge: the page is " + (said == "focus on" ? "selected" : "not selected"));
                     ShowState();
                     return;
                 }
@@ -1075,6 +1221,13 @@ static class XboxMicPage
                     .Script.Replace("nb.want = '';", "nb.want = " + XboxMic.Quoted(Settings.XboxMicDevice) + ";")
                     .Replace("nb.out = '';", "nb.out = " + XboxMic.Quoted(Settings.XboxSoundDevice) + ";")
             );
+            await web.AddScriptToExecuteOnDocumentCreatedAsync(PadScript);
+            if (d.Alive && !Program.Linux && !feeding)
+            {
+                feeding = true;
+                padQueued = 0;
+                new System.Threading.Thread(() => Feed(v)) { IsBackground = true, Name = "Xbox bridge controller" }.Start();
+            }
             if (d.Alive)
                 web.Navigate(XboxMic.Page);
         }

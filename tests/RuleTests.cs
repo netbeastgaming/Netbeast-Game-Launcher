@@ -33,40 +33,104 @@ static class RuleTests
         UndoLastPlay();
         StopRightAway();
         ChatInThePanel();
+        PadForThePage();
+    }
+
+    static void PadForThePage()
+    {
+        Check.That(
+            "the controller is told to the Xbox page in the order a page knows: A first, the Xbox button last",
+            Gamepad.WireOf(0x1000, 0, 0, 0, 0, 0, 0) == "pad:1,0,0,0,0,0,0"
+                && Gamepad.WireOf(0x0400, 0, 0, 0, 0, 0, 0) == "pad:65536,0,0,0,0,0,0"
+        );
+        Check.That(
+            "triggers count as pressed from a light pull, and keep how far they're pulled",
+            Gamepad.WireOf(0, 29, 255, 0, 0, 0, 0) == "pad:128,29,255,0,0,0,0"
+        );
+        Check.That(
+            "stick up is below zero for a page, left stays left",
+            Gamepad.WireOf(0, 0, 0, -32768, 32767, 0, -100) == "pad:0,0,0,-32768,-32767,0,100"
+        );
+        Check.That(
+            "d-pad, shoulders, sticks pressed, View and Menu each have their place",
+            Gamepad.WireOf(0x0001 | 0x0008 | 0x0100 | 0x0200 | 0x0040 | 0x0080 | 0x0020 | 0x0010, 0, 0, 0, 0, 0, 0)
+                == "pad:" + (1 << 12 | 1 << 15 | 1 << 4 | 1 << 5 | 1 << 10 | 1 << 11 | 1 << 8 | 1 << 9) + ",0,0,0,0,0,0"
+        );
     }
 
     static void ChatInThePanel()
     {
-        Check.That("Steam's web chat is shown smaller in the narrow friends panel, so all of it fits", Math.Abs(SteamBrowser.Zoom(364, true) - 364 / 460.0) < 0.001 && SteamBrowser.Zoom(200, true) == 0.6);
-        Check.That("and at its own size in a wide place, or in a window", SteamBrowser.Zoom(600, true) == 1 && SteamBrowser.Zoom(364, false) == 1 && SteamBrowser.Zoom(0, true) == 1);
+        Check.That(
+            "Steam's web chat is shown smaller in the narrow friends panel, so all of it fits",
+            Math.Abs(SteamBrowser.Zoom(364, true) - 364 / 460.0) < 0.001 && SteamBrowser.Zoom(200, true) == 0.6
+        );
+        Check.That(
+            "the friends panel is wide enough for Steam's chat window while a chat is open (Steam won't go under 400)",
+            FriendsPanel.WidthFor(400, 16) == 416 && FriendsPanel.WidthFor(300, 16) == 380 && FriendsPanel.WidthFor(5000, 16) == 716
+        );
+        Check.That(
+            "and at its own size in a wide place, or in a window",
+            SteamBrowser.Zoom(600, true) == 1 && SteamBrowser.Zoom(364, false) == 1 && SteamBrowser.Zoom(0, true) == 1
+        );
     }
 
     static void StopRightAway()
     {
-        Check.That("the second half of a double-click on Play doesn't stop the game", MainForm.StrayClick(300, 280) && MainForm.StrayClick(2500, 20));
-        Check.That("a click after that does, also when starting kept the window busy for a while", !MainForm.StrayClick(700, 650) && !MainForm.StrayClick(2600, 400));
+        Check.That(
+            "the second half of a double-click on Play doesn't stop the game",
+            MainForm.StrayClick(300, 280) && MainForm.StrayClick(2500, 20)
+        );
+        Check.That(
+            "a click after that does, also when starting kept the window busy for a while",
+            !MainForm.StrayClick(700, 650) && !MainForm.StrayClick(2600, 400)
+        );
     }
 
     static void UndoLastPlay()
     {
         var old = new DateTime(2022, 11, 15, 20, 0, 0);
-        var g = new Game { Store = "Steam", AppId = "t-undo", Name = "Undo me", LastPlayed = old };
+        var g = new Game
+        {
+            Store = "Steam",
+            AppId = "t-undo",
+            Name = "Undo me",
+            LastPlayed = old,
+        };
         Check.That("nothing to undo for a game that wasn't played from here", !PlayHistory.CanUndo(g) && !PlayHistory.UndoLast(g));
         PlayHistory.Started(g);
         PlayHistory.Opened(g);
         PlayHistory.Finished(g, TimeSpan.FromMinutes(12));
         var day = PlayHistory.DaysFrom(DateTime.Today);
-        Check.That("played: counted, and it can be undone", g.LastPlayed.Value > old && g.OwnMinutes >= 12 && PlayHistory.CanUndo(g) && day[DateTime.Today] >= 12);
+        Check.That(
+            "played: counted, and it can be undone",
+            g.LastPlayed.Value > old && g.OwnMinutes >= 12 && PlayHistory.CanUndo(g) && day[DateTime.Today] >= 12
+        );
         var last = PlayHistory.LastPlay(g);
         Check.That("what would be undone is known: the minutes and the date before", Math.Abs(last.Item2 - 12) < 0.01 && last.Item3 == old);
         double dayBefore = day[DateTime.Today];
-        Check.That("undone: the date is as before and the minutes are off the count", PlayHistory.UndoLast(g) && g.LastPlayed == old && g.OwnMinutes < 0.01 && Math.Abs(PlayHistory.DaysFrom(DateTime.Today)[DateTime.Today] - (dayBefore - 12)) < 0.01);
+        Check.That(
+            "undone: the date is as before and the minutes are off the count",
+            PlayHistory.UndoLast(g)
+                && g.LastPlayed == old
+                && g.OwnMinutes < 0.01
+                && Math.Abs(PlayHistory.DaysFrom(DateTime.Today)[DateTime.Today] - (dayBefore - 12)) < 0.01
+        );
         Check.That("only once", !PlayHistory.CanUndo(g) && !PlayHistory.UndoLast(g));
-        Check.That("the launcher's date for that play isn't shown either, an older or a later one is", PlayHistory.Undone(g.Key, DateTime.Now.AddMinutes(2)) && !PlayHistory.Undone(g.Key, DateTime.Now.AddHours(1)) && !PlayHistory.Undone("Steam:other", DateTime.Now));
+        Check.That(
+            "the launcher's date for that play isn't shown either, an older or a later one is",
+            PlayHistory.Undone(g.Key, DateTime.Now.AddMinutes(2))
+                && !PlayHistory.Undone(g.Key, DateTime.Now.AddHours(1))
+                && !PlayHistory.Undone("Steam:other", DateTime.Now)
+        );
         g.LastPlayed = DateTime.Now; // what Steam says after a rescan
         PlayHistory.Apply(new[] { g });
         Check.That("also after the library is read again", g.LastPlayed == old);
-        var never = new Game { Store = "Steam", AppId = "t-undo2", Name = "Undo me too" };
+        var never = new Game
+        {
+            Store = "Steam",
+            AppId = "t-undo2",
+            Name = "Undo me too",
+        };
         PlayHistory.Started(never);
         PlayHistory.Opened(never);
         PlayHistory.Finished(never, TimeSpan.FromSeconds(15));
@@ -78,15 +142,33 @@ static class RuleTests
         PlayHistory.Opened(never);
         PlayHistory.Finished(never, TimeSpan.FromMinutes(3));
         Check.That("played again after that: it counts again", never.LastPlayed != null && PlayHistory.CanUndo(never));
-        uint mod, vk;
-        Check.That("the search key can be one of your own", HotKeys.Parse("Ctrl+Shift+Space", out mod, out vk) && mod == 6 && vk == 0x20 && !HotKeys.Parse("", out mod, out vk));
+        uint mod,
+            vk;
+        Check.That(
+            "the search key can be one of your own",
+            HotKeys.Parse("Ctrl+Shift+Space", out mod, out vk) && mod == 6 && vk == 0x20 && !HotKeys.Parse("", out mod, out vk)
+        );
     }
 
     static void KeysInOnePlace()
     {
-        var all = new[] { new[] { "search", "Ctrl+Alt+Space" }, new[] { "clip", "Ctrl+Alt+K" }, new[] { "voice commands", "ctrl+alt+k" }, new[] { "Xbox bridge", "" } };
-        Check.That("two things on the same key are noticed", HotKeys.SameAs("Ctrl+Alt+K", "clip", all) == "voice commands" && HotKeys.SameAs("ctrl+alt+k", "voice commands", all) == "clip");
-        Check.That("a key of its own, or no key, is fine", HotKeys.SameAs("Ctrl+Alt+Space", "search", all) == null && HotKeys.SameAs("", "Xbox bridge", all) == null && HotKeys.SameAs("F9", "Xbox bridge", all) == null);
+        var all = new[]
+        {
+            new[] { "search", "Ctrl+Alt+Space" },
+            new[] { "clip", "Ctrl+Alt+K" },
+            new[] { "voice commands", "ctrl+alt+k" },
+            new[] { "Xbox bridge", "" },
+        };
+        Check.That(
+            "two things on the same key are noticed",
+            HotKeys.SameAs("Ctrl+Alt+K", "clip", all) == "voice commands" && HotKeys.SameAs("ctrl+alt+k", "voice commands", all) == "clip"
+        );
+        Check.That(
+            "a key of its own, or no key, is fine",
+            HotKeys.SameAs("Ctrl+Alt+Space", "search", all) == null
+                && HotKeys.SameAs("", "Xbox bridge", all) == null
+                && HotKeys.SameAs("F9", "Xbox bridge", all) == null
+        );
     }
 
     static void FramesKeptReady()
@@ -118,29 +200,64 @@ static class RuleTests
         c.Frame(40, 60);
         c.Step(400);
         var big = c.Frame(40, 60);
-        Check.That("a tile of another size starts over at that size", big.Width == 40 && c.ReadyCount == 1 && MovingCovers.Held - before == 4L * 40 * 60);
+        Check.That(
+            "a tile of another size starts over at that size",
+            big.Width == 40 && c.ReadyCount == 1 && MovingCovers.Held - before == 4L * 40 * 60
+        );
         c.Close();
         Check.That("closed: the room is given back", c.ReadyCount == 0 && MovingCovers.Held == before);
-        Check.That("no room left: frames are made as they come, as before", !MovingCovers.Take(MovingCovers.Budget + 1) && MovingCovers.Held == before);
+        Check.That(
+            "no room left: frames are made as they come, as before",
+            !MovingCovers.Take(MovingCovers.Budget + 1) && MovingCovers.Held == before
+        );
     }
 
     static void SpotifyTriedAgain()
     {
-        Check.That("the Spotify player is asked for again when Spotify's server doesn't give it", SpotifyRetry.Failed(504, "https://open.spotify.com/embed/playlist/abc?theme=0") && SpotifyRetry.Failed(429, "https://open.spotify.com/embed/track/abc"));
-        Check.That("not for a song or picture inside it, another site, or an answer that's fine", !SpotifyRetry.Failed(504, "https://open.spotify.com/embed/playlist/abc/more") && !SpotifyRetry.Failed(504, "https://example.com/embed/playlist/abc") && !SpotifyRetry.Failed(200, "https://open.spotify.com/embed/playlist/abc") && !SpotifyRetry.Failed(404, "https://open.spotify.com/embed/playlist/abc") && !SpotifyRetry.Failed(504, null));
-        Check.That("after 5, 15 and 30 seconds, then once a minute", SpotifyRetry.Wait(0) == 5 && SpotifyRetry.Wait(1) == 15 && SpotifyRetry.Wait(2) == 30 && SpotifyRetry.Wait(3) == 60 && SpotifyRetry.Wait(40) == 60);
+        Check.That(
+            "the Spotify player is asked for again when Spotify's server doesn't give it",
+            SpotifyRetry.Failed(504, "https://open.spotify.com/embed/playlist/abc?theme=0")
+                && SpotifyRetry.Failed(429, "https://open.spotify.com/embed/track/abc")
+        );
+        Check.That(
+            "not for a song or picture inside it, another site, or an answer that's fine",
+            !SpotifyRetry.Failed(504, "https://open.spotify.com/embed/playlist/abc/more")
+                && !SpotifyRetry.Failed(504, "https://example.com/embed/playlist/abc")
+                && !SpotifyRetry.Failed(200, "https://open.spotify.com/embed/playlist/abc")
+                && !SpotifyRetry.Failed(404, "https://open.spotify.com/embed/playlist/abc")
+                && !SpotifyRetry.Failed(504, null)
+        );
+        Check.That(
+            "after 5, 15 and 30 seconds, then once a minute",
+            SpotifyRetry.Wait(0) == 5
+                && SpotifyRetry.Wait(1) == 15
+                && SpotifyRetry.Wait(2) == 30
+                && SpotifyRetry.Wait(3) == 60
+                && SpotifyRetry.Wait(40) == 60
+        );
     }
 
     static void StoppedStartIsNotPlayed()
     {
         var old = new DateTime(2026, 3, 1, 12, 0, 0);
-        var g = new Game { Store = "Steam", AppId = "t-notplayed", Name = "Not played", LastPlayed = old };
+        var g = new Game
+        {
+            Store = "Steam",
+            AppId = "t-notplayed",
+            Name = "Not played",
+            LastPlayed = old,
+        };
         PlayHistory.Started(g);
         PlayHistory.Started(g); // Play pressed twice
         Check.That("a game that's on its way counts as played now", g.LastPlayed.Value > old);
         PlayHistory.NotPlayed(g);
         Check.That("stopped before it opened: when it was last played is as before, also after pressing Play twice", g.LastPlayed == old);
-        var fresh = new Game { Store = "Steam", AppId = "t-notplayed2", Name = "Never played" };
+        var fresh = new Game
+        {
+            Store = "Steam",
+            AppId = "t-notplayed2",
+            Name = "Never played",
+        };
         PlayHistory.Started(fresh);
         PlayHistory.NotPlayed(fresh);
         Check.That("and one never played stays never played", fresh.LastPlayed == null);
@@ -155,8 +272,14 @@ static class RuleTests
 
     static void OneWatchPerGame()
     {
-        Check.That("a launcher is watched once for a game, however often the game is started", LauncherCloser.Claim("Steam", "steam:1") && !LauncherCloser.Claim("Steam", "steam:1"));
-        Check.That("another game, or another launcher, is a watch of its own", LauncherCloser.Claim("Steam", "steam:2") && LauncherCloser.Claim("Ubisoft", "steam:1"));
+        Check.That(
+            "a launcher is watched once for a game, however often the game is started",
+            LauncherCloser.Claim("Steam", "steam:1") && !LauncherCloser.Claim("Steam", "steam:1")
+        );
+        Check.That(
+            "another game, or another launcher, is a watch of its own",
+            LauncherCloser.Claim("Steam", "steam:2") && LauncherCloser.Claim("Ubisoft", "steam:1")
+        );
         LauncherCloser.Release("Steam", "steam:1");
         Check.That("and again once the first watch is over", LauncherCloser.Claim("Steam", "steam:1"));
         foreach (var k in new[] { "steam:1", "steam:2" })
@@ -185,7 +308,10 @@ static class RuleTests
             + ","
             + item("https://cdn2.steamgriddb.com/grid/best.png", "image/png", ",\"nsfw\":false,\"epilepsy\":false").Replace("SCORE", "5")
             + "]}";
-        Check.That("covers that move: the best one that's fit to show", MovingCovers.Pick(json) == "https://cdn2.steamgriddb.com/grid/best.png");
+        Check.That(
+            "covers that move: the best one that's fit to show",
+            MovingCovers.Pick(json) == "https://cdn2.steamgriddb.com/grid/best.png"
+        );
         Check.That(
             "none, an error, junk: no cover",
             MovingCovers.Pick("{\"success\":true,\"data\":[]}") == null
@@ -207,19 +333,37 @@ static class RuleTests
         var ends = new[] { 100, 150, 350 };
         Check.That(
             "which frame shows when, round after round",
-            MovingCover.IndexAt(ends, 0) == 0 && MovingCover.IndexAt(ends, 99) == 0 && MovingCover.IndexAt(ends, 100) == 1 && MovingCover.IndexAt(ends, 349) == 2 && MovingCover.IndexAt(ends, 350) == 0 && MovingCover.IndexAt(ends, 800) == 0 + 1
+            MovingCover.IndexAt(ends, 0) == 0
+                && MovingCover.IndexAt(ends, 99) == 0
+                && MovingCover.IndexAt(ends, 100) == 1
+                && MovingCover.IndexAt(ends, 349) == 2
+                && MovingCover.IndexAt(ends, 350) == 0
+                && MovingCover.IndexAt(ends, 800) == 0 + 1
         );
-        Check.That("off until it's turned on, and nothing without a key", !Settings.MovingCovers && MovingCovers.For(From("Steam"), null) == null);
+        Check.That(
+            "off until it's turned on, and nothing without a key",
+            !Settings.MovingCovers && MovingCovers.For(From("Steam"), null) == null
+        );
     }
 
     static void ReviewScores()
     {
         Check.That(
             "Steam's answer becomes a percentage",
-            Reviews.Read("{\"success\":1,\"query_summary\":{\"review_score\":8,\"total_positive\":870,\"total_negative\":130,\"total_reviews\":1000}}") == 87
+            Reviews.Read(
+                "{\"success\":1,\"query_summary\":{\"review_score\":8,\"total_positive\":870,\"total_negative\":130,\"total_reviews\":1000}}"
+            ) == 87
         );
-        Check.That("a handful of reviews says nothing", Reviews.Read("{\"query_summary\":{\"total_positive\":4,\"total_reviews\":5}}") == -1);
-        Check.That("no reviews, junk and nothing: no score", Reviews.Read("{\"query_summary\":{\"total_positive\":0,\"total_reviews\":0}}") == -1 && Reviews.Read("<html>") == -1 && Reviews.Read(null) == -1);
+        Check.That(
+            "a handful of reviews says nothing",
+            Reviews.Read("{\"query_summary\":{\"total_positive\":4,\"total_reviews\":5}}") == -1
+        );
+        Check.That(
+            "no reviews, junk and nothing: no score",
+            Reviews.Read("{\"query_summary\":{\"total_positive\":0,\"total_reviews\":0}}") == -1
+                && Reviews.Read("<html>") == -1
+                && Reviews.Read(null) == -1
+        );
         Check.That("numbers that can't be right: no score", Reviews.Read("{\"total_positive\":50,\"total_reviews\":20}") == -1);
         Check.That("a game nobody was asked about has no score", Reviews.For(From("Steam")) == null);
     }
@@ -231,12 +375,18 @@ static class RuleTests
             + "{\"user_id\":48628349957132249,\"username\":\"Amy\",\"images\":{\"medium\":\"http://plain.example/a.jpg\"}},"
             + "{\"user_id\":\"48628349957132251\",\"username\":\"bob\"},{\"user_id\":\"x\",\"username\":\"bad\"},{\"username\":\"nobody\"}]}";
         var all = GogAccount.ReadFriends(list, "{\"total_count\":1,\"items\":[{\"user_id\":48628349957132251,\"client_id\":\"c\"}]}");
-        Check.That("GOG friends: the three real ones, the one online first, then by name", string.Join(",", all.Select(f => f.Name)) == "bob,Amy,zed");
+        Check.That(
+            "GOG friends: the three real ones, the one online first, then by name",
+            string.Join(",", all.Select(f => f.Name)) == "bob,Amy,zed"
+        );
         Check.That("a long id is kept exactly, also when GOG sends it as a number", all[1].Id == "48628349957132249");
         Check.That("who is online", all[0].Online && all[0].Status == "Online" && !all[1].Online && all[1].Status == "Offline");
         Check.That("pictures only from https", all[2].AvatarUrl == "https://images.gog.com/a_avm.jpg" && all[1].AvatarUrl == null);
         var unknown = GogAccount.ReadFriends(list, null);
-        Check.That("no answer about who's online: nobody is called offline", unknown.Count == 3 && unknown.All(f => f.NoStatus && f.Status == ""));
+        Check.That(
+            "no answer about who's online: nobody is called offline",
+            unknown.Count == 3 && unknown.All(f => f.NoStatus && f.Status == "")
+        );
         Check.That("an empty list is a list", GogAccount.ReadFriends("{\"items\":[]}", null).Count == 0);
     }
 

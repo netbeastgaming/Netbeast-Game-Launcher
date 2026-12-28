@@ -473,6 +473,25 @@ class FriendsPanel : Panel
 
     // Where a Steam chat goes: in place of the list, on the Steam tab, until it's closed. Null: the panel isn't showing
     Panel chat;
+    const int Usual = 380;
+
+    // Steam won't make its chat window narrower than this (400, as measured; more if Steam ever says so): while a chat is open the
+    // panel is wide enough for it, so the chat doesn't reach out over the games
+    public static int ChatNeeds = 400;
+
+    internal static int WidthFor(int chatNeeds, int edges)
+    {
+        return Math.Max(Usual, Math.Min(chatNeeds, 700) + edges);
+    }
+
+    // (window thread) Room for the chat, or back to the usual width once it's closed
+    public void FitChat()
+    {
+        bool open = chat != null && !chat.IsDisposed && chat.Controls.Count > 0;
+        int w = open ? WidthFor(ChatNeeds, Padding.Horizontal) : Usual;
+        if (Width != w)
+            Width = w;
+    }
 
     public static Control ChatPlace()
     {
@@ -487,6 +506,11 @@ class FriendsPanel : Panel
             {
                 if (c.Controls.Count == 0)
                     c.Visible = false; // closed: the list is back
+                p.FitChat();
+            };
+            c.ControlAdded += delegate
+            {
+                p.FitChat();
             };
         }
         if (p.Tab != "Steam")
@@ -571,7 +595,7 @@ class FriendsPanel : Panel
                 Now = null;
         };
         Dock = DockStyle.Right;
-        Width = 380;
+        Width = Usual;
         BackColor = Theme.Panel;
         Padding = new Padding(8, 10, 8, 6);
         var head = new Panel { Dock = DockStyle.Top, Height = 30 };

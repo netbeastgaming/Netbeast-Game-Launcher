@@ -679,11 +679,9 @@ No controller on this PC. Plug yours in with a USB cable = No hay mando en este 
 ●  Muted = ●  Silenciado
 Mute key: = Tecla de silencio:
 Your microphone is on = Tu micrófono está activo
-⚠  Click the Remote Play picture: your controller only works while it’s selected = ⚠  Haz clic en la imagen del Juego remoto: tu mando solo funciona mientras está seleccionada
-Your controller is paused. Click the Remote Play picture in Netbeast to play again. = Tu mando está en pausa. Haz clic en la imagen del Juego remoto en Netbeast para seguir jugando.
 Xbox bridge = Puente Xbox
 Use this PC’s microphone on your Xbox = Usa el micrófono de este PC en tu Xbox
-🎮  Use a controller that’s connected to this PC. The Xbox ignores its own controller while this is on. = 🎮  Usa un mando conectado a este PC. La Xbox no hace caso a su propio mando mientras esto está activo.
+🎮  While your Xbox is connected, this PC’s controller plays the Xbox only: it won’t move around Netbeast. The Xbox ignores its own controller. = 🎮  Mientras tu Xbox está conectada, el mando de este PC solo controla la Xbox: no se mueve por Netbeast. La Xbox no hace caso a su propio mando.
 ⏱  Expect a small input delay: your buttons go through this PC. A USB cable for the controller and network cables for the PC and Xbox keep it lowest. = ⏱  Habrá un pequeño retraso: tus botones pasan por este PC. Un cable USB para el mando y cables de red para el PC y la Xbox lo reducen al mínimo.
 ○  Pick your console below to start. Your microphone turns on by itself = ○  Elige tu consola abajo para empezar. Tu micrófono se activa solo
 ○  Connected to your Xbox. Turning on your microphone… = ○  Conectado a tu Xbox. Activando tu micrófono…
@@ -747,3 +745,4 @@ Opens a small search box over whatever you’re doing. No key set: Netbeast pick
 Other apps use this key, and the ones Netbeast tries. = Otras aplicaciones usan esta tecla y las que Netbeast prueba.
 ↩  Undo last play… = \u21A9  Deshacer la última partida\u2026
 Undo last play = Deshacer la última partida
+Your controller plays the Xbox only while it’s connected, not Netbeast. = Tu mando solo controla la Xbox mientras está conectada, no Netbeast.

@@ -119,6 +119,87 @@ static class Gamepad
         return Pad.None;
     }
 
+    // ---------- everything the controller says, for a page that can't hear it itself (Xbox bridge while it isn't selected) ----------
+    [StructLayout(LayoutKind.Sequential)]
+    struct XStateAll
+    {
+        public uint Packet;
+        public ushort Buttons;
+        public byte LeftTrigger,
+            RightTrigger;
+        public short LX,
+            LY,
+            RX,
+            RY;
+        public uint Reserved;
+    }
+
+    // the same question, with the Xbox button in the answer
+    [DllImport("xinput1_4.dll", EntryPoint = "#100")]
+    static extern int GetAll(int index, out XStateAll state);
+
+    static bool noAll;
+
+    // The controller in use, as the line the page is sent. Null: no controller. Any thread
+    public static string Wire()
+    {
+        int i = slot;
+        if (Program.Linux || i < 0)
+            return null;
+        if (!noAll)
+        {
+            try
+            {
+                XStateAll a;
+                if (GetAll(i, out a) != 0)
+                    return null;
+                return WireOf(a.Buttons, a.LeftTrigger, a.RightTrigger, a.LX, a.LY, a.RX, a.RY);
+            }
+            catch
+            {
+                noAll = true;
+            }
+        }
+        XState s;
+        return Get(i, out s) ? WireOf(s.Buttons, s.LeftTrigger, s.RightTrigger, s.LX, s.LY, s.RX, s.RY) : null;
+    }
+
+    // XInput's buttons, in the order a web page knows them: A B X Y LB RB LT RT View Menu LS RS Up Down Left Right Xbox
+    static readonly int[] WebOrder =
+    {
+        0x1000,
+        0x2000,
+        0x4000,
+        0x8000,
+        0x0100,
+        0x0200,
+        0,
+        0,
+        0x0020,
+        0x0010,
+        0x0040,
+        0x0080,
+        0x0001,
+        0x0002,
+        0x0004,
+        0x0008,
+        0x0400,
+    };
+
+    // "pad:" buttons, left trigger, right trigger (0 to 255), then the sticks as a page has them: up and left are below zero
+    public static string WireOf(int buttons, int lt, int rt, int lx, int ly, int rx, int ry)
+    {
+        int m = 0;
+        for (int i = 0; i < WebOrder.Length; i++)
+            if ((buttons & WebOrder[i]) != 0)
+                m |= 1 << i;
+        if (lt >= 30)
+            m |= 1 << 6;
+        if (rt >= 30)
+            m |= 1 << 7;
+        return "pad:" + m + "," + lt + "," + rt + "," + lx + "," + -ly + "," + rx + "," + -ry;
+    }
+
     static Pad From(XState s)
     {
         var p = (Pad)s.Buttons & (Pad.Directions | Pad.Start | Pad.Back | Pad.LB | Pad.RB | Pad.A | Pad.B | Pad.X | Pad.Y);

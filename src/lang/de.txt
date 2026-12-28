@@ -679,11 +679,9 @@ No controller on this PC. Plug yours in with a USB cable = Kein Controller an di
 ●  Muted = ●  Stumm
 Mute key: = Stummtaste:
 Your microphone is on = Dein Mikrofon ist an
-⚠  Click the Remote Play picture: your controller only works while it’s selected = ⚠  Klick auf das Remote-Play-Bild: Dein Controller funktioniert nur, solange es ausgewählt ist
-Your controller is paused. Click the Remote Play picture in Netbeast to play again. = Dein Controller ist pausiert. Klick in Netbeast auf das Remote-Play-Bild, um weiterzuspielen.
 Xbox bridge = Xbox-Brücke
 Use this PC’s microphone on your Xbox = Nutze das Mikrofon dieses PCs an deiner Xbox
-🎮  Use a controller that’s connected to this PC. The Xbox ignores its own controller while this is on. = 🎮  Nutze einen Controller, der mit diesem PC verbunden ist. Die Xbox ignoriert ihren eigenen Controller, solange das hier läuft.
+🎮  While your Xbox is connected, this PC’s controller plays the Xbox only: it won’t move around Netbeast. The Xbox ignores its own controller. = 🎮  Solange deine Xbox verbunden ist, steuert der Controller dieses PCs nur die Xbox, nicht Netbeast. Die Xbox ignoriert ihren eigenen Controller.
 ⏱  Expect a small input delay: your buttons go through this PC. A USB cable for the controller and network cables for the PC and Xbox keep it lowest. = ⏱  Rechne mit einer kleinen Eingabeverzögerung: Deine Tasten laufen über diesen PC. Ein USB-Kabel für den Controller und Netzwerkkabel für PC und Xbox halten sie am kleinsten.
 ○  Pick your console below to start. Your microphone turns on by itself = ○  Wähle unten deine Konsole, um zu starten. Dein Mikrofon geht von selbst an
 ○  Connected to your Xbox. Turning on your microphone… = ○  Mit deiner Xbox verbunden. Dein Mikrofon wird eingeschaltet …
@@ -747,3 +745,4 @@ Opens a small search box over whatever you’re doing. No key set: Netbeast pick
 Other apps use this key, and the ones Netbeast tries. = Andere Programme belegen diese Taste und die, die Netbeast versucht.
 ↩  Undo last play… = \u21A9  Letztes Spielen rückgängig\u2026
 Undo last play = Letztes Spielen rückgängig
+Your controller plays the Xbox only while it’s connected, not Netbeast. = Dein Controller steuert nur die Xbox, solange sie verbunden ist, nicht Netbeast.
