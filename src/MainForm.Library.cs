@@ -259,6 +259,7 @@ partial class MainForm
                         || (filter.StartsWith("col:") && InCollection(filter.Substring(4), g))
                     )
                     && (driveFilter == null || g.Drive == driveFilter)
+                    && (genreFilter == null || Genres.Has(g, genreFilter))
                     && g.Name.IndexOf(search.Text.Trim(), StringComparison.OrdinalIgnoreCase) >= 0
                 )
             )
@@ -270,6 +271,7 @@ partial class MainForm
         if (!sampleMode)
         {
             Reviews.Want(shown); // review scores for the covers: asked in the background, kept for a month
+            Genres.Want(games); // genres, to filter by: asked once in the background
             MovingCovers.Want(shown); // and covers that move, for the games that have none yet
         }
         grid.SuspendLayout();
@@ -331,7 +333,7 @@ partial class MainForm
             : filter == "owned" && search.Text.Trim() == ""
                 ? "Nothing here: every game Netbeast knows you own is installed.\nConnect Steam in the friends list, and your other launchers in Settings \u2192 Games, to see everything you own."
             : "No games match.";
-        summaryBar.Cursor = driveFilter != null ? Cursors.Hand : Cursors.Default;
+        summaryBar.Cursor = driveFilter != null || genreFilter != null ? Cursors.Hand : Cursors.Default;
         shownCount = shown.Count;
         matchCount = matching;
         SummaryText();
@@ -357,6 +359,7 @@ partial class MainForm
                         ? "Showing games on " + Storage.Short(driveFilter) + " \u2014 click here to show all drives   \u00B7   "
                         : ""
                 )
+                + (genreFilter != null ? "Showing " + genreFilter + " games \u2014 click here to show all genres   \u00B7   " : "")
                 + games.Count
                 + " games   \u00B7   "
                 + (Library.EpicNote != "" ? Library.EpicNote + "   \u00B7   " : "")

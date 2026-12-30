@@ -777,3 +777,6 @@ Needs the xrandr tool on an X11 desktop. A Wayland desktop doesn’t let apps sw
 Show FPS and PC stats over the games Netbeast starts, with MangoHud (install it first). For Steam games, add “mangohud %command%” to the game’s launch options in Steam. = Muestra los FPS y las estadísticas del PC sobre los juegos que inicia Netbeast, con MangoHud (instálalo antes). Para los juegos de Steam, añade «mangohud %command%» a las opciones de lanzamiento del juego en Steam.
 Netbeast was updated = Netbeast se actualizó
 You now have version {0}. Want to see what changed? The release page opens in your browser. = Ahora tienes la versión {0}. ¿Quieres ver qué cambió? La página de la versión se abre en tu navegador.
+All genres = Todos los géneros
+Genres: still being looked up = Géneros: aún se están buscando
+Showing {0} games — click here to show all genres = Mostrando juegos de {0}: haz clic aquí para ver todos los géneros

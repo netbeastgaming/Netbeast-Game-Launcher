@@ -12,7 +12,7 @@ To build your game library, Netbeast reads the install information that game sto
 
 Some features talk directly from your PC to other services. Netbeast sends them only what each feature needs:
 
-- **Game stores** (Steam, Epic) for cover art, upcoming games, game news, requirements and the review scores on the covers (a game from another store is looked up on Steam by its name), and, if you sign in to Epic, starting your Epic games, listing the games you own and checking them for updates.
+- **Game stores** (Steam, Epic) for cover art, upcoming games, game news, requirements, genres and the review scores on the covers (a game from another store is looked up on Steam by its name), and, if you sign in to Epic, starting your Epic games, listing the games you own and checking them for updates.
 - **Amazon** if you sign in to it: listing the games you own, downloading them, and checking them for updates. Netbeast then shows up among your Amazon devices until you sign out in Netbeast.
 - **Epic and GOG cloud saves** if you turn on syncing game saves (it is off until you do): a game's save files are sent to, and fetched from, that store's own cloud with your own account. Netbeast's developer never gets them.
 - **SteamGridDB**, only if you turn on animated covers and give it your own key: the Steam number of each of your games, to find a cover that moves, and the cover's file. Your key is kept encrypted on this PC.

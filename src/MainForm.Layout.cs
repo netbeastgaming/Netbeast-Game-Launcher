@@ -674,6 +674,28 @@ partial class MainForm
                     SetView(true);
                 }
             );
+            // Genres: the ones your installed games have, the most common first
+            viewMenu.Items.Add(new ToolStripSeparator());
+            var byGenre = Genres.Counts(games.Where(g => !Settings.Hidden.Contains(g.Store) && !Settings.HiddenGames.Contains(g.Key)));
+            if (byGenre.Count == 0)
+                viewMenu.Items.Add(
+                    new ToolStripMenuItem(Lang.T("Genres: still being looked up")) { Enabled = false, BackColor = Theme.Panel }
+                );
+            else
+            {
+                Action<string> pick = genre =>
+                {
+                    Docking.Hide();
+                    genreFilter = genre;
+                    ShowGames();
+                };
+                item("All genres", genreFilter == null, () => pick(null));
+                foreach (var kv in byGenre.Take(16))
+                {
+                    string genre = kv.Key;
+                    item(genre + "  (" + kv.Value + ")", genreFilter == genre, () => pick(genre));
+                }
+            }
             viewMenu.Items.Add(new ToolStripSeparator());
             item("Couch mode (F11): full screen, for a TV", false, OpenCouch);
             item(

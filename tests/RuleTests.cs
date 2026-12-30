@@ -40,6 +40,7 @@ static class RuleTests
         LinuxOverlayIsMangoHud();
         SaysOnceWhenUpdated();
         TimeToFinish();
+        GenresFromSteam();
     }
 
     static void LinuxDisplayAndKeys()
@@ -134,6 +135,23 @@ static class RuleTests
         var none = new IgdbGame();
         Igdb.ReadTime("[]", none);
         Check.That("nothing known: no line at all", Igdb.TimeLine(none) == null);
+    }
+
+    static void GenresFromSteam()
+    {
+        string json =
+            "{\"730\":{\"success\":true,\"data\":{\"genres\":[{\"id\":\"1\",\"description\":\"Action\"},{\"id\":\"37\",\"description\":\"Free To Play\"},{\"id\":\"3\",\"description\":\"RPG\"},{\"id\":\"23\",\"description\":\"Indie\"},{\"id\":\"1\",\"description\":\"Action\"}]}}}";
+        var found = Genres.Read(json, "730");
+        Check.That(
+            "genres: Steam's list for the game, each once, without the labels that say how it's sold",
+            found != null && string.Join("|", found.ToArray()) == "Action|RPG"
+        );
+        Check.That(
+            "a game Steam has nothing on has no genres; an answer about another game, or no answer, isn't one",
+            Genres.Read("{\"5\":{\"success\":false}}", "5").Count == 0
+                && Genres.Read(json, "731") == null
+                && Genres.Read("[]", "730") == null
+        );
     }
 
     static void DiscordOnLinux()

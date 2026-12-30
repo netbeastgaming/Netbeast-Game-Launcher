@@ -22,6 +22,7 @@ partial class MainForm : Form
     List<Game> games = new List<Game>();
     string filter = "All";
     string driveFilter; // show only games on this drive
+    string genreFilter; // show only games of this genre (View menu)
 
     // controller
     readonly System.Windows.Forms.Timer padTimer = new System.Windows.Forms.Timer { Interval = 16 };
@@ -249,6 +250,20 @@ partial class MainForm : Form
                                     if (t != null && t.Game.Key == key)
                                         t.CoverArrived();
                                 }
+                            }
+                        )
+                    )
+            );
+        // genres as they come in: the list is made again only while it's filtered by one
+        Genres.Changed += () =>
+            Program.Try(
+                () =>
+                    BeginInvoke(
+                        (Action)(
+                            () =>
+                            {
+                                if (genreFilter != null)
+                                    ShowGames();
                             }
                         )
                     )
@@ -676,9 +691,10 @@ partial class MainForm : Form
         holidayTimer.Start();
         summaryBar.Click += delegate
         {
-            if (driveFilter != null)
+            if (driveFilter != null || genreFilter != null)
             {
                 driveFilter = null;
+                genreFilter = null;
                 ShowGames();
             }
         };

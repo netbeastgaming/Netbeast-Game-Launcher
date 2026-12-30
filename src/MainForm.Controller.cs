@@ -162,9 +162,10 @@ partial class MainForm
         {
             if (search.Text != "")
                 search.Text = "";
-            else if (driveFilter != null)
+            else if (driveFilter != null || genreFilter != null)
             {
                 driveFilter = null;
+                genreFilter = null;
                 ShowGames();
             }
             else if (filter != "All")

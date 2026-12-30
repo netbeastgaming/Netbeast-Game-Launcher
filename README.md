@@ -109,6 +109,9 @@ Netbeast is new, and the best help is telling me what breaks. Click **Report a p
 - **IGDB game details** (optional): add free Twitch developer keys in Settings to get descriptions, release dates, ratings and cover art from IGDB.com.
 - **Stop a launch by mistake** with the red button on the game's cover, or close a game you're playing from there.
 - **Grid or list view, sorting and favorites**: switch with **View** in the top bar, sort by name, recently played, time played, store or size, and mark favorites.
+- **Filter by genre**: **View** lists the genres your games have, most common first. Pick one to see only those games. The genres come from Steam's public store pages, with no key.
+- **Surprise me**: in the left menu, picks a random installed game and starts it.
+- **How long a game takes**: a game's info window shows the time to finish the main story and everything, when IGDB knows it.
 - **Couch mode**: your games full screen in big rows, for a TV and a controller (keyboard and mouse work too). Open it with **View** in the top bar, F11, or the View button on a controller.
 - **Save backups**: back up your games' saves to a folder you choose (automatically after you play, or any time), keep the last 5 per game, and restore them. Save locations come from the [Ludusavi manifest](https://github.com/mtkennerly/ludusavi-manifest), compiled from [PCGamingWiki](https://www.pcgamingwiki.com/).
 - **Shader cache**: see how much space NVIDIA, AMD, Intel, DirectX and Steam shader caches use, and clear them to fix stutter after a driver update.
