@@ -2,6 +2,8 @@
 
 **The game launcher for streamers.** Start a game and your stream's category changes to match it, by itself. All your PC games are in one place too, whichever store they came from.
 
+**Website: [netbeastgaminglauncher.netlify.app](https://netbeastgaminglauncher.netlify.app)**
+
 Free and open source, for Windows 10 and 11 (also runs on Linux, with fewer features). No ads, no tracking and no account to make: see the [privacy policy](PRIVACY.md).
 
 ### [Get Netbeast from the Microsoft Store](https://apps.microsoft.com/detail/9PP4M1G0BFPQ)
@@ -241,4 +243,4 @@ Releases aren't signed yet, so Windows may warn that it doesn't know the publish
 
 ## Website
 
-The `website/` folder holds Netbeast's home page and privacy policy (for GitHub Pages at netbeastgaming.github.io). `website/VERIFICATION.md` lists the steps for Google's review of the YouTube permission.
+The `website/` folder holds Netbeast's home page and privacy policy, which are online at [netbeastgaminglauncher.netlify.app](https://netbeastgaminglauncher.netlify.app). `website/VERIFICATION.md` lists the steps for Google's review of the YouTube permission.

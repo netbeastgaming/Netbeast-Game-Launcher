@@ -5,38 +5,116 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Google Search Console: paste the <meta name="google-site-verification" ...> tag on the next line -->
 
-<title>Netbeast — your PC game hub</title>
-<meta name="description" content="Netbeast is a free Windows app that puts all your PC games in one place, with streamer mode for Twitch, Kick and YouTube.">
+<title>Netbeast Gaming Launcher: all your PC games in one place</title>
+<meta name="description" content="Netbeast is a free, open-source game launcher for Windows and Linux. One library for Steam, Epic, GOG, Xbox and more, a streamer mode, and an Xbox bridge that plays your console from your PC.">
+<meta property="og:title" content="Netbeast Gaming Launcher">
+<meta property="og:description" content="All your PC games in one launcher, plus an Xbox bridge. Free and open source.">
+<meta property="og:image" content="media/home.png">
+<meta property="og:type" content="website">
+<link rel="icon" href="favicon.ico">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header><div class="wrap"><nav>
-  <a class="logo" href="./"><b>N</b>NETBEAST</a>
-  <div class="links"><a href="https://github.com/netbeastgaming/Netbeast-Game-Launcher/releases/latest">Download</a><a href="privacy.html">Privacy policy</a><a href="https://github.com/netbeastgaming/Netbeast-Game-Launcher">GitHub</a></div>
+<header class="top"><div class="wide"><nav>
+  <a class="logo" href="./"><img src="logo.png" alt="">NETBEAST</a>
+  <div class="links"><a class="hide" href="#features">Features</a><a class="hide" href="#xbox">Xbox bridge</a><a class="hide" href="#streaming">Streaming</a><a href="privacy.html">Privacy</a><a href="https://github.com/netbeastgaming/Netbeast-Game-Launcher">GitHub</a></div>
 </nav></div></header>
 
-<div class="wrap">
-  <section class="hero">
-    <h1>All your PC games in one place.</h1>
-    <p>Netbeast is a free, open-source Windows app that finds the games you have installed from Steam, Epic, GOG, Xbox, EA, Ubisoft, Rockstar, Battle.net and more, and lets you start any of them from one dark, fast library.</p>
-    <a class="btn" href="https://github.com/netbeastgaming/Netbeast-Game-Launcher/releases/latest">Download Netbeast for Windows</a>
+<main>
+<div class="wide">
+  <section class="hero2">
+    <span class="tag">Free and open source</span>
+    <h1>All your PC games in <em>one launcher</em>.</h1>
+    <p class="lead">Netbeast finds the games you have from Steam, Epic, GOG, Xbox, EA, Ubisoft, Battle.net and more, and starts any of them from one fast, dark library.</p>
+    <div class="cta">
+      <a class="btn" href="https://apps.microsoft.com/detail/9PP4M1G0BFPQ">Get it from the Microsoft Store<small>One click, updates by itself</small></a>
+      <a class="btn ghost" href="https://github.com/netbeastgaming/Netbeast-Game-Launcher/releases/latest">Download from GitHub<small>Windows and Linux</small></a>
+    </div>
+    <p class="fine">Windows 10 and 11. No ads, no tracking, no account to make.</p>
+    <img class="shot heroshot" src="media/home.png" width="1510" height="812" alt="Netbeast's home screen: a grid of game covers from several launchers, with PC stats along the bottom">
   </section>
 
-  <div class="grid">
-    <div class="card"><h3>One library</h3><p>Every installed game with cover art, favourites, search, grid or list view, and couch mode for a TV.</p></div>
-    <div class="card"><h3>Achievements</h3><p>Hover over a Steam game to see your progress, latest unlocks and what to get next.</p></div>
-    <div class="card"><h3>PC stats</h3><p>CPU, GPU, RAM, temperatures and a real-time FPS counter for the game you're playing.</p></div>
-    <div class="card"><h3>Saves &amp; shader cache</h3><p>Back up and restore game saves, and clear shader caches when a game stutters.</p></div>
-    <div class="card"><h3>Friends &amp; chat</h3><p>See your Steam friends, and chat on Steam or Discord in a Netbeast window without opening their apps.</p></div>
-    <div class="card"><h3>Cloud save</h3><p>Keep your settings, collections and playtime the same on every PC through a folder you already sync.</p></div>
+  <section class="band" id="features">
+    <h2>One library, and the tools around it</h2>
+    <p class="sub">Everything you'd open three other apps for, next to your games.</p>
+    <div class="grid3">
+      <div class="card"><h3>Every launcher</h3><p>Installed games from Steam, Epic, GOG, Xbox, EA, Ubisoft, Rockstar, Battle.net and Heroic, with cover art, favourites and search.</p></div>
+      <div class="card"><h3>Couch mode</h3><p>Your games full screen in big rows, for a TV and a controller. Press F11.</p></div>
+      <div class="card"><h3>PC stats and FPS</h3><p>CPU, GPU, RAM and temperatures in the bottom bar, an FPS counter in the game, and a report after you play.</p></div>
+      <div class="card"><h3>Friends and chat</h3><p>Steam friends in a side panel, and Steam or Discord chat inside Netbeast.</p></div>
+      <div class="card"><h3>Save backups</h3><p>Back up your saves after you play, keep the last five per game, and restore them.</p></div>
+      <div class="card"><h3>Updates before you press Play</h3><p>See which Steam, Epic, GOG and Battle.net games have an update waiting.</p></div>
+    </div>
+  </section>
+
+  <section class="band" id="xbox">
+    <div class="split">
+      <div>
+        <h2>The Xbox bridge</h2>
+        <p class="sub">Play and talk on your own Xbox from your PC, through Xbox's own Remote Play.</p>
+        <ul>
+          <li><b>Your PC's controller</b> plays the console.</li>
+          <li><b>Your PC's microphone</b> talks in Xbox voice chat.</li>
+          <li><b>Xbox sound</b> plays on the speakers or headset you pick.</li>
+          <li><b>Keeps working</b> while the picture is hidden.</li>
+        </ul>
+      </div>
+      <img class="shot" src="media/xbox-bridge.gif" width="960" height="540" loading="lazy" alt="Opening the Xbox bridge in Netbeast, picking a console, and the Xbox home screen appearing inside the app">
+    </div>
+  </section>
+
+  <section class="band" id="streaming">
+    <div class="split">
+      <div>
+        <h2>Made for streaming</h2>
+        <p class="sub">Start a game and your stream follows, by itself.</p>
+        <ul>
+          <li><b>Your category follows your game</b> and switches back when it closes.</li>
+          <li><b>Your title can follow too</b>, if you turn that on.</li>
+          <li><b>Private things stay private:</b> your town and friends' names are hidden while you're live.</li>
+          <li><b>Works with</b> Twitch, Kick, Rumble, TikTok (through SE.Live) and YouTube.</li>
+        </ul>
+      </div>
+      <img class="shot" src="media/settings.png" width="744" height="725" loading="lazy" alt="Netbeast's streaming settings, with a row for each streaming service">
+    </div>
+  </section>
+
+  <section class="band">
+    <h2>A closer look</h2>
+    <p class="sub">Real captures from the app.</p>
+    <div class="gallery">
+      <figure><img src="media/couch-mode.png" loading="lazy" alt="Couch mode: large game covers in rows on a full screen"><figcaption>Couch mode</figcaption></figure>
+      <figure><img src="media/spotify-player.png" loading="lazy" alt="The built-in Spotify player open beside the game library"><figcaption>Spotify player</figcaption></figure>
+      <figure><img src="media/steam-friends.png" loading="lazy" alt="The Steam friends panel beside the game library"><figcaption>Steam friends</figcaption></figure>
+    </div>
+  </section>
+
+  <div class="trust">
+    <div><b>Free</b><span>No price, no ads, no paid tier.</span></div>
+    <div><b>Open source</b><span>GPL-3.0. Read or build all of it on GitHub.</span></div>
+    <div><b>Private</b><span>No tracking and no account. See the <a href="privacy.html">privacy policy</a>.</span></div>
+    <div><b>Made by one person</b><span>Bug reports on GitHub get answered.</span></div>
   </div>
 
-  <h2>Streamer mode</h2>
-  <p>When you start a game from Netbeast, streamer mode switches your live stream's category to match it automatically, and switches back to the category you choose (such as Just Chatting) when the game closes. It works with Twitch, Kick, Rumble, TikTok (through SE.Live) and YouTube.</p>
-  <p><strong>How Netbeast uses YouTube:</strong> if you connect your YouTube channel, Netbeast uses the YouTube API Services to read your channel's name and your current live or scheduled broadcast, and to change that broadcast's category (and its title, only if you turn that option on). It does nothing else with your account: it doesn't read, upload or delete videos, comments or subscribers. Your sign-in stays on your own PC. You can disconnect at any time in Netbeast's Settings, or remove Netbeast's access from your <a href="https://myaccount.google.com/connections">Google Account</a>.</p>
+  <section class="band">
+    <div class="note">
+      <h2>Streamer mode and YouTube</h2>
+      <p>When you start a game from Netbeast, streamer mode switches your live stream's category to match it automatically, and switches back to the category you choose (such as Just Chatting) when the game closes.</p>
+      <p><strong>How Netbeast uses YouTube:</strong> if you connect your YouTube channel, Netbeast uses the YouTube API Services to read your channel's name and your current live or scheduled broadcast, and to change that broadcast's category (and its title, only if you turn that option on). It does nothing else with your account: it doesn't read, upload or delete videos, comments or subscribers. Your sign-in stays on your own PC. You can disconnect at any time in Netbeast's Settings, or remove Netbeast's access from your <a href="https://myaccount.google.com/connections">Google Account</a>.</p>
   <p class="muted">By connecting YouTube you agree to the <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>. See also the <a href="https://policies.google.com/privacy">Google Privacy Policy</a> and Netbeast's <a href="privacy.html">privacy policy</a>.</p>
-</div>
+    </div>
+  </section>
 
-<footer><div class="wrap">Netbeast is free and open source. Questions: <a href="https://github.com/netbeastgaming/Netbeast-Game-Launcher/issues">GitHub issues</a> · <a href="privacy.html">Privacy policy</a></div></footer>
+  <section class="final">
+    <h2>Put your games in one place.</h2>
+    <div class="cta">
+      <a class="btn" href="https://apps.microsoft.com/detail/9PP4M1G0BFPQ">Get it from the Microsoft Store</a>
+      <a class="btn ghost" href="https://github.com/netbeastgaming/Netbeast-Game-Launcher/releases/latest">Download from GitHub</a>
+    </div>
+  </section>
+</div>
+</main>
+
+<footer><div class="wide">Netbeast is free and open source. Questions: <a href="https://github.com/netbeastgaming/Netbeast-Game-Launcher/issues">GitHub issues</a> · <a href="privacy.html">Privacy policy</a> · <a href="https://github.com/netbeastgaming/Netbeast-Game-Launcher">Source code</a></div></footer>
 </body>
 </html>
