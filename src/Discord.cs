@@ -1,16 +1,21 @@
 // Netbeast - Discord Rich Presence: shows the game you're playing on your Discord profile while it runs.
-// Talks to the Discord app over its IPC pipe when it's open, and otherwise straight to Discord once you've linked it (DiscordLink.cs).
+// Talks to the Discord app over its IPC pipe when it's open (a named pipe on Windows, a socket in the run folder on Linux), and
+// otherwise, on Windows, straight to Discord once you've linked it (DiscordLink.cs).
 // Needs a Discord application (client) ID: the official build has its own, and you can set another in Settings. Off until you turn it on.
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.IO.Pipes;
 using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 
 static class Discord
 {
-    static NamedPipeClientStream pipe;
+    static Stream pipe;
+    static Socket socket; // Linux: what the stream runs over
     static Thread reader;
     static readonly object gate = new object();
 
@@ -40,7 +45,7 @@ static class Discord
     }
     static bool Ready
     {
-        get { return !Program.Linux && Settings.DiscordRpc && !string.IsNullOrEmpty(AppId); }
+        get { return Settings.DiscordRpc && !string.IsNullOrEmpty(AppId); }
     }
 
     // Call when a game starts: set the presence to "Playing <game>".
@@ -140,12 +145,10 @@ static class Discord
     // Nothing to show: remove the presence.
     static void Clear()
     {
-        if (Program.Linux)
-            return;
         Do(() =>
         {
             DiscordLink.Hide();
-            if (pipe == null || !pipe.IsConnected)
+            if (!Connected)
                 return;
             Frame(
                 1,
@@ -170,19 +173,25 @@ static class Discord
             Clear();
     }
 
+    static bool Connected
+    {
+        get
+        {
+            var named = pipe as NamedPipeClientStream;
+            return pipe != null && (named != null ? named.IsConnected : socket != null && socket.Connected);
+        }
+    }
+
     static bool EnsureConnected()
     {
-        if (pipe != null && pipe.IsConnected)
+        if (Connected)
             return true;
         Disconnect();
-        for (int i = 0; i < 10; i++)
+        foreach (var open in Doors())
         {
-            NamedPipeClientStream p = null;
             try
             {
-                p = new NamedPipeClientStream(".", "discord-ipc-" + i, PipeDirection.InOut, PipeOptions.Asynchronous);
-                p.Connect(100);
-                pipe = p;
+                pipe = open();
                 Frame(0, "{\"v\":1,\"client_id\":\"" + AppId + "\"}"); // handshake
                 StartReader();
                 Thread.Sleep(120); // let Discord process the handshake (READY) before the first SET_ACTIVITY, or it can be dropped
@@ -190,13 +199,112 @@ static class Discord
             }
             catch
             {
-                pipe = null;
-                if (p != null)
-                    Program.Try(p.Dispose);
+                Disconnect();
             }
         }
-        pipe = null;
         return false;
+    }
+
+    // Each way in to try, in order: Discord listens on the first free one of discord-ipc-0 to 9
+    static IEnumerable<Func<Stream>> Doors()
+    {
+        if (!Program.Linux)
+        {
+            for (int i = 0; i < 10; i++)
+            {
+                int n = i;
+                yield return () =>
+                {
+                    var p = new NamedPipeClientStream(".", "discord-ipc-" + n, PipeDirection.InOut, PipeOptions.Asynchronous);
+                    try
+                    {
+                        p.Connect(100);
+                    }
+                    catch
+                    {
+                        p.Dispose();
+                        throw;
+                    }
+                    return p;
+                };
+            }
+            yield break;
+        }
+        foreach (
+            var file in LinuxSockets(Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR"), Environment.GetEnvironmentVariable("TMPDIR"))
+        )
+        {
+            if (!File.Exists(file))
+                continue;
+            string at = file;
+            yield return () =>
+            {
+                var s = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+                try
+                {
+                    s.Connect(new UnixEnd(at));
+                }
+                catch
+                {
+                    s.Dispose();
+                    throw;
+                }
+                socket = s;
+                return new NetworkStream(s, true);
+            };
+        }
+    }
+
+    // Where Discord on Linux puts its socket: the run folder, or inside it for the Flatpak and Snap packages, else the temporary folder
+    internal static List<string> LinuxSockets(string run, string temp)
+    {
+        var folders = new List<string>();
+        if (!string.IsNullOrEmpty(run))
+        {
+            folders.Add(run);
+            folders.Add(Path.Combine(run, "app", "com.discordapp.Discord"));
+            folders.Add(Path.Combine(run, "snap.discord"));
+        }
+        if (!string.IsNullOrEmpty(temp))
+            folders.Add(temp);
+        folders.Add("/tmp");
+        var all = new List<string>();
+        foreach (var f in folders)
+            for (int i = 0; i < 10; i++)
+                if (!all.Contains(Path.Combine(f, "discord-ipc-" + i)))
+                    all.Add(Path.Combine(f, "discord-ipc-" + i));
+        return all;
+    }
+
+    // The address of a socket that is a file (Linux). .NET Framework has no class for it; this is the same thing Mono's own does
+    sealed class UnixEnd : EndPoint
+    {
+        readonly string path;
+
+        public UnixEnd(string path)
+        {
+            this.path = path;
+        }
+
+        public override AddressFamily AddressFamily
+        {
+            get { return AddressFamily.Unix; }
+        }
+
+        public override SocketAddress Serialize()
+        {
+            var bytes = Encoding.UTF8.GetBytes(path);
+            var a = new SocketAddress(AddressFamily.Unix, 2 + bytes.Length + 1);
+            for (int i = 0; i < bytes.Length; i++)
+                a[2 + i] = bytes[i];
+            a[2 + bytes.Length] = 0;
+            return a;
+        }
+
+        public override EndPoint Create(SocketAddress a)
+        {
+            return new UnixEnd(path);
+        }
     }
 
     // A background reader just drains Discord's replies so the pipe never backs up; it ends when the pipe closes.
@@ -208,7 +316,7 @@ static class Discord
             try
             {
                 var hdr = new byte[8];
-                while (p != null && p.IsConnected)
+                while (p != null && p == pipe)
                 {
                     if (!ReadFull(p, hdr, 8))
                         break;
@@ -229,7 +337,7 @@ static class Discord
         reader.Start();
     }
 
-    static bool ReadFull(NamedPipeClientStream s, byte[] buf, int n)
+    static bool ReadFull(Stream s, byte[] buf, int n)
     {
         int got = 0;
         while (got < n)
@@ -272,6 +380,7 @@ static class Discord
         }
         catch { }
         pipe = null;
+        socket = null;
     }
 
     static string Clip(string s, int max)

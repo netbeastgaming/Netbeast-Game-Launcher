@@ -1,5 +1,5 @@
 // Netbeast - global quick-launch: a system-wide hotkey (Ctrl+Alt+Space) pops a small search box from
-// anywhere in Windows; type a few letters and press Enter to launch any game across all your stores.
+// anywhere (on Linux: on an X11 desktop); type a few letters and press Enter to launch any game across all your stores.
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -17,8 +17,6 @@ class QuickLaunch : Form
 
     public static void Toggle(List<Game> games, Action<Game> onLaunch)
     {
-        if (Program.Linux)
-            return;
         if (instance != null && !instance.IsDisposed)
         {
             Program.Try(instance.Close);

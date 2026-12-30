@@ -457,12 +457,20 @@ partial class SettingsWindow
                 {
                     "overlay",
                     "In-game overlay",
-                    Program.Store
-                        ? "Show CPU and GPU use over games (borderless/windowed)."
-                        : "Show CPU temp and FPS over games (borderless/windowed).",
+                    Program.Linux
+                        ? "Show FPS and PC stats over the games Netbeast starts, with MangoHud (install it first). For Steam games, add \u201Cmangohud %command%\u201D to the game\u2019s launch options in Steam."
+                    : Program.Store ? "Show CPU and GPU use over games (borderless/windowed)."
+                    : "Show CPU temp and FPS over games (borderless/windowed).",
                 },
                 new[] { null, "Works by itself" },
-                new[] { "discord", "Discord Rich Presence", "Show your game on your Discord profile. Link it on the General page." },
+                new[]
+                {
+                    "discord",
+                    "Discord Rich Presence",
+                    Program.Linux
+                        ? "Show your game on your Discord profile while the Discord app is open."
+                        : "Show your game on your Discord profile. Link it on the General page.",
+                },
                 new[]
                 {
                     "autoclose",
@@ -587,7 +595,7 @@ partial class SettingsWindow
                 set(key, now);
                 sw.Text = now ? "On" : "Off";
                 sw.BackColor = now ? Theme.Accent : Theme.Panel;
-                if (key == "overlay" && now)
+                if (key == "overlay" && now && !Program.Linux)
                     Program.Try(Overlay.Preview); // flash it so you can see it works
             };
             row.Controls.Add(sw);

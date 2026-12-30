@@ -571,9 +571,11 @@ partial class MainForm
 
     void RegisterQuickHotkey()
     {
-        if (Program.Linux || sampleMode || !IsHandleCreated || (hotkeyOn && quickFor == Settings.QuickKey))
+        if (sampleMode || !IsHandleCreated || (hotkeyOn && quickFor == Settings.QuickKey))
             return;
-        if (hotkeyOn)
+        if (Program.Linux && !XKeys.Possible)
+            return; // a Wayland desktop doesn't let apps have a key that works anywhere
+        if (hotkeyOn && !Program.Linux)
             Program.Try(() => UnregisterHotKey(Handle, HOTKEY_QUICK));
         hotkeyOn = false;
         QuickKey = "";
@@ -594,6 +596,22 @@ partial class MainForm
             int err = 0;
             Program.Try(() =>
             {
+                if (Program.Linux)
+                {
+                    ok = XKeys.Take(
+                        (uint)c[0],
+                        (uint)c[1],
+                        () =>
+                            ui.Post(
+                                delegate
+                                {
+                                    QuickPressed();
+                                },
+                                null
+                            )
+                    );
+                    return;
+                }
                 ok = RegisterHotKey(Handle, HOTKEY_QUICK, (uint)c[0], (uint)c[1]);
                 err = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
             });
@@ -609,11 +627,20 @@ partial class MainForm
             QLog("no global hotkey could be registered (all combos in use by other apps)");
     }
 
+    // The search key was pressed, anywhere: the search box opens, or closes when it's open
+    void QuickPressed()
+    {
+        if (!IsDisposed)
+            Program.Try(() => QuickLaunch.Toggle(games, g => Play(g)));
+    }
+
     void RegisterClipKey()
     {
-        if (Program.Linux || sampleMode || !IsHandleCreated)
+        if (sampleMode || !IsHandleCreated)
             return;
         RegisterQuickHotkey(); // (only when the search key was changed)
+        if (Program.Linux)
+            return; // the other keys are for things only Windows has
         uint mod,
             vk;
         if (clipKeyOn)
@@ -706,7 +733,7 @@ partial class MainForm
             });
         // global quick-launch hotkey (Ctrl+Alt+Space): pop the search box from anywhere
         if (m.Msg == WM_HOTKEY && m.WParam.ToInt32() == HOTKEY_QUICK)
-            Program.Try(() => QuickLaunch.Toggle(games, g => Play(g)));
+            QuickPressed();
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)

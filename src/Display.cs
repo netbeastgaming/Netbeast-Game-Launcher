@@ -1,6 +1,6 @@
 // Netbeast - per-game display profiles: when you launch a game that has a profile, switch the monitor to
 // its preferred resolution and refresh rate, then put your desktop back the way it was when you stop playing.
-// Windows only (ChangeDisplaySettings); a no-op on Linux.
+// Windows: ChangeDisplaySettings. Linux: the xrandr tool on an X11 desktop (a Wayland desktop doesn't let apps switch the display).
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -110,10 +110,102 @@ static class Display
         return dm;
     }
 
+    // ---------- Linux: xrandr ----------
+    static string output; // the screen's name for xrandr
+    static Dictionary<string, string> rateOf = new Dictionary<string, string>(); // a mode -> its refresh rate as xrandr writes it
+    static Mode savedLinux;
+    static string savedRate;
+
+    static bool LinuxCan
+    {
+        get
+        {
+            return !string.Equals(Environment.GetEnvironmentVariable("XDG_SESSION_TYPE"), "wayland", StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    // Reads what xrandr says about the main screen (the one marked primary, else the first connected): its modes, largest and fastest
+    // first, and the one it's in now. Interlaced modes are left out
+    internal static List<Mode> ParseXrandr(string text, out string screen, out Mode current, Dictionary<string, string> rates)
+    {
+        screen = null;
+        current = null;
+        var list = new List<Mode>();
+        var lines = (text ?? "").Split('\n');
+        int at = Array.FindIndex(lines, l => l.Contains(" connected primary"));
+        if (at < 0)
+            at = Array.FindIndex(lines, l => l.Contains(" connected"));
+        if (at < 0)
+            return list;
+        screen = lines[at].Split(' ')[0];
+        for (int i = at + 1; i < lines.Length && lines[i].StartsWith(" "); i++)
+        {
+            var parts = lines[i].Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            var size = parts.Length > 0 ? parts[0].Split('x') : new string[0];
+            int w,
+                h;
+            if (size.Length != 2 || !int.TryParse(size[0], out w) || !int.TryParse(size[1], out h))
+                continue;
+            for (int k = 1; k < parts.Length; k++)
+            {
+                var rate = parts[k].TrimEnd('*', '+');
+                double hz;
+                if (
+                    !double.TryParse(
+                        rate,
+                        System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        out hz
+                    )
+                    || hz <= 1
+                )
+                    continue;
+                var m = new Mode
+                {
+                    W = w,
+                    H = h,
+                    Hz = (int)Math.Round(hz),
+                };
+                if (parts[k].Contains("*"))
+                {
+                    current = m;
+                    rates["*"] = rate; // exactly the rate it's in now, to go back to
+                }
+                if (rates.ContainsKey(m.ToString()))
+                    continue; // 59.94 and 60.00 are both "60 Hz": the first one listed stands for it
+                rates[m.ToString()] = rate;
+                list.Add(m);
+            }
+        }
+        return list.OrderByDescending(m => (long)m.W * m.H).ThenByDescending(m => m.Hz).ToList();
+    }
+
+    static List<Mode> LinuxModes(out Mode current)
+    {
+        current = null;
+        if (!LinuxCan)
+            return new List<Mode>();
+        var rates = new Dictionary<string, string>();
+        var list = ParseXrandr(Program.Run("xrandr", "--current"), out output, out current, rates);
+        rateOf = rates;
+        return list;
+    }
+
+    static bool LinuxSet(Mode m, string rate = null)
+    {
+        if (output == null || (rate == null && !rateOf.TryGetValue(m.ToString(), out rate)))
+            return false;
+        return Program.Run("xrandr", "--output " + output + " --mode " + m.W + "x" + m.H + " --rate " + rate) != null;
+    }
+
     public static Mode CurrentMode()
     {
         if (Program.Linux)
-            return null;
+        {
+            Mode now;
+            LinuxModes(out now);
+            return now;
+        }
         var dm = Blank();
         if (EnumDisplaySettings(null, ENUM_CURRENT_SETTINGS, ref dm) == 0)
             return null;
@@ -130,7 +222,10 @@ static class Display
     {
         var list = new List<Mode>();
         if (Program.Linux)
-            return list;
+        {
+            Mode now;
+            return LinuxModes(out now);
+        }
         Program.Try(() =>
         {
             var dm = Blank();
@@ -171,7 +266,7 @@ static class Display
 
     public static void GameStarted(Game g)
     {
-        if (Program.Linux || !Settings.DisplayProfilesOn || active || g == null)
+        if (!Settings.DisplayProfilesOn || active || g == null)
             return;
         var m = Mode.Parse(Settings.DisplayProfile(g));
         if (m == null)
@@ -179,6 +274,18 @@ static class Display
         var cur = CurrentMode();
         if (cur != null && cur.W == m.W && cur.H == m.H && cur.Hz == m.Hz)
             return; // already in that mode
+        if (Program.Linux)
+        {
+            string was;
+            rateOf.TryGetValue("*", out was);
+            if (cur != null && LinuxSet(m))
+            {
+                savedRate = was;
+                savedLinux = cur;
+                active = true;
+            }
+            return;
+        }
         Program.Try(() =>
         {
             var dm = Blank();
@@ -194,9 +301,17 @@ static class Display
 
     public static void GameEnded(Game g)
     {
-        if (Program.Linux || !active)
+        if (!active)
             return;
         active = false;
+        if (Program.Linux)
+        {
+            var back = savedLinux;
+            savedLinux = null;
+            if (back != null)
+                LinuxSet(back, savedRate);
+            return;
+        }
         Program.Try(() =>
         {
             if (haveSaved)

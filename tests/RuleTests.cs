@@ -35,6 +35,82 @@ static class RuleTests
         ChatInThePanel();
         PadForThePage();
         BridgeSaysWhatHappened();
+        DiscordOnLinux();
+        LinuxDisplayAndKeys();
+        LinuxOverlayIsMangoHud();
+    }
+
+    static void LinuxDisplayAndKeys()
+    {
+        string text =
+            "Screen 0: minimum 320 x 200, current 4480 x 1440, maximum 16384 x 16384\nHDMI-0 connected 1920x1080+2560+0 (normal left inverted) 527mm x 296mm\n   1920x1080     60.00*+  59.94\nDP-0 connected primary 2560x1440+0+0 (normal left inverted right x axis y axis) 597mm x 336mm\n   2560x1440     59.95 + 143.97*  120.00\n   1920x1080     60.00    59.94    50.00\n   1920x1080i    60.00\n   640x480       59.94\nDP-1 disconnected (normal left inverted right x axis y axis)\n";
+        string screen;
+        Display.Mode now;
+        var rates = new System.Collections.Generic.Dictionary<string, string>();
+        var modes = Display.ParseXrandr(text, out screen, out now, rates);
+        Check.That(
+            "xrandr: the primary screen is the one read, with the mode it is in",
+            screen == "DP-0" && now != null && now.ToString() == "2560x1440@144" && rates["*"] == "143.97"
+        );
+        Check.That(
+            "xrandr: modes come largest and fastest first, two rates that round the same count once, interlaced ones are left out",
+            string.Join(" ", modes.Select(m => m.ToString()).ToArray())
+                == "2560x1440@144 2560x1440@120 2560x1440@60 1920x1080@60 1920x1080@50 640x480@60"
+                && rates["2560x1440@60"] == "59.95"
+                && rates["1920x1080@60"] == "60.00"
+        );
+        Check.That(
+            "xrandr: with no primary the first connected screen is read; no screen or no xrandr gives nothing",
+            Display
+                .ParseXrandr(text.Replace(" primary", ""), out screen, out now, new System.Collections.Generic.Dictionary<string, string>())
+                .Count == 1
+                && screen == "HDMI-0"
+                && Display.ParseXrandr(null, out screen, out now, rates).Count == 0
+                && screen == null
+        );
+        Check.That(
+            "the search key's X names: letters, digits, Space, F keys; Ctrl, Alt and Shift as X counts them",
+            XKeys.Keysym(System.Windows.Forms.Keys.G) == 'g'
+                && XKeys.Keysym(System.Windows.Forms.Keys.D7) == '7'
+                && XKeys.Keysym(System.Windows.Forms.Keys.Space) == 0x20
+                && XKeys.Keysym(System.Windows.Forms.Keys.F5) == 0xFFC2
+                && XKeys.Keysym(System.Windows.Forms.Keys.Oem1) == 0
+                && XKeys.Modifiers(3) == 12
+                && XKeys.Modifiers(6) == 5
+        );
+    }
+
+    static void LinuxOverlayIsMangoHud()
+    {
+        bool was = Settings.Overlay;
+        Settings.Overlay = false;
+        var off = LinuxGames.Hud(new System.Diagnostics.ProcessStartInfo("x"));
+        Settings.Overlay = true;
+        var on = LinuxGames.Hud(new System.Diagnostics.ProcessStartInfo("x"));
+        Settings.Overlay = was;
+        Check.That(
+            "on Linux the overlay switch asks MangoHud to draw over a game Netbeast starts, and only when it is on",
+            !off.EnvironmentVariables.ContainsKey("MANGOHUD") && on.EnvironmentVariables["MANGOHUD"] == "1"
+        );
+    }
+
+    static void DiscordOnLinux()
+    {
+        var all = Discord.LinuxSockets("/run/user/1000", "/var/tmp");
+        Check.That(
+            "Discord on Linux is looked for in the run folder first, then its Flatpak and Snap folders, then the temporary folders",
+            all[0] == "/run/user/1000/discord-ipc-0"
+                && all[9] == "/run/user/1000/discord-ipc-9"
+                && all[10] == "/run/user/1000/app/com.discordapp.Discord/discord-ipc-0"
+                && all[20] == "/run/user/1000/snap.discord/discord-ipc-0"
+                && all[30] == "/var/tmp/discord-ipc-0"
+                && all[40] == "/tmp/discord-ipc-0"
+                && all.Count == 50
+        );
+        Check.That(
+            "without a run folder only the temporary folder is tried, each place once",
+            Discord.LinuxSockets(null, "/tmp").Count == 10 && Discord.LinuxSockets("", "")[0] == "/tmp/discord-ipc-0"
+        );
     }
 
     static void BridgeSaysWhatHappened()

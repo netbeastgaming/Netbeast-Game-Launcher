@@ -366,6 +366,15 @@ static class LinuxGames
         return true;
     }
 
+    // The in-game overlay on Linux is MangoHud's, when it's installed: this asks it to draw over a game Netbeast starts.
+    // (It draws over Vulkan games, which is what Proton makes of Windows games. Without MangoHud the setting does nothing.)
+    internal static ProcessStartInfo Hud(ProcessStartInfo p)
+    {
+        if (Settings.Overlay)
+            p.EnvironmentVariables["MANGOHUD"] = "1";
+        return p;
+    }
+
     // Background thread. Starts it, or says why not
     public static void Start(Game g, string more)
     {
@@ -373,11 +382,13 @@ static class LinuxGames
         {
             Process
                 .Start(
-                    new ProcessStartInfo("sh", "\"" + g.DirectExe + "\" " + more)
-                    {
-                        UseShellExecute = false,
-                        WorkingDirectory = g.DirectDir,
-                    }
+                    Hud(
+                        new ProcessStartInfo("sh", "\"" + g.DirectExe + "\" " + more)
+                        {
+                            UseShellExecute = false,
+                            WorkingDirectory = g.DirectDir,
+                        }
+                    )
                 )
                 .Dispose();
             return;
@@ -402,7 +413,7 @@ static class LinuxGames
         var p = run.Command(exe, (args + " " + more).Trim(), g.Folder, Prefix(g), g.Store);
         p.WorkingDirectory = at;
         Program.Log("linux.log", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + g.Name + " with " + run.Name);
-        Process.Start(p).Dispose();
+        Process.Start(Hud(p)).Dispose();
     }
 
     // Runs GOG's installer without its windows. Gives its exit code

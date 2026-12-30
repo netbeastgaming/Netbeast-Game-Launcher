@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -200,16 +201,122 @@ class PollingTester : Form
 
     public static void Open(IWin32Window owner)
     {
-        if (Program.Linux)
-        {
-            MessageBox.Show(owner, "The polling rate test is available on Windows.", "Controller polling rate");
-            return;
-        }
         new PollingTester().Show(owner);
+    }
+
+    // ---------- Linux: the kernel's joystick devices (/dev/input/js0 and so on), one small record for every change ----------
+    readonly List<Meter> pads = new List<Meter>();
+    readonly Dictionary<string, System.IO.Stream> padFiles = new Dictionary<string, System.IO.Stream>();
+
+    void StartLinux()
+    {
+        var folder = Environment.GetEnvironmentVariable("NETBEAST_JSDIR") ?? "/dev/input";
+        new Thread(() =>
+        {
+            while (running)
+            {
+                Program.Try(() =>
+                {
+                    foreach (var file in System.IO.Directory.GetFiles(folder, "js*").OrderBy(f => f))
+                    {
+                        lock (xbox)
+                            if (padFiles.ContainsKey(file))
+                                continue;
+                        System.IO.Stream s;
+                        try
+                        {
+                            s = new System.IO.FileStream(
+                                file,
+                                System.IO.FileMode.Open,
+                                System.IO.FileAccess.Read,
+                                System.IO.FileShare.ReadWrite,
+                                8
+                            );
+                        }
+                        catch
+                        {
+                            continue; // not ours to read
+                        }
+                        var meter = DescribeLinux(file);
+                        lock (xbox)
+                        {
+                            padFiles[file] = s;
+                            pads.Add(meter);
+                        }
+                        string f = file;
+                        new Thread(() =>
+                        {
+                            var b = new byte[8];
+                            try
+                            {
+                                while (running)
+                                {
+                                    int got = 0;
+                                    while (got < 8)
+                                    {
+                                        int n = s.Read(b, got, 8 - got);
+                                        if (n <= 0)
+                                            throw new System.IO.EndOfStreamException();
+                                        got += n;
+                                    }
+                                    if ((b[6] & 0x80) == 0) // not the records that only tell where everything stood at the start
+                                        lock (xbox)
+                                            meter.Count++;
+                                }
+                            }
+                            catch { } // unplugged, or the window closed
+                            lock (xbox)
+                            {
+                                pads.Remove(meter);
+                                padFiles.Remove(f);
+                            }
+                            Program.Try(s.Dispose);
+                        })
+                        {
+                            IsBackground = true,
+                            Priority = ThreadPriority.AboveNormal,
+                        }.Start();
+                    }
+                });
+                Thread.Sleep(1000);
+            }
+        })
+        {
+            IsBackground = true,
+        }.Start();
+    }
+
+    // The controller's own name and how it's connected, as the kernel tells them
+    static Meter DescribeLinux(string file)
+    {
+        var sys =
+            (Environment.GetEnvironmentVariable("NETBEAST_JSSYS") ?? "/sys/class/input")
+            + "/"
+            + System.IO.Path.GetFileName(file)
+            + "/device/";
+        string name = null,
+            bus = null;
+        Program.Try(() => name = System.IO.File.ReadAllText(sys + "name").Trim());
+        Program.Try(() => bus = System.IO.File.ReadAllText(sys + "id/bustype").Trim());
+        return new Meter
+        {
+            Name = string.IsNullOrEmpty(name) ? "Game controller" : name,
+            Link =
+                bus == "0003" ? "USB"
+                : bus == "0005" ? "Bluetooth"
+                : "",
+        };
     }
 
     void Start()
     {
+        if (Program.Linux)
+        {
+            StartLinux();
+            clock.Restart();
+            second.Start();
+            return;
+        }
         // HID controllers (PlayStation, Switch Pro, 8BitDo and others): Windows hands every report to this window
         var devices = new[]
         {
@@ -286,6 +393,13 @@ class PollingTester : Form
     {
         running = false;
         second.Stop();
+        if (Program.Linux)
+        {
+            lock (xbox)
+                foreach (var f in padFiles.Values.ToList())
+                    Program.Try(f.Dispose); // the readers end with it
+            return;
+        }
         Program.Try(
             () =>
                 RegisterRawInputDevices(
@@ -386,9 +500,12 @@ class PollingTester : Form
             return; // too soon to be meaningful
         var all = new List<Meter>(raw.Values);
         lock (xbox)
+        {
             foreach (var x in xbox)
                 if (x != null)
                     all.Add(x);
+            all.AddRange(pads);
+        }
         foreach (var m in all)
         {
             int c;

@@ -234,13 +234,14 @@ class LaunchOptsWindow : Form
         dpBox.SelectedIndex = Math.Min(sel, dpBox.Items.Count - 1);
         var dpHint = new Label
         {
-            Text = Program.Linux
-                ? "Available on Windows."
-                : (
-                    dpModes.Count == 0
-                        ? "No extra display modes detected."
-                        : "Switches your monitor when the game starts, then restores it. Turn on \u201CDisplay profiles\u201D in Settings \u2192 Plugins."
-                ),
+            Text =
+                Program.Linux && dpModes.Count == 0
+                    ? "Needs the xrandr tool on an X11 desktop. A Wayland desktop doesn\u2019t let apps switch the display."
+                    : (
+                        dpModes.Count == 0
+                            ? "No extra display modes detected."
+                            : "Switches your monitor when the game starts, then restores it. Turn on \u201CDisplay profiles\u201D in Settings \u2192 Plugins."
+                    ),
             Location = new Point(20, 322),
             AutoSize = true,
             ForeColor = Theme.Dim,

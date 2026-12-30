@@ -282,8 +282,26 @@ partial class SettingsWindow : Form
         am.Controls.Add(amCount);
         Page("Controller", am);
 
-        // Polling rate overclock (Windows): measure it here, change it with HIDUSBF
-        if (!Program.Linux)
+        // Polling rate. Linux: measure it. Windows: measure it here, change it with HIDUSBF
+        if (Program.Linux)
+        {
+            var rate = Section("\uD83C\uDFAE  Polling rate", 118);
+            var what = Note("See how many times a second your controller reports to the PC.", 16, 42, 450);
+            what.Height = 22;
+            var testIt = Theme.FlatButton("Test polling rate", 150, 34);
+            testIt.TextAlign = ContentAlignment.MiddleCenter;
+            testIt.Padding = Padding.Empty;
+            testIt.BackColor = Theme.Accent;
+            testIt.Location = new Point(16, 68);
+            testIt.Click += delegate
+            {
+                PollingTester.Open(this);
+            };
+            rate.Controls.Add(what);
+            rate.Controls.Add(testIt);
+            Page("Controller", rate);
+        }
+        else
         {
             var oc = Section("\uD83D\uDE80  Polling rate overclock", 266);
             var ocState = new Label
