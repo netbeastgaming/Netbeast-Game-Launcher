@@ -46,6 +46,8 @@ Get `Netbeast-Setup.exe`. Windows may warn that it doesn't recognize the app: [h
 | ![Steam friends list](media/steam-friends.png) | ![Minimal mode](media/minimal-mode.png) |
 | **Streaming settings** | **Game updates** |
 | ![Streaming settings](media/settings.png) | ![Game updates list](media/game-updates.png) |
+| **Game details** | **Xbox bridge** |
+| ![A game's details on hover](media/game-details.png) | ![The Xbox dashboard inside Netbeast](media/xbox-bridge.png) |
 
 ### The Xbox bridge
 
