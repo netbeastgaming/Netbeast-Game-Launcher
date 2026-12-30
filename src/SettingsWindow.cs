@@ -1111,39 +1111,28 @@ partial class SettingsWindow : Form
         // About
         var about = Section("\u2139  About", 110);
         about.Controls.Add(Note(Program.AppName + " " + Program.Version + (Program.Linux ? " \u00B7 Linux" : " \u00B7 Windows"), 16, 44));
-        var link = new LinkLabel
+        // Netbeast's website, then one quiet ask: the Store edition's own rating page, or a star on GitHub
+        Action<string, int, string> aboutLink = (text, y, to) =>
         {
-            Text = "github.com/netbeastgaming/Netbeast-Game-Launcher",
-            AutoSize = true,
-            Location = new Point(16, 62),
-            LinkColor = Theme.Cyan,
-            ActiveLinkColor = Color.White,
-        };
-        link.LinkClicked += delegate
-        {
-            Program.Try(() => Program.Open("https://github.com/netbeastgaming/Netbeast-Game-Launcher"));
-        };
-        about.Controls.Add(link);
-        // One quiet ask, where people look for the version: the Store edition's own rating page, or a word about a star on GitHub
-        // (the link above already goes there)
-        if (Program.Store)
-        {
-            var rate = new LinkLabel
+            var l = new LinkLabel
             {
-                Text = "Rate Netbeast in the Microsoft Store",
+                Text = text,
                 AutoSize = true,
-                Location = new Point(16, 84),
+                Location = new Point(16, y),
                 LinkColor = Theme.Cyan,
                 ActiveLinkColor = Color.White,
             };
-            rate.LinkClicked += delegate
+            l.LinkClicked += delegate
             {
-                Program.Try(() => Program.Open(Program.RateLink));
+                Program.Try(() => Program.Open(to));
             };
-            about.Controls.Add(rate);
-        }
+            about.Controls.Add(l);
+        };
+        aboutLink(Program.Website.Replace("https://", ""), 62, Program.Website);
+        if (Program.Store)
+            aboutLink("Rate Netbeast in the Microsoft Store", 84, Program.RateLink);
         else
-            about.Controls.Add(Note("Like Netbeast? A star on GitHub helps others find it.", 16, 84));
+            aboutLink("Like Netbeast? Star it on GitHub", 84, "https://github.com/netbeastgaming/Netbeast-Game-Launcher");
         Page("About", about);
 
         var bottom = new Panel

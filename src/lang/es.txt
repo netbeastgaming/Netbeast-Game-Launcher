@@ -769,7 +769,6 @@ Install again = Instalar de nuevo
 Removed. = Quitado.
 It didn't finish. Please try again. = No terminó. Inténtalo de nuevo.
 Rate Netbeast in the Microsoft Store = Valora Netbeast en Microsoft Store
-Like Netbeast? A star on GitHub helps others find it. = ¿Te gusta Netbeast? Una estrella en GitHub ayuda a que otros lo encuentren.
 Show your game on your Discord profile while the Discord app is open. = Muestra tu juego en tu perfil de Discord mientras la aplicación de Discord está abierta.
 Polling rate = Frecuencia de sondeo
 See how many times a second your controller reports to the PC. = Mira cuántas veces por segundo se comunica tu mando con el PC.
@@ -780,3 +779,4 @@ You now have version {0}. Want to see what changed? The release page opens in yo
 All genres = Todos los géneros
 Genres: still being looked up = Géneros: aún se están buscando
 Showing {0} games — click here to show all genres = Mostrando juegos de {0}: haz clic aquí para ver todos los géneros
+Like Netbeast? Star it on GitHub = ¿Te gusta Netbeast? Dale una estrella en GitHub
