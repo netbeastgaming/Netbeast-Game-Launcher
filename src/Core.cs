@@ -35,12 +35,12 @@ static class Program
     );
 
     // One-time move of the old "Netbeast" data folder to the new name, so settings, sign-ins and save backups carry over
-    static void MigrateData()
+    static void MigrateData(bool fresh)
     {
         try
         {
             var old = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Netbeast");
-            if (Directory.Exists(old) && !Directory.Exists(DataDir))
+            if (Directory.Exists(old) && fresh)
                 CopyTree(old, DataDir);
         }
         catch { }
@@ -112,7 +112,11 @@ static class Program
             return;
         }
 
-        MigrateData(); // carry over the old "Netbeast" data folder on first run after the rename
+        // Store edition: Netbeast's own two folders are made for real, so the edition from GitHub, the games and the programs
+        // Netbeast starts all see the same files (a new folder under AppData would otherwise be kept in the app's private storage)
+        bool fresh = !Directory.Exists(DataDir);
+        Outside.Real(DataDir, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Netbeast"));
+        MigrateData(fresh); // carry over the old "Netbeast" data folder on first run after the rename
         try
         {
             Directory.CreateDirectory(DataDir);

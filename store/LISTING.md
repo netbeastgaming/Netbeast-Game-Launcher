@@ -56,10 +56,6 @@ game launcher, game library, pc games, game hub, couch mode, playtime tracker, s
 
 Netbeast is a classic Windows desktop app (WinForms, .NET Framework 4.8). It finds the games installed on the PC by reading the launchers' own files and registry entries, starts them, and measures playtime. A desktop app needs runFullTrust for this. It never runs as administrator and installs no drivers or services.
 
-**unvirtualizedResources**
-
-Netbeast backs up the save files of the person's games and puts them back when they ask. Most games keep saves in AppData, in the game's own folder there. With write virtualization, a restored save would land in Netbeast's private storage, where the game can't see it, and it would be deleted when Netbeast is uninstalled. The person would lose their progress. Netbeast writes only to its own folder, to save folders of games when the person restores or syncs a save, and to files of games it installs or changes at the person's request. Registry writes are unvirtualized as a second safeguard for the games themselves: Netbeast starts them outside its package, but many keep their progress in HKEY_CURRENT_USER, and that must never end up in Netbeast's private storage. Netbeast itself writes nothing to the registry in this edition.
-
 ## Notes for certification
 
 No account is needed to test. Netbeast opens with a welcome window that can be skipped. "Scan now" lists games that are installed; on a PC without games, use "Add a game" and pick any .exe file. Start with Windows is off until it's ticked in Settings > General. The Store edition has no updater of its own.

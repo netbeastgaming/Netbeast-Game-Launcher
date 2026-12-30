@@ -542,6 +542,7 @@ static class Saves
     static int RestoreFrom(string zip)
     {
         int restored = 0;
+        var put = new List<string>();
         using (var archive = ZipFile.OpenRead(zip))
         {
             var list = archive.GetEntry("netbeast-backup.txt");
@@ -559,14 +560,17 @@ static class Saves
                 if (entry == null)
                     continue;
                 var target = p[1];
+                Outside.Real(Path.GetDirectoryName(target)); // Store edition: a save folder that isn't there yet is made for real
                 Directory.CreateDirectory(Path.GetDirectoryName(target));
                 using (var src = entry.Open())
                 using (var dst = new FileStream(target, FileMode.Create))
                     src.CopyTo(dst);
                 Program.Try(() => File.SetLastWriteTime(target, entry.LastWriteTime.LocalDateTime));
                 restored++;
+                put.Add(target);
             }
         }
+        Outside.Landed(put); // Store edition: checked from outside that the game can see them
         return restored;
     }
 

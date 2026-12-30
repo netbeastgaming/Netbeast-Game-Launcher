@@ -46,6 +46,11 @@ static class Outside
     public static bool GoBetween(string[] args, out int exitCode)
     {
         exitCode = 0;
+        if (args.Length == 2 && (args[0] == MakeFlag || args[0] == SeenFlag))
+        {
+            exitCode = FilesAsked(args[0], args[1]);
+            return true;
+        }
         if (args.Length != 2 || args[0] != Flag)
             return false;
         try
@@ -72,6 +77,149 @@ static class Outside
             exitCode = -2;
         }
         return true;
+    }
+
+    // ---------- files that must land where they say (Store edition) ----------
+    // A NEW folder that a Store app makes straight under AppData (Roaming or Local) is kept by Windows in the app's private
+    // storage, where no game and no other program sees it. Inside a folder that is really there, files land where they say.
+    // So a folder that has to be real is made by the go-between, which runs outside the package, and afterwards the
+    // go-between is asked whether the files are there. Nothing is taken on trust: what didn't arrive is said, and taken away.
+    const string MakeFlag = "/outside-folders",
+        SeenFlag = "/outside-seen";
+
+    // Under AppData\Roaming or AppData\Local (LocalLow isn't fenced), in the Store edition
+    public static bool Fenced(string path)
+    {
+        return Program.Store
+            && FencedBy(
+                path,
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
+            );
+    }
+
+    public static bool FencedBy(string path, params string[] roots)
+    {
+        if (string.IsNullOrEmpty(path))
+            return false;
+        string full;
+        try
+        {
+            full = System.IO.Path.GetFullPath(path);
+        }
+        catch
+        {
+            return false;
+        }
+        foreach (var r in roots)
+        {
+            if (string.IsNullOrEmpty(r))
+                continue;
+            var root = r.TrimEnd('\\', '/') + System.IO.Path.DirectorySeparatorChar;
+            if (full.StartsWith(root, StringComparison.OrdinalIgnoreCase) && full.Length > root.Length)
+                return true;
+        }
+        return false;
+    }
+
+    // Makes these folders for real, before anything is written in them. Only asks the go-between for the ones that are
+    // fenced and not there yet. False: it couldn't be asked (Landed then tells what didn't arrive)
+    public static bool Real(params string[] folders)
+    {
+        if (!Program.Store)
+            return true;
+        var need = folders.Where(f => Fenced(f) && !System.IO.Directory.Exists(f)).ToArray();
+        if (need.Length == 0)
+            return true;
+        try
+        {
+            return Batches(need).All(b => Ask(MakeFlag, b) == 0);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    // After writing: are these files where they say, as a program outside Netbeast sees it? The ones that aren't are
+    // taken away again (they'd be copies only Netbeast can see), and the first one is named in the error
+    public static void Landed(System.Collections.Generic.IEnumerable<string> files)
+    {
+        if (!Program.Store)
+            return;
+        var mine = files.Where(Fenced).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (mine.Length == 0 || Batches(mine).All(b => Ask(SeenFlag, b) == 0))
+            return;
+        var lost = mine.Where(f => Ask(SeenFlag, new[] { f }) != 0).ToArray();
+        foreach (var f in lost)
+            Program.Try(() => System.IO.File.Delete(f));
+        if (lost.Length > 0)
+            throw new System.IO.IOException(
+                "The Microsoft Store edition couldn't put this file where the game looks for it: "
+                    + lost[0]
+                    + ". Start the game once so its folder is there, then try again, or use the edition from GitHub."
+            );
+    }
+
+    // Lists short enough for one command line each
+    internal static System.Collections.Generic.List<string[]> Batches(string[] paths)
+    {
+        var all = new System.Collections.Generic.List<string[]>();
+        var one = new System.Collections.Generic.List<string>();
+        int size = 0;
+        foreach (var p in paths)
+        {
+            if (one.Count > 0 && size + p.Length > 6000)
+            {
+                all.Add(one.ToArray());
+                one.Clear();
+                size = 0;
+            }
+            one.Add(p);
+            size += p.Length + 1;
+        }
+        if (one.Count > 0)
+            all.Add(one.ToArray());
+        return all;
+    }
+
+    internal static string PackPaths(string[] paths)
+    {
+        return Convert.ToBase64String(Encoding.UTF8.GetBytes(string.Join("\0", paths)));
+    }
+
+    internal static string[] UnpackPaths(string packed)
+    {
+        return Encoding.UTF8.GetString(Convert.FromBase64String(packed)).Split('\0').Where(x => x != "").ToArray();
+    }
+
+    static int Ask(string flag, string[] paths)
+    {
+        using (var helper = Create("\"" + Updater.ExePath + "\" " + flag + " " + PackPaths(paths), null))
+        {
+            helper.WaitForExit();
+            return helper.ExitCode;
+        }
+    }
+
+    // What the go-between does when asked: 0 for done (or all there), 3 for not all there, below zero for an error
+    internal static int FilesAsked(string flag, string packed)
+    {
+        try
+        {
+            var paths = UnpackPaths(packed);
+            if (flag == MakeFlag)
+            {
+                foreach (var p in paths)
+                    System.IO.Directory.CreateDirectory(p);
+                return 0;
+            }
+            return paths.All(System.IO.File.Exists) ? 0 : 3;
+        }
+        catch
+        {
+            return -2;
+        }
     }
 
     internal static string Pack(ProcessStartInfo p, bool whole)

@@ -5,6 +5,11 @@ using System.Linq;
 
 static class StoreEditionTests
 {
+    static string Root(string name)
+    {
+        return System.IO.Path.GetFullPath(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "AppData", name));
+    }
+
     static int Hand(ProcessStartInfo p, bool whole)
     {
         int code;
@@ -45,6 +50,52 @@ static class StoreEditionTests
             "Netbeast's other arguments pass by",
             !Outside.GoBetween(new[] { "/tray" }, out code) && !Outside.GoBetween(new string[0], out code)
         );
+        Check.That(
+            "AppData's Roaming and Local are fenced, and a folder deep inside one",
+            Outside.FencedBy(System.IO.Path.Combine(Root("Roaming"), "Game", "save.dat"), Root("Roaming"), Root("Local"))
+                && Outside.FencedBy(System.IO.Path.Combine(Root("Local"), "X"), Root("Roaming"), Root("Local"))
+        );
+        Check.That(
+            "Documents, LocalLow and the roots themselves are not",
+            !Outside.FencedBy(Root("LocalLow") + System.IO.Path.DirectorySeparatorChar + "Game", Root("Roaming"), Root("Local"))
+                && !Outside.FencedBy(Root("Roaming"), Root("Roaming"), Root("Local"))
+                && !Outside.FencedBy(Root("Roamingx") + System.IO.Path.DirectorySeparatorChar + "y", Root("Roaming"), Root("Local"))
+                && !Outside.FencedBy("", Root("Roaming"))
+        );
+        var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "nb-fence-" + Guid.NewGuid().ToString("N"));
+        var deep = System.IO.Path.Combine(dir, "a b", "c");
+        var names = new[] { deep, System.IO.Path.Combine(dir, "d\u00E9j\u00E0") };
+        Check.That(
+            "paths go over a command line and come back, spaces and accents too",
+            Outside.UnpackPaths(Outside.PackPaths(names)).SequenceEqual(names)
+                && Outside.PackPaths(names).All(c => char.IsLetterOrDigit(c) || "+/=".IndexOf(c) >= 0)
+        );
+        Check.That(
+            "asked to make folders, the go-between makes them",
+            Outside.GoBetween(new[] { "/outside-folders", Outside.PackPaths(names) }, out code)
+                && code == 0
+                && names.All(System.IO.Directory.Exists)
+        );
+        var file = System.IO.Path.Combine(deep, "save.dat");
+        Check.That(
+            "asked whether a file is there, it says no before",
+            Outside.GoBetween(new[] { "/outside-seen", Outside.PackPaths(new[] { file }) }, out code) && code == 3
+        );
+        System.IO.File.WriteAllText(file, "x");
+        Check.That(
+            "and yes after it's written",
+            Outside.GoBetween(new[] { "/outside-seen", Outside.PackPaths(new[] { file }) }, out code) && code == 0
+        );
+        Check.That(
+            "many long paths are split over several command lines, none lost",
+            Outside.Batches(Enumerable.Range(0, 300).Select(i => new string('p', 100) + i).ToArray()).Count > 1
+                && Outside.Batches(Enumerable.Range(0, 300).Select(i => new string('p', 100) + i).ToArray()).Sum(b => b.Length) == 300
+        );
+        Check.That(
+            "the ordinary edition asks nobody: nothing is fenced",
+            !Outside.Fenced(Root("Roaming") + System.IO.Path.DirectorySeparatorChar + "x") && Outside.Real(deep)
+        );
+        System.IO.Directory.Delete(dir, true);
         Check.That("the exit code comes back", Hand(Tool("exit 7"), true) == 7);
         Check.That(
             "a missing program gives its error",

@@ -703,6 +703,7 @@ static class StoreSaves
                 var p = at(f.Key);
                 if (was.TryGetValue(f.Key, out same) && same.SequenceEqual(f.Value) && File.Exists(p))
                     continue;
+                Outside.Real(Path.GetDirectoryName(p)); // Store edition: a save folder that isn't there yet is made for real
                 Directory.CreateDirectory(Path.GetDirectoryName(p));
                 File.WriteAllBytes(p + ".nbnew", f.Value);
                 if (File.Exists(p))
@@ -724,6 +725,7 @@ static class StoreSaves
         try
         {
             put(files, here.Files, from.Times, from.When);
+            Outside.Landed(files.Keys.Select(at)); // Store edition: checked from outside that the game can see them
             if (Print(Scan(side).Files) != Print(Only(files, side.R)))
                 throw new IOException("The save didn't arrive whole.");
         }

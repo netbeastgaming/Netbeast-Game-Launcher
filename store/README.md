@@ -23,3 +23,4 @@ It's the same code, built with `bash build.sh store`. The ordinary Windows and L
 - Games, launchers and links are started outside the package (`src/Outside.cs`), so a game's saves never land in Netbeast's own storage.
 - "Start with Windows" is a start-up task in `AppxManifest.xml`.
 - Both editions use the same settings folder.
+- The package asks for no file or registry exception (`unvirtualizedResources`). Windows keeps a new folder that a Store app makes straight under AppData in the app's private storage, so a folder that has to be real (Netbeast's own, or a game's save folder that isn't there yet) is made by the go-between in `src/Outside.cs`, which runs outside the package. After a save is put back, the go-between is asked whether the game can see the files; what didn't arrive is said, never left as a hidden copy.
