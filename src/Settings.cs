@@ -121,6 +121,7 @@ static class Settings
     public static bool Transparent = true; // see-through windows
     public static int OpacityLevel = 95;
     public static string HidusbfSetup = "";
+    public static string SeenVersion = ""; // the newest version of Netbeast that has run here (for "what's new" after an update)
     public static bool HelperAtStartup;
     public static bool PerfGroupJoined; // asked Windows to add this account to Performance Log Users (counts after signing back in)        // ask for the CPU temperature helper each time Netbeast opens (off: start it from the bar)
     public static bool Overlay; // show a small CPU-temp/FPS overlay over running games
@@ -146,7 +147,7 @@ static class Settings
     // Back to the defaults: keeps only your own data (favourites, games you added, learned TikTok categories); Netbeast restarts after
     public static void ResetToDefault()
     {
-        var keep = new[] { "favorites", "added", "tiktokCategories", "myThemes" };
+        var keep = new[] { "favorites", "added", "tiktokCategories", "myThemes", "seenVersion" };
         var lines = new List<string>();
         try
         {
@@ -326,6 +327,8 @@ static class Settings
                     Transparent = v == "1";
                 else if (k == "hidusbf")
                     HidusbfSetup = v;
+                else if (k == "seenVersion")
+                    SeenVersion = v;
                 else if (k == "streamerMode")
                     StreamerMode = v == "1";
                 else if (k == "helperAtStartup")
@@ -565,6 +568,7 @@ static class Settings
                 "transparent=" + (Transparent ? "1" : "0"),
                 "opacity=" + OpacityLevel,
                 "hidusbf=" + HidusbfSetup,
+                "seenVersion=" + SeenVersion,
                 "streamerMode=" + (StreamerMode ? "1" : "0"),
                 "helperAtStartup=" + (HelperAtStartup ? "1" : "0"),
                 "perfGroup=" + (PerfGroupJoined ? "1" : "0"),

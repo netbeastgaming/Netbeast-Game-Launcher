@@ -38,6 +38,7 @@ static class RuleTests
         DiscordOnLinux();
         LinuxDisplayAndKeys();
         LinuxOverlayIsMangoHud();
+        SaysOnceWhenUpdated();
     }
 
     static void LinuxDisplayAndKeys()
@@ -91,6 +92,27 @@ static class RuleTests
         Check.That(
             "on Linux the overlay switch asks MangoHud to draw over a game Netbeast starts, and only when it is on",
             !off.EnvironmentVariables.ContainsKey("MANGOHUD") && on.EnvironmentVariables["MANGOHUD"] == "1"
+        );
+    }
+
+    static void SaysOnceWhenUpdated()
+    {
+        Check.That(
+            "after an update it says so: a newer version than the last one seen, or an install from before Netbeast kept track",
+            UpdatePopup.IsNewer("1.5.3", "1.5.4", false)
+                && UpdatePopup.IsNewer("", "1.5.4", false)
+                && UpdatePopup.IsNewer("1.5.9", "1.5.10", false)
+        );
+        Check.That(
+            "never on the very first start, the same version again, or after going back to an older one",
+            !UpdatePopup.IsNewer("", "1.5.4", true)
+                && !UpdatePopup.IsNewer("1.5.4", "1.5.4", false)
+                && !UpdatePopup.IsNewer("1.5.4", "1.5.3", false)
+                && !UpdatePopup.IsNewer("junk", "1.5.4", false)
+        );
+        Check.That(
+            "the page it opens is that version's release",
+            UpdatePopup.ReleasePage("1.5.4") == "https://github.com/netbeastgaming/Netbeast-Game-Launcher/releases/tag/V1.5.4"
         );
     }
 

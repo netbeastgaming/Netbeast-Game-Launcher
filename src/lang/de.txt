@@ -775,3 +775,5 @@ Polling rate = Abfragerate
 See how many times a second your controller reports to the PC. = Sieh, wie oft pro Sekunde dein Controller dem PC meldet.
 Needs the xrandr tool on an X11 desktop. A Wayland desktop doesn’t let apps switch the display. = Benötigt das Werkzeug xrandr auf einem X11-Desktop. Ein Wayland-Desktop lässt Apps die Anzeige nicht umschalten.
 Show FPS and PC stats over the games Netbeast starts, with MangoHud (install it first). For Steam games, add “mangohud %command%” to the game’s launch options in Steam. = Zeigt FPS und PC-Werte über den Spielen, die Netbeast startet, mit MangoHud (vorher installieren). Für Steam-Spiele füge „mangohud %command%“ zu den Startoptionen des Spiels in Steam hinzu.
+Netbeast was updated = Netbeast wurde aktualisiert
+You now have version {0}. Want to see what changed? The release page opens in your browser. = Du hast jetzt Version {0}. Möchtest du sehen, was sich geändert hat? Die Versionsseite öffnet sich in deinem Browser.

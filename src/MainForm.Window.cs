@@ -132,6 +132,19 @@ partial class MainForm
             LinuxApp.Menu(this);
         if (!sampleMode)
         {
+            // after an update: say so once, when the window is on screen (not while Netbeast sits by the clock)
+            var told = new System.Windows.Forms.Timer { Interval = 3000 };
+            told.Tick += delegate
+            {
+                if (IsDisposed)
+                    told.Dispose();
+                else if (Visible && WindowState != FormWindowState.Minimized && Intro == null)
+                {
+                    told.Dispose();
+                    Program.Try(() => UpdatePopup.AfterUpdate(this));
+                }
+            };
+            told.Start();
             var going = new System.Windows.Forms.Timer { Interval = 8000 };
             going.Tick += delegate
             {
