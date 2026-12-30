@@ -262,8 +262,8 @@ static class Discord
         if (!string.IsNullOrEmpty(run))
         {
             folders.Add(run);
-            folders.Add(Path.Combine(run, "app", "com.discordapp.Discord"));
-            folders.Add(Path.Combine(run, "snap.discord"));
+            folders.Add(run + "/app/com.discordapp.Discord");
+            folders.Add(run + "/snap.discord");
         }
         if (!string.IsNullOrEmpty(temp))
             folders.Add(temp);
@@ -271,8 +271,8 @@ static class Discord
         var all = new List<string>();
         foreach (var f in folders)
             for (int i = 0; i < 10; i++)
-                if (!all.Contains(Path.Combine(f, "discord-ipc-" + i)))
-                    all.Add(Path.Combine(f, "discord-ipc-" + i));
+                if (!all.Contains(f.TrimEnd('/') + "/discord-ipc-" + i))
+                    all.Add(f.TrimEnd('/') + "/discord-ipc-" + i); // Linux paths, whatever this is built or tested on
         return all;
     }
 
