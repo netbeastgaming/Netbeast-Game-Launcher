@@ -220,7 +220,7 @@ The official build also carries Discord's Social SDK, unmodified, under Discord'
 
 ## License
 
-Copyright © 2026 netbeastgaming. Netbeast is written and maintained by [netbeastgaming](https://github.com/netbeastgaming).
+Copyright © 2026 Rosaire L Beaulieu Jr. Netbeast is written and maintained by Rosaire L Beaulieu Jr ([netbeastgaming](https://github.com/netbeastgaming)).
 
 Netbeast's own code is open source under the [GNU General Public License, version 3 or later](LICENSE), with an additional permission for the Microsoft WebView2 and Discord SDK files it's built with: see [LICENSE-EXCEPTION.md](LICENSE-EXCEPTION.md). If you pass on a changed Netbeast, you publish your changes under the same licence. Versions up to 1.5 were published under the MIT License. The third-party components above keep their own licenses. Game names, covers and logos belong to their owners.
 
@@ -229,7 +229,7 @@ Netbeast's own code is open source under the [GNU General Public License, versio
 Releases aren't signed yet, so Windows may warn that it doesn't know the publisher.
 
 - **Where builds come from**: every change is built from this repository by [GitHub Actions](.github/workflows/build.yml).
-- **Authors, reviewers and approvers**: [netbeastgaming](https://github.com/netbeastgaming). Changes from anyone else are reviewed first, and every release is approved by hand.
+- **Authors, reviewers and approvers**: Rosaire L Beaulieu Jr ([netbeastgaming](https://github.com/netbeastgaming)). Changes from anyone else are reviewed first, and every release is approved by hand.
 - **Privacy**: see the [privacy policy](PRIVACY.md). Netbeast contacts other services only for the features listed there. Crash reports can be turned off in Settings → General → Crash reports.
 - **Uninstalling**: use Windows Settings → Apps, or `uninstall.exe` in Netbeast's folder.
 
