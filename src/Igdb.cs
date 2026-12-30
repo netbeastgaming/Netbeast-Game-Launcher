@@ -25,6 +25,8 @@ class IgdbGame
     public DateTime? Released;
     public double Rating; // 0-100, 0 when unknown
     public int Votes;
+    public double MainHours,
+        FullHours; // how long it takes to finish: the main story, and everything. 0 when unknown
 }
 
 static class Igdb
@@ -218,6 +220,49 @@ static class Igdb
     const string Fields =
         "fields name,summary,url,first_release_date,total_rating,total_rating_count,cover.image_id,genres.name,platforms.name,involved_companies.developer,involved_companies.company.name;";
 
+    // ---------- how long a game takes to finish (the times IGDB's own players sent in) ----------
+    public static void TimeToBeat(IgdbGame g)
+    {
+        const string what = "fields normally,completely; limit 1; where ";
+        string json;
+        try
+        {
+            json = Query("game_time_to_beats", what + "game_id = " + g.Id + ";");
+        }
+        catch (WebException)
+        {
+            json = Query("game_time_to_beats", what + "game = " + g.Id + ";"); // (the game's field has gone by both names)
+        }
+        ReadTime(json, g);
+    }
+
+    // IGDB gives seconds: "normally" for the main story at an ordinary pace, "completely" for everything
+    internal static void ReadTime(string json, IgdbGame g)
+    {
+        var all = Json.Parse(json) as List<object>;
+        var d = all == null || all.Count == 0 ? null : all[0] as Dictionary<string, object>;
+        if (d == null)
+            return;
+        g.MainHours = Num(d, "normally") / 3600.0;
+        g.FullHours = Num(d, "completely") / 3600.0;
+    }
+
+    // "Time to finish:  about 12 hours (38 hours for everything)", or null when IGDB doesn't know
+    internal static string TimeLine(IgdbGame g)
+    {
+        Func<double, string> hours = h =>
+        {
+            int n = Math.Max(1, (int)Math.Round(h));
+            return n + (n == 1 ? " hour" : " hours");
+        };
+        if (g.MainHours <= 0 && g.FullHours <= 0)
+            return null;
+        if (g.MainHours <= 0)
+            return "Time to finish:  about " + hours(g.FullHours) + " for everything";
+        bool more = g.FullHours > 0 && Math.Round(g.FullHours) > Math.Round(g.MainHours);
+        return "Time to finish:  about " + hours(g.MainHours) + (more ? " (" + hours(g.FullHours) + " for everything)" : "");
+    }
+
     // The best IGDB match for a game name, or null
     public static IgdbGame Find(string name)
     {
@@ -399,7 +444,7 @@ class GameInfoWindow : Form
     readonly Label facts = new Label
     {
         Location = new Point(246, 90),
-        Size = new Size(468, 110),
+        Size = new Size(468, 114),
         ForeColor = Color.Gainsboro,
         UseMnemonic = false,
     };
@@ -499,6 +544,8 @@ class GameInfoWindow : Form
                 try
                 {
                     found = Igdb.Find(game.Name);
+                    if (found != null)
+                        Program.Try(() => Igdb.TimeToBeat(found)); // (the rest shows without it)
                     if (found != null && !string.IsNullOrEmpty(found.CoverId))
                         Program.Try(() =>
                         {
@@ -537,6 +584,9 @@ class GameInfoWindow : Form
             lines.Add("Developer:  " + g.Developer);
         if (!string.IsNullOrEmpty(g.Genres))
             lines.Add("Genres:  " + g.Genres);
+        var time = Igdb.TimeLine(g);
+        if (time != null)
+            lines.Add(time);
         if (!string.IsNullOrEmpty(g.Platforms))
             lines.Add("Platforms:  " + g.Platforms);
         facts.Text = string.Join("\n", lines.ToArray());

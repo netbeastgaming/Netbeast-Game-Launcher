@@ -176,6 +176,13 @@ partial class MainForm
                 XboxMic.Open();
             };
         }
+        // Surprise me: a random installed game, one click away (under Xbox bridge)
+        var surprise = Theme.MenuButton("\uD83C\uDFB2  Surprise me", 186, 30);
+        surprise.Margin = new Padding(0, 0, 0, 2);
+        surprise.Click += delegate
+        {
+            SurpriseMe();
+        };
         var collRows = new List<Control>(); // collection rows shown nested under "Collections"
         bool libOpen = false,
             toolOpen = false,
@@ -203,12 +210,11 @@ partial class MainForm
         // --- Library ---
         var cWish = child("\uD83C\uDF81  Wishlist", 30, () => WishlistWindow.Open(this, AllOwned(), OpenSpace));
         var cColl = child("\uD83D\uDCC2  Collections", 30, null);
-        var cSurprise = child("\uD83C\uDFB2  Surprise me", 30, SurpriseMe);
         var cBuiltin = child("\uD83C\uDFAE  Built-in games", 30, () => GamesWindow.Open(this));
         var cStats = child("\uD83D\uDCCA  Playtime stats", 30, () => StatsWindow.Open(this, AllOwned()));
         var cWrapped = child("\uD83C\uDF89  Gaming Wrapped", 30, () => WrappedWindow.Open(this, AllOwned()));
         var cShots = child("\uD83D\uDDBC  Screenshots", 30, () => ScreenshotsWindow.Open(this));
-        libChildren.AddRange(new Control[] { cWish, cColl, cSurprise, cBuiltin, cStats, cWrapped, cShots });
+        libChildren.AddRange(new Control[] { cWish, cColl, cBuiltin, cStats, cWrapped, cShots });
 
         Action rebuildColls = null;
         rebuildColls = () =>
@@ -350,6 +356,7 @@ partial class MainForm
         flow.Controls.Add(deals);
         if (xboxMic != null)
             flow.Controls.Add(xboxMic);
+        flow.Controls.Add(surprise);
         flow.Controls.Add(libHeader);
         foreach (var c in libChildren)
             flow.Controls.Add(c);

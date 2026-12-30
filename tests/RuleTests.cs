@@ -39,6 +39,7 @@ static class RuleTests
         LinuxDisplayAndKeys();
         LinuxOverlayIsMangoHud();
         SaysOnceWhenUpdated();
+        TimeToFinish();
     }
 
     static void LinuxDisplayAndKeys()
@@ -114,6 +115,25 @@ static class RuleTests
             "the page it opens is that version's release",
             UpdatePopup.ReleasePage("1.5.4") == "https://github.com/netbeastgaming/Netbeast-Game-Launcher/releases/tag/V1.5.4"
         );
+    }
+
+    static void TimeToFinish()
+    {
+        var g = new IgdbGame();
+        Igdb.ReadTime("[{\"id\":7,\"normally\":43200,\"completely\":136800}]", g);
+        Check.That(
+            "how long a game takes: IGDB's seconds become hours, the main story and everything",
+            g.MainHours == 12 && g.FullHours == 38 && Igdb.TimeLine(g) == "Time to finish:  about 12 hours (38 hours for everything)"
+        );
+        Check.That(
+            "only one time known, or both the same: said once; a very short game is an hour",
+            Igdb.TimeLine(new IgdbGame { MainHours = 9.6, FullHours = 10.2 }) == "Time to finish:  about 10 hours"
+                && Igdb.TimeLine(new IgdbGame { FullHours = 20 }) == "Time to finish:  about 20 hours for everything"
+                && Igdb.TimeLine(new IgdbGame { MainHours = 0.3 }) == "Time to finish:  about 1 hour"
+        );
+        var none = new IgdbGame();
+        Igdb.ReadTime("[]", none);
+        Check.That("nothing known: no line at all", Igdb.TimeLine(none) == null);
     }
 
     static void DiscordOnLinux()
