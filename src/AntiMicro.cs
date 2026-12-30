@@ -101,14 +101,13 @@ static class AntiMicro
         var exe = Exe;
         if (exe == null)
             return;
-        if (exe == "flatpak")
-            Process
-                .Start(new ProcessStartInfo("flatpak", "run io.github.antimicrox.antimicrox " + args) { UseShellExecute = false })
-                .Dispose();
-        else
-            Process
-                .Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) })
-                .Dispose();
+        // Started outside the Store edition's package, like a game: inside it AntiMicroX can't see the copy that's already open (or its own
+        // settings), so it would open a second one instead of handing the profile to the first
+        var how =
+            exe == "flatpak"
+                ? new ProcessStartInfo("flatpak", "run io.github.antimicrox.antimicrox " + args) { UseShellExecute = false }
+                : new ProcessStartInfo(exe, args) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) };
+        using (Outside.Start(how)) { }
     }
 
     public static void OpenApp()
