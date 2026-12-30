@@ -354,7 +354,7 @@ partial class SettingsWindow : Form
         }
 
         // CPU temperature (Windows)
-        if (Sensor.Offered)
+        if (Sensor.Offered || Program.Store)
             Page("Performance", HelperSection());
 
         // Performance

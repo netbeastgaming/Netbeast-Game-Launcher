@@ -49,7 +49,12 @@ partial class SettingsWindow
             note.Text = setup
                 ? "Set up. A small helper reads your CPU's own sensor and game FPS, and Windows starts it automatically every time you sign in \u2014 no more permission prompts. Turn off to remove it."
                 : "Windows doesn't share CPU temperature or game FPS with apps. Setting this up installs the free, signed PawnIO driver and adds a sign-in task so the helper starts on its own. Windows asks permission just this once; after that it's automatic, with no prompts.";
-            button.Text = setup ? "Turn off" : "Set up (one time)";
+            button.Text =
+                setup ? "Turn off"
+                : SensorAddOn.Missing ? "Get the helper"
+                : "Set up (one time)";
+            if (!setup && SensorAddOn.Missing)
+                note.Text = SensorAddOn.Why;
             button.BackColor = setup ? Theme.PanelHi : Theme.Accent;
             start.Visible = setup && !running;
         };
@@ -58,7 +63,11 @@ partial class SettingsWindow
         {
             draw();
             Later(
-                () => Sensor.IsSetUp,
+                () =>
+                {
+                    Sensor.LookForAddOn();
+                    return Sensor.IsSetUp;
+                },
                 yes =>
                 {
                     helperSetUp = yes;

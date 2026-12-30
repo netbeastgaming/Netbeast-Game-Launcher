@@ -15,7 +15,7 @@ using System.Windows.Forms;
 
 static class Program
 {
-    public const string Version = "1.5.2";
+    public const string Version = "1.5.3";
     public const string AppName = "Netbeast Gaming Launcher"; // display name; the data folder, exe name etc. keep the short identity where needed
     public static readonly bool Linux =
         Environment.OSVersion.Platform == PlatformID.Unix || Environment.OSVersion.Platform == PlatformID.MacOSX;
@@ -87,6 +87,11 @@ static class Program
             Environment.Exit(Sensor.Remove());
             return;
         }
+        if (SensorAddOn.IsThis)
+        {
+            SensorAddOn.Show(); // this program under the add-on's name: only its small window
+            return;
+        }
 
         // started by the updater: wait for the old copy to close first
         int oldPid = 0;
@@ -115,7 +120,12 @@ static class Program
         // Store edition: Netbeast's own two folders are made for real, so the edition from GitHub, the games and the programs
         // Netbeast starts all see the same files (a new folder under AppData would otherwise be kept in the app's private storage)
         bool fresh = !Directory.Exists(DataDir);
-        Outside.Real(DataDir, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Netbeast"));
+        Outside.Real(
+            DataDir,
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Netbeast"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Netbeast") // the helper is told there when to count frames
+        );
+        Sensor.LookForAddOn();
         MigrateData(fresh); // carry over the old "Netbeast" data folder on first run after the rename
         try
         {

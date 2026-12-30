@@ -4,7 +4,11 @@
 
 Free and open source, for Windows 10 and 11 (also runs on Linux, with fewer features).
 
-### [⬇ Download Netbeast](../../releases/latest)
+### [Get Netbeast from the Microsoft Store](https://apps.microsoft.com/detail/9PP4M1G0BFPQ)
+
+The easiest way on Windows: one click, no security warning, and the Store keeps it up to date. For real CPU temperature and game FPS, which need administrator rights, the Store edition uses a small add-on: Settings → Performance → "Get the helper".
+
+### [⬇ Or download Netbeast here](../../releases/latest)
 
 [![Tests](https://github.com/netbeastgaming/Netbeast-Game-Launcher/actions/workflows/tests.yml/badge.svg)](../../actions/workflows/tests.yml)
 [![Latest version](https://img.shields.io/github/v/release/netbeastgaming/Netbeast-Game-Launcher?label=latest%20version)](../../releases/latest)

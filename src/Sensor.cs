@@ -29,7 +29,17 @@ static class Sensor
     // The helper needs administrator rights and a driver, which the Microsoft Store doesn't allow
     public static bool Offered
     {
-        get { return !Program.Linux && !Program.Store; }
+        get { return !Program.Linux && (!Program.Store || addOn); }
+    }
+
+    // The Store edition has the helper only when the Sensor Helper add-on is installed (SensorAddOn.cs). Looked up at the
+    // start and when Settings shows it, never while painting: asking Windows about the task is slow
+    static volatile bool addOn;
+
+    public static void LookForAddOn()
+    {
+        if (Program.Store)
+            addOn = File.Exists(SensorAddOn.Home) && TaskExists();
     }
 
     public const string TaskName = "Netbeast Sensor Daemon"; // the current, in-place logon task
@@ -336,6 +346,24 @@ static class Sensor
     // Returns the exit code; throws Win32Exception 1223 if the person said no.
     public static int Elevated(string arg)
     {
+        if (Program.Store)
+        {
+            // the Store edition can't run itself as administrator: the add-on does the work, and without it its download opens
+            if (!File.Exists(SensorAddOn.Home))
+            {
+                Program.Try(() => Program.Open(SensorAddOn.Link));
+                throw new InvalidOperationException(SensorAddOn.Ask);
+            }
+            using (var p = Outside.Start(new ProcessStartInfo(SensorAddOn.Home, arg) { UseShellExecute = true, Verb = "runas" }, true))
+            {
+                p.WaitForExit();
+                int code = p.ExitCode;
+                if (code == -1223)
+                    throw new Win32Exception(1223); // the person said no
+                LookForAddOn();
+                return code;
+            }
+        }
         using (var p = Process.Start(new ProcessStartInfo(Updater.ExePath, arg) { UseShellExecute = true, Verb = "runas" }))
         {
             p.WaitForExit();
@@ -362,6 +390,8 @@ static class Sensor
             return 2;
         StopHelper();
         Program.Run("schtasks.exe", "/Delete /TN \"" + TaskName + "\" /F"); // the sign-in task, so it won't come back
+        if (File.Exists(SensorAddOn.Home))
+            Program.Try(SensorAddOn.Unsettle);
         CleanOldSetup();
         Program.Try(() => File.Delete(TempFile));
         Program.Try(() => File.Delete(FpsFile));
@@ -411,8 +441,10 @@ static class Sensor
         if (!IsAdmin())
             return false;
         Program.Run("schtasks.exe", "/Delete /TN \"" + TaskName + "\" /F"); // replace any earlier one
-        // /TR value is: "<full path to Netbeast.exe>" /sensor /logon   (inner quotes escaped for the command line)
-        string tr = "\\\"" + Updater.ExePath + "\\\" /sensor /logon";
+        // /TR value is: "<full path to Netbeast.exe>" /sensor /logon   (inner quotes escaped for the command line).
+        // The add-on first copies itself to Program Files, so the task doesn't point into a Downloads folder
+        string exe = SensorAddOn.IsThis ? SensorAddOn.Settle() : Updater.ExePath;
+        string tr = "\\\"" + exe + "\\\" /sensor /logon";
         string args = "/Create /TN \"" + TaskName + "\" /SC ONLOGON /RL HIGHEST /TR \"" + tr + "\" /F";
         Program.Run("schtasks.exe", args);
         return TaskExists();

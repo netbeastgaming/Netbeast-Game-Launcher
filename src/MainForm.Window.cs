@@ -28,6 +28,11 @@ partial class MainForm
     {
         if (!Sensor.Offered || sampleMode || helperAsked)
             return;
+        if (Program.Store && !Settings.CpuTemp)
+        {
+            Settings.CpuTemp = true;
+            Settings.Save();
+        } // Store edition: the add-on was installed, so it's wanted
         if (!Settings.CpuTemp && Sensor.OldSetupExists)
         {
             Settings.CpuTemp = true;

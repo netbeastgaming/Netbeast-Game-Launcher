@@ -96,6 +96,23 @@ static class StoreEditionTests
             !Outside.Fenced(Root("Roaming") + System.IO.Path.DirectorySeparatorChar + "x") && Outside.Real(deep)
         );
         System.IO.Directory.Delete(dir, true);
+        Check.That(
+            "this program is the Sensor Helper add-on by its file name only, a numbered download too",
+            SensorAddOn.NameIs(@"C:\Users\a\Downloads\Netbeast-Sensor-Helper.exe")
+                && SensorAddOn.NameIs("/x/netbeast-sensor-helper (1).exe")
+                && !SensorAddOn.NameIs(@"C:\Program Files\Netbeast\Netbeast.exe")
+                && !SensorAddOn.NameIs("Netbeast-Setup.exe")
+                && !SensorAddOn.NameIs("")
+        );
+        Check.That(
+            "installed, the add-on lives in a folder of its own, not the one an old helper used",
+            SensorAddOn.HomeIn("PF").Replace('\\', '/') == "PF/Netbeast Sensor Add-on/Netbeast-Sensor-Helper.exe"
+                && SensorAddOn.Link.EndsWith("/releases/latest/download/" + SensorAddOn.FileName)
+        );
+        Check.That(
+            "the ordinary edition offers the helper as before and never waits for an add-on",
+            (Sensor.Offered == !Program.Linux) && !SensorAddOn.Missing
+        );
         Check.That("the exit code comes back", Hand(Tool("exit 7"), true) == 7);
         Check.That(
             "a missing program gives its error",

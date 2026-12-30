@@ -16,7 +16,7 @@ It's the same code, built with `bash build.sh store`. The ordinary Windows and L
 
 | Left out | Why |
 |---|---|
-| CPU temperature and game FPS | They need a driver and administrator rights |
+| CPU temperature and game FPS | They need a driver and administrator rights, so they come from the Sensor Helper, a separate download (Settings → Performance → "Get the helper") |
 | The updater and "go back" | The Store brings the updates |
 | Restart as administrator, the Defender question, HIDUSBF | They need administrator rights or change drivers |
 
