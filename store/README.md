@@ -18,7 +18,7 @@ It's the same code, built with `bash build.sh store`. The ordinary Windows and L
 |---|---|
 | CPU temperature and game FPS | They need a driver and administrator rights, so they come from the Sensor Helper, a separate download (Settings → Performance → "Get the helper") |
 | The updater and "go back" | The Store brings the updates |
-| Restart as administrator, the Defender question, HIDUSBF | They need administrator rights or change drivers |
+| Restart as administrator, the Defender question | They need administrator rights |
 
 - Games, launchers and links are started outside the package (`src/Outside.cs`), so a game's saves never land in Netbeast's own storage.
 - "Start with Windows" is a start-up task in `AppxManifest.xml`.

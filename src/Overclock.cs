@@ -57,8 +57,9 @@ static class HidUsbf
         }
         try
         {
-            Process
-                .Start(
+            // through Outside: the Store edition may not start a program as administrator itself
+            using (
+                Outside.Start(
                     new ProcessStartInfo(path)
                     {
                         UseShellExecute = true,
@@ -66,7 +67,7 @@ static class HidUsbf
                         WorkingDirectory = System.IO.Path.GetDirectoryName(path),
                     }
                 )
-                .Dispose();
+            ) { }
         }
         catch (System.ComponentModel.Win32Exception x)
         {

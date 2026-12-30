@@ -285,7 +285,7 @@ partial class SettingsWindow : Form
         // Polling rate overclock (Windows): measure it here, change it with HIDUSBF
         if (!Program.Linux)
         {
-            var oc = Section(Program.Store ? "\uD83C\uDFAE  Polling rate" : "\uD83D\uDE80  Polling rate overclock", 266);
+            var oc = Section("\uD83D\uDE80  Polling rate overclock", 266);
             var ocState = new Label
             {
                 AutoSize = true,
@@ -330,26 +330,12 @@ partial class SettingsWindow : Form
                 HidUsbf.OpenSetup(this);
                 showOc();
             };
-            if (!Program.Store)
-            {
-                oc.Controls.Add(ocState);
-                oc.Controls.Add(ocNote);
-            }
-            else
-            {
-                var what = Note("See how many times a second your controller reports to the PC.", 16, 42, 450);
-                what.Height = 22;
-                oc.Controls.Add(what);
-                test.Top = 68;
-                oc.Height = 118;
-            }
+            oc.Controls.Add(ocState);
+            oc.Controls.Add(ocNote);
             oc.Controls.Add(test);
-            if (!Program.Store)
-            {
-                oc.Controls.Add(get);
-                oc.Controls.Add(setup);
-                oc.Controls.Add(Note("Test first, change the rate in HIDUSBF, then test again to see the difference.", 16, 236, 450));
-            }
+            oc.Controls.Add(get);
+            oc.Controls.Add(setup);
+            oc.Controls.Add(Note("Test first, change the rate in HIDUSBF, then test again to see the difference.", 16, 236, 450));
             Page("Controller", oc);
         }
 
@@ -1105,7 +1091,7 @@ partial class SettingsWindow : Form
         Page("About", channels);
 
         // About
-        var about = Section("\u2139  About", 86);
+        var about = Section("\u2139  About", 110);
         about.Controls.Add(Note(Program.AppName + " " + Program.Version + (Program.Linux ? " \u00B7 Linux" : " \u00B7 Windows"), 16, 44));
         var link = new LinkLabel
         {
@@ -1120,6 +1106,26 @@ partial class SettingsWindow : Form
             Program.Try(() => Program.Open("https://github.com/netbeastgaming/Netbeast-Game-Launcher"));
         };
         about.Controls.Add(link);
+        // One quiet ask, where people look for the version: the Store edition's own rating page, or a word about a star on GitHub
+        // (the link above already goes there)
+        if (Program.Store)
+        {
+            var rate = new LinkLabel
+            {
+                Text = "Rate Netbeast in the Microsoft Store",
+                AutoSize = true,
+                Location = new Point(16, 84),
+                LinkColor = Theme.Cyan,
+                ActiveLinkColor = Color.White,
+            };
+            rate.LinkClicked += delegate
+            {
+                Program.Try(() => Program.Open(Program.RateLink));
+            };
+            about.Controls.Add(rate);
+        }
+        else
+            about.Controls.Add(Note("Like Netbeast? A star on GitHub helps others find it.", 16, 84));
         Page("About", about);
 
         var bottom = new Panel

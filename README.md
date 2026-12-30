@@ -2,7 +2,7 @@
 
 **The game launcher for streamers.** Start a game and your stream's category changes to match it, by itself. All your PC games are in one place too, whichever store they came from.
 
-Free and open source, for Windows 10 and 11 (also runs on Linux, with fewer features).
+Free and open source, for Windows 10 and 11 (also runs on Linux, with fewer features). No ads, no tracking and no account to make: see the [privacy policy](PRIVACY.md).
 
 ### [Get Netbeast from the Microsoft Store](https://apps.microsoft.com/detail/9PP4M1G0BFPQ)
 
@@ -35,8 +35,6 @@ Get `Netbeast-Setup.exe`. Windows may warn that it doesn't recognize the app: [h
 - **Couch mode** for a TV and a controller: press F11.
 - **Your real playtime**, collections, ratings, save backups and a weekly recap.
 
-Netbeast has no ads, no tracking and no account to make. [Privacy policy](PRIVACY.md)
-
 ## Screenshots
 
 | Couch mode | Spotify player |
@@ -46,6 +44,12 @@ Netbeast has no ads, no tracking and no account to make. [Privacy policy](PRIVAC
 | ![Steam friends list](media/steam-friends.png) | ![Minimal mode](media/minimal-mode.png) |
 | **Streaming settings** | **Game updates** |
 | ![Streaming settings](media/settings.png) | ![Game updates list](media/game-updates.png) |
+
+### The Xbox bridge
+
+Play and talk on your own Xbox from your PC, with your PC's controller and microphone (Windows, through Xbox's own Remote Play).
+
+![Opening the Xbox bridge and picking a console](media/xbox-bridge.gif)
 
 <details>
 <summary>More: the Netbeast intro</summary>

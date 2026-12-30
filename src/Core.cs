@@ -15,8 +15,9 @@ using System.Windows.Forms;
 
 static class Program
 {
-    public const string Version = "1.5.3";
+    public const string Version = "1.5.4";
     public const string AppName = "Netbeast Gaming Launcher"; // display name; the data folder, exe name etc. keep the short identity where needed
+    public const string RateLink = "ms-windows-store://review/?ProductId=9PP4M1G0BFPQ"; // the Store's own "rate and review" page for Netbeast
     public static readonly bool Linux =
         Environment.OSVersion.Platform == PlatformID.Unix || Environment.OSVersion.Platform == PlatformID.MacOSX;
     // The Microsoft Store edition ("bash build.sh store"): the Store brings its updates, and it has no parts that need administrator rights
